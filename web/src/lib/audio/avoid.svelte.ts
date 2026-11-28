@@ -45,7 +45,7 @@ export class Avoid {
 		if (this.#player.playing?.callId === c.callId) this.#player.skip();
 		this.#was = { key, avoided };
 		this.toast = { name: c.talkgroup.name, n: ++this.#n };
-		window.dispatchEvent(new CustomEvent('radioarchive:avoided', { detail: { call_id: c.callId, talkgroup: key, from: avoided?.from ?? null } }));
+		window.dispatchEvent(new CustomEvent('radioarchive:avoided', { detail: { call_id: c.callId, talkgroup: key, turned_off: !!avoided } }));
 	}
 
 	/** Undo: the talkgroup is on again, as it was. The calls that left the queue stay gone. */

@@ -29,7 +29,7 @@
 		talkgroup: Talkgroup;
 		on: boolean;
 		priority: boolean;
-		/** A word under the name, such as "Added for this session". */
+		/** A word under the name, such as "Not heard in 12 days". */
 		note?: string;
 		ontoggle: () => void;
 		onpriority: () => void;

@@ -129,7 +129,7 @@ test('@live A48: Avoid turns the talkgroup playing off, skips its call and takes
 		await expect(avoidButton(page)).toHaveAccessibleName('Avoid Dispatch North');
 		const avoided = page.evaluate(() => new Promise((r) => addEventListener('radioarchive:avoided', (e) => r((e as CustomEvent).detail), { once: true })));
 		await avoidButton(page).click();
-		expect(await avoided).toEqual({ call_id: playing.call_id, talkgroup: { id: 1001 }, from: 'set' });
+		expect(await avoided).toEqual({ call_id: playing.call_id, talkgroup: { id: 1001 }, turned_off: true });
 
 		// Off in the saved set, the call playing stopped, its queued call gone; 1002's plays.
 		expect(await saved(page)).toEqual([{ id: 1002 }]);

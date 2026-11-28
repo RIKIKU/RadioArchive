@@ -51,8 +51,7 @@
 	// session until the server says it's off (R15; ADR 0050).
 	const dismissal = new NoticeDismissal();
 
-	// The player, in the dock. Priority marks are the saved set's (R43); the
-	// talkgroups added for the session have none.
+	// The player, in the dock. Priority marks are the saved set's (R43).
 	const player = new Player({
 		isPriority: (t) => listening.saved.some((e) => e.priority && keyOf(e) === keyOf(t)),
 		alerts: () => alerts,

@@ -15,7 +15,8 @@
 	//   one offers to replace this browser's set. What isn't public any more
 	//   is dropped without a word (R33).
 	// - A fireground link (R101): /?fireground=41 adds that channel's
-	//   talkgroup for the session (R47), then offers Start listening. A
+	//   talkgroup to the listening set (ADR 0059), saved as any change is,
+	//   then offers Start listening. A
 	//   number that names no public talkgroup, hidden, ignored or unknown,
 	//   shows one "This channel isn't available", names nothing and adds
 	//   nothing. One link can name several, ?fireground=8&fireground=41
@@ -80,15 +81,13 @@
 	let copied: '' | 'copied' | 'failed' = $state('');
 
 	const set = $derived(ix ? resolve(ix, listening.saved) : []);
-	const added = $derived(ix ? resolve(ix, listening.session).filter((r) => !listening.inSet(r.talkgroup)) : []);
 	const shareLink = $derived(set.length ? `${page.url.origin}/?${SHARE_PARAM}=${encodeSet(set.map((r) => ({ system: r.talkgroup.system, id: r.talkgroup.id, priority: r.priority })))}` : '');
 	const offered = $derived(ix && offer ? resolve(ix, offer) : []);
 
-	// The live feed hears the set plus the session's additions, and hears
-	// again whenever either changes (R36, R47).
+	// The live feed hears the set, and hears again whenever it changes (R36).
 	$effect(() => {
 		if (!ix) return;
-		sendListeningSet([...set, ...added].map((r) => ({ system: r.talkgroup.system, id: r.talkgroup.id })));
+		sendListeningSet(set.map((r) => ({ system: r.talkgroup.system, id: r.talkgroup.id })));
 	});
 
 	async function fetchCatalogue(): Promise<Index> {
@@ -158,7 +157,7 @@
 				fireground = { kind: 'unavailable' };
 				return;
 			}
-			const kinds = found.map((t) => listening.addForSession(t));
+			const kinds = found.map((t) => listening.addFromLink(t));
 			if (asked === 1) {
 				fireground = { kind: kinds[0], talkgroup: found[0] };
 				return;
@@ -280,14 +279,14 @@
 	<div class="ok" role="status">
 		<!-- One line each, so no stray space lands in the sentence. -->
 		<p>
-			{#if fireground.added.length}Added for this session: {#each fireground.added as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}{#if fireground.inSet.length}Already in your listening set: {#each fireground.inSet as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}Start listening to hear {heard === 1 ? 'it' : 'them'}.
+			{#if fireground.added.length}Added to your listening set: {#each fireground.added as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}{#if fireground.inSet.length}Already in your listening set: {#each fireground.inSet as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}Start listening to hear {heard === 1 ? 'it' : 'them'}.
 		</p>
 		{#if fireground.unavailable}<p class="note">{notAvailable(fireground.unavailable)}</p>{/if}
 	</div>
 {:else if fireground}
 	<p class="ok" role="status">
 		{#if fireground.kind === 'added'}
-			<strong>{fireground.talkgroup.name}</strong> is added for this session. Start listening to hear it.
+			<strong>{fireground.talkgroup.name}</strong> is added to your listening set. Start listening to hear it.
 		{:else}
 			<strong>{fireground.talkgroup.name}</strong> is in your listening set. Start listening to hear it.
 		{/if}
@@ -315,24 +314,6 @@
 	<p class="error" role="alert">{limited ?? "Couldn't load the talkgroups."}</p>
 	<button type="button" class="secondary" onclick={loadCatalogue}>Try again</button>
 {:else if ix}
-	{#if added.length}
-		<section aria-labelledby="session-heading">
-			<h2 id="session-heading">Added for this session</h2>
-			<p class="hint">Until you close this tab. Keep one to add it to your listening set.</p>
-			<ul class="rows" aria-label="Added for this session">
-				{#each added as r (`${r.talkgroup.system ?? 0}.${r.talkgroup.id}`)}
-					<li class="row">
-						<span class="name">{r.talkgroup.name}</span>
-						{#if r.talkgroup.label && r.talkgroup.label !== r.talkgroup.name}<span class="meta">{r.talkgroup.label}</span>{/if}
-						<span class="row-actions">
-							<button type="button" class="secondary" aria-label="Keep {r.talkgroup.name}" onclick={() => listening.keep(r.talkgroup)}>Keep</button>
-						</span>
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
-
 	<section aria-labelledby="set-heading">
 		<h2 id="set-heading">Your listening set</h2>
 		<!-- The one search: finds, switches on and off and marks priority. -->
@@ -390,42 +371,10 @@
 	.offer h2 {
 		margin-top: 0;
 	}
-	.actions,
-	.row-actions {
+	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-sm);
-	}
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		border-top: var(--border-width) solid var(--border);
-	}
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-xs) var(--space-md);
-		padding: var(--space-sm) var(--row-pad-end) var(--space-sm) var(--row-pad-x);
-		background: var(--plain-row);
-		border-bottom: var(--border-width) solid var(--border);
-	}
-	.row:hover {
-		background: var(--plain-row-hover);
-	}
-	.name {
-		font-weight: var(--weight-strong);
-		overflow-wrap: anywhere;
-	}
-	.meta,
-	.hint {
-		color: var(--muted);
-		font-family: var(--font-meta);
-		font-size: var(--text-sm);
-	}
-	.row-actions {
-		margin-left: auto;
 	}
 	.share {
 		margin-top: var(--space-lg);

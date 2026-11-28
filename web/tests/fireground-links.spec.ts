@@ -1,6 +1,6 @@
 /// <reference types="node" />
-// A fireground link naming several channels (SPEC.md R101, R33, R47; A15,
-// A49; ADR 0057): /?fireground=508&fireground=540&fireground=542, as
+// A fireground link naming several channels (SPEC.md R101, R33; A15, A49;
+// ADR 0057, ADR 0059): /?fireground=508&fireground=540&fireground=542, as
 // PagerArchive's one Listen button opens it. Against the binary's fixture
 // first (1002 "Fireground 41" with 41, hidden 1003 with 43, ignored 1004
 // with 44), then on a made-up catalogue served in place of the API's, with
@@ -10,12 +10,9 @@ import { test, expect, type BrowserContext, type Page, type Request } from '@pla
 import AxeBuilder from '@axe-core/playwright';
 
 const SAVED = 'radioarchive.listening-set';
-const SESSION = 'radioarchive.session-additions';
-
-const sessionList = (page: Page) => page.getByRole('list', { name: 'Added for this session' });
-const notice = (page: Page) => page.getByRole('status').filter({ hasText: /added for this session|Added for this session|in your listening set/ });
-const sessionIds = (page: Page) =>
-	page.evaluate((k) => (JSON.parse(sessionStorage.getItem(k) ?? 'null')?.talkgroups ?? []).map((e: { id: number }) => e.id), SESSION);
+const notice = (page: Page) => page.getByRole('status').filter({ hasText: /to your listening set|in your listening set/ });
+const savedIds = (page: Page) =>
+	page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? 'null')?.talkgroups ?? []).map((e: { id: number }) => e.id), SAVED);
 
 /** The requests the page makes for fireground numbers, as their n= values. */
 function lookups(page: Page) {
@@ -37,22 +34,23 @@ test.describe('the fixture', () => {
 	test('A49: available channels are added at once and the rest counted, never named; the link leaves the address', async ({ page }) => {
 		const asked = lookups(page);
 		await page.goto('/?fireground=43&fireground=41&fireground=44&fireground=99&fireground=x41');
-		await expect(notice(page)).toHaveText(/^Added for this session: Fireground 41\. Start listening to hear it\.\s*4 channels aren't available\.$/);
-		await expect(sessionList(page).getByRole('listitem')).toHaveText([/Fireground 41/]);
+		await expect(notice(page)).toHaveText(/^Added to your listening set: Fireground 41\. Start listening to hear it\.\s*4 channels aren't available\.$/);
+		expect(await savedIds(page)).toEqual([1002]);
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 		await namesNothingHidden(page);
 		// One request for them all, the malformed one not sent.
 		expect(asked).toEqual([['43', '41', '44', '99']]);
-		// A reload reads nothing again, and the session's addition stays.
+		// A reload reads nothing again, and the talkgroup stays in the set.
 		await page.reload();
-		await expect(sessionList(page).getByRole('listitem')).toHaveText([/Fireground 41/]);
+		await expect(page.getByLabel('Search talkgroups')).toBeVisible();
+		expect(await savedIds(page)).toEqual([1002]);
 		await expect(notice(page)).toHaveCount(0);
 	});
 
 	test('A49: a number twice, leading zeros not counting, is one channel, as a single link is', async ({ page }) => {
 		const asked = lookups(page);
 		await page.goto('/?fireground=41&fireground=041&fireground=0041');
-		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added for this session.' })).toBeVisible();
+		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set.' })).toBeVisible();
 		expect(asked).toEqual([['41']]);
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 	});
@@ -63,7 +61,7 @@ test.describe('the fixture', () => {
 		await page.goto(`/?${[...ten, '41'].map((n) => `fireground=${n}`).join('&')}`);
 		await expect(page.getByText("This channel isn't available.")).toBeVisible();
 		expect(asked).toEqual([ten]);
-		expect(await sessionIds(page)).toEqual([]);
+		expect(await savedIds(page)).toEqual([]);
 	});
 
 	test("A15, A49: when none is available, one \"This channel isn't available\", the same page as one unknown number's", async ({ page }) => {
@@ -76,12 +74,12 @@ test.describe('the fixture', () => {
 		await expect(page.getByLabel('Search talkgroups')).toBeVisible();
 		expect(await page.locator('main').innerHTML()).toBe(one);
 		await namesNothingHidden(page);
-		expect(await sessionIds(page)).toEqual([]);
+		expect(await savedIds(page)).toEqual([]);
 	});
 
 	test('R101: a single number still reads as it did, and leaves the address', async ({ page }) => {
 		await page.goto('/?fireground=041');
-		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added for this session. Start listening to hear it.' })).toBeVisible();
+		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set. Start listening to hear it.' })).toBeVisible();
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 	});
 });
@@ -138,9 +136,8 @@ test.describe('a page naming several channels', () => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('508', '540', '542'));
-		await expect(notice(page)).toHaveText('Added for this session: VF08 – Dispatch, CH 540, CH 542. Start listening to hear them.');
-		await expect(sessionList(page).getByRole('listitem')).toHaveText([/VF08 – Dispatch/, /CH 540/, /CH 542/]);
-		expect(await sessionIds(page)).toEqual([3508, 3540, 3542]);
+		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540, CH 542. Start listening to hear them.');
+		expect(await savedIds(page)).toEqual([3508, 3540, 3542]);
 		expect(asked).toEqual([['508', '540', '542']]);
 		// One button starts it all: the dock's, as on every page.
 		await expect(page.getByRole('button', { name: 'Start listening' })).toHaveCount(1);
@@ -152,16 +149,16 @@ test.describe('a page naming several channels', () => {
 		await madeUp(page, [{ id: 3540 }]);
 		await page.goto(link('508', '540', '999', 'abc'));
 		await expect(notice(page)).toHaveText(
-			/^Added for this session: VF08 – Dispatch\. Already in your listening set: CH 540\. Start listening to hear them\.\s*2 channels aren't available\.$/
+			/^Added to your listening set: VF08 – Dispatch\. Already in your listening set: CH 540\. Start listening to hear them\.\s*2 channels aren't available\.$/
 		);
-		expect(await sessionIds(page)).toEqual([3508]);
+		expect(await savedIds(page)).toEqual([3540, 3508]);
 	});
 
 	test('A49: duplicates are one channel each', async ({ page }) => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('508', '0508', '540', '540'));
-		await expect(notice(page)).toHaveText('Added for this session: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
 		expect(asked).toEqual([['508', '540']]);
 	});
 
@@ -169,16 +166,59 @@ test.describe('a page naming several channels', () => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('901', '902', '903', '904', '905', '906', '907', '908', '909', '508', '540'));
-		await expect(notice(page)).toHaveText(/^Added for this session: VF08 – Dispatch\. Start listening to hear it\.\s*9 channels aren't available\.$/);
+		await expect(notice(page)).toHaveText(/^Added to your listening set: VF08 – Dispatch\. Start listening to hear it\.\s*9 channels aren't available\.$/);
 		expect(asked[0]).toHaveLength(10);
-		expect(await sessionIds(page)).toEqual([3508]);
+		expect(await savedIds(page)).toEqual([3508]);
 	});
 
 	test("A49: none available is \"This channel isn't available\"", async ({ page }) => {
 		await madeUp(page);
 		await page.goto(link('901', '902'));
 		await expect(page.getByText("This channel isn't available.")).toBeVisible();
-		await expect(sessionList(page)).toHaveCount(0);
+		expect(await savedIds(page)).toEqual([]);
+	});
+});
+
+// Signed in (ADR 0059): the link's talkgroups join the set the account
+// saves. The account is served in place of the API's, as in
+// set-prompt.spec.ts; its real round trip is signin-tests/a33.spec.ts's.
+const ACCOUNT = 'made-up-account-7';
+
+/** Serves an account, matched with this browser, holding `set`; records what the page saves to it. */
+async function signedIn(page: Page, set: { id: number }[], opts: { slow?: boolean } = {}) {
+	const puts: number[][] = [];
+	await page.route('**/api/v1/account', async (r) => {
+		// Slow: the account answers only once the link has added its
+		// talkgroups to the browser's set, so the account's set takes the
+		// browser's place after them.
+		if (opts.slow) await page.waitForFunction((k) => (localStorage.getItem(k) ?? '').includes('3508'), SAVED);
+		await r.fulfill({ json: { signin: true, account: { id: ACCOUNT, name: 'Made-up Listener' }, saves: true, profile: { v: 1, talkgroups: set, alerts: false } } });
+	});
+	await page.route('**/api/v1/account/profile', async (r) => {
+		if (r.request().method() === 'PUT') puts.push((r.request().postDataJSON() as { talkgroups: { id: number }[] }).talkgroups.map((e) => e.id));
+		await r.fulfill({ status: 204 });
+	});
+	await page.addInitScript(([k, id]) => localStorage.setItem(k, id), ['radioarchive.account', ACCOUNT] as const);
+	return puts;
+}
+
+test.describe('signed in', () => {
+	test('ADR 0059: the link adds to the set, and the account saves it', async ({ page }) => {
+		await madeUp(page, [{ id: 3001 }]);
+		const puts = await signedIn(page, [{ id: 3001 }]);
+		await page.goto(link('508', '540'));
+		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect.poll(() => puts.at(-1)).toEqual([3001, 3508, 3540]);
+		expect(await savedIds(page)).toEqual([3001, 3508, 3540]);
+	});
+
+	test("ADR 0059: a link read before the account's set arrives isn't lost when that set takes the browser's place", async ({ page }) => {
+		await madeUp(page);
+		const puts = await signedIn(page, [{ id: 3001 }], { slow: true });
+		await page.goto(link('508', '540'));
+		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect.poll(() => puts.at(-1)).toEqual([3001, 3508, 3540]);
+		expect(await savedIds(page)).toEqual([3001, 3508, 3540]);
 	});
 });
 

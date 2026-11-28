@@ -25,7 +25,7 @@
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { dockIcons } from '#lib/audio/icons.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
-	import { indexOf, keyOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
+	import { indexOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
 	import { basketState } from '#lib/basket/state.svelte.ts';
@@ -146,14 +146,10 @@
 		if (b.calls.some((c) => !details.has(c.id))) void refresh(false);
 	});
 
-	// The listening set, with the session's additions: what the live feed
-	// hears, here as on every page.
+	// The listening set: what the live feed hears, here as on every page.
 	const heard = $derived.by(() => {
 		if (!ix) return [];
-		const seen = new Set<string>();
-		return [...resolve(ix, listening.saved), ...resolve(ix, listening.session)]
-			.map((r) => r.talkgroup)
-			.filter((t) => !seen.has(keyOf(t)) && !!seen.add(keyOf(t)));
+		return resolve(ix, listening.saved).map((r) => r.talkgroup);
 	});
 	$effect(() => {
 		if (!ix) return;

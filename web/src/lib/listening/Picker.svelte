@@ -58,7 +58,7 @@
 							talkgroup={t}
 							on={on.has(keyOf(t))}
 							priority={prio.has(keyOf(t))}
-							note={listening.inSession(t) ? 'Added for this session' : quietNote(t)}
+							note={quietNote(t)}
 							ontoggle={() => toggle(t)}
 							onpriority={() => listening.togglePriority(t)}
 						/>

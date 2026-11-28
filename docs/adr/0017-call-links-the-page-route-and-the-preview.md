@@ -6,6 +6,8 @@ status: accepted (2026-11-25, by the owner)
 
 Date: 2026-11-25
 
+> **Partly superseded by [ADR 0059](0059-links-add-to-the-listening-set.md) (2026-11-29).** Listen live adds the talkgroup to the listening set, not for the session, and the card says "Listening live. A is added to your listening set." The rest stands.
+
 A call's link is `/calls/<call ID>`, the call's own UUID as the API gives it. Its page is the app's page with the call's preview tags, served by a new kind of route in `server.API`'s table, the **page route**, which lives outside the API like the app's routes but can only come from `internal/public`, reads through the gate, and sees no cookie or credential. Every unavailable call's page is the app's own page, byte for byte, with `404`. The browser renders the call card from the call details. **Share** copies the link, from a recent-calls row, the call card and now playing. These are the implementer's choices where `SPEC.md` P1, R23, R24, R32, R33, R45-R47, R60-R62, R74 and R88 leave room (spec "How to use this spec", item 6). Built in [Call links: the call card, its preview and Share](https://github.com/RIKIKU/RadioArchive/issues/80).
 
 ## Summary

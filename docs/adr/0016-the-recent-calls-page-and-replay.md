@@ -6,6 +6,8 @@ status: accepted (2026-11-25, by the owner)
 
 Date: 2026-11-25
 
+> **Partly superseded by [ADR 0059](0059-links-add-to-the-listening-set.md) (2026-11-29).** The default is the listening set alone, as there are no session additions, and Listen live on a row adds its talkgroup to the set. The rest stands.
+
 > **Amended 2026-11-25 by the owner's answer** to #75's question 3 (#92): when a replay is over, played to its end or stopped with Stop replay, live listening resumes by itself, if the replay was what paused it. Where this ADR says live listening stays paused until Resume, that no longer holds; the rest stands. [ADR 0023](0023-play-from-here-and-live-listening-after-a-replay.md) has the rule and play from here.
 
 The Recent calls page lists the listening set's calls, with the talkgroups added for this session, newest first, on ADR 0013's route. Its filters live in its address as the listener chose them, never as the talkgroups they expand to. A search whose talkgroups make a URL too long for a default nginx goes as a `POST` (or `QUERY`) body to the same route, through the same code. The catalogue names the deployment's time zone, so the page shows times on its clock. Pressing a call replays its recording in the dock through an output of its own, pausing live listening, which stays paused once the replay ends until the listener resumes it. Play from here waits on #75's open question 3. These are the implementer's choices where `SPEC.md` R23, R24, R33, R46, R47, R62, R63, R73, R83, R85 and section 13 leave room (spec "How to use this spec", item 6). Built in [Recent calls page: list, filters, play and play from here](https://github.com/RIKIKU/RadioArchive/issues/79).

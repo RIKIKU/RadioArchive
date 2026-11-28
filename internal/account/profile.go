@@ -14,8 +14,8 @@ import (
 
 // Profile is what a listener's account holds (R41, R48, R64, R110): the
 // listening set with its priority marks, the playback settings, the look
-// and the download basket with its conversations. Hold and talkgroups
-// added for the session are never in it (R41).
+// and the download basket with its conversations. Hold is never in it
+// (R41).
 //
 // The set and the basket are the browser's own formats (ADR 0008, ADR
 // 0018), so the browser keeps and sends them as they are.
