@@ -1,4 +1,4 @@
-// The listening set (SPEC.md R41, R42, R43, R47; ADR 0008): the talkgroups
+// The listening set (SPEC.md R41, R42, R43; ADR 0008): the talkgroups
 // a listener hears, as the browser keeps them, and the share link that
 // carries them to another browser. Nothing here touches the page or the
 // network, so it can be tested on its own (tests/share-link.spec.ts).

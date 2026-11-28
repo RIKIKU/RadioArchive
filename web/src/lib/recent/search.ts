@@ -7,7 +7,7 @@
 //
 //   /recent?talkgroups=1001,1002&from=2026-11-20&from_time=14:00&to=2026-11-21&unit=2001&order=oldest
 //
-//   talkgroups  none: the listening set (and the session's additions);
+//   talkgroups  none: the listening set;
 //               "all": every public talkgroup; else the share link's items
 //               (ADR 0008: `[system "."] id ["-" id]`, joined by commas)
 //   from, to    days, YYYY-MM-DD, on the deployment's clock (TZ), as
@@ -120,11 +120,10 @@ export interface Search {
 }
 
 /**
- * The search the filters stand for. listening is the listening set and the
- * session's additions, as the catalogue has them: the default, and every
- * public talkgroup when it's empty (ADR 0013). Undefined: talkgroups were
- * chosen and none of them is public, so nothing matches, and nothing is
- * asked.
+ * The search the filters stand for. listening is the listening set, as the
+ * catalogue has it: the default, and every public talkgroup when it's
+ * empty (ADR 0013). Undefined: talkgroups were chosen and none of them is
+ * public, so nothing matches, and nothing is asked.
  */
 export function searchOf(f: Filters, ix: Index, listening: Talkgroup[], timeZone: string): Search | undefined {
 	const s: Search = {};

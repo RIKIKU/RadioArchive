@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-28
 
+> **Partly superseded by [ADR 0059](0059-links-add-to-the-listening-set.md) (2026-11-29).** There are no session additions, so Avoid and Undo act on the set only, and `radioarchive:avoided`'s `from` is replaced by `turned_off`. The rest stands.
+
 The owner, 2026-11-28: "Turning off a talk group doesn't dequeue those calls. I've tested this by starting to listen to all talk groups, then pausing, then when a sufficient queue has formed, I turned off all talk groups. The queue didn't evict those matching talkgroups from the queue … it is a behavior I'd like to change. Also I'd like to add an 'Avoid' button that allows you to quickly avoid the current talk group that is playing." For Avoid the owner chose the permanent behaviour: it's the same as turning the talkgroup off, with Undo, not a session-only mute.
 
 Until now the live feed stopped sending a talkgroup's calls once it was off, but the player kept what it had already queued, under R43's "nothing is dropped automatically". A listener who paused, built a queue, then turned everything off still heard all of it. This ADR amends ADR 0012's queue and ADR 0048's and 0051's player bar.

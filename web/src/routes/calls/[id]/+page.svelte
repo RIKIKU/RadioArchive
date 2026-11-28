@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A call link (SPEC.md R24, R33, R45-R47, R60-R62, R88; ADR 0004, 0008,
+	// A call link (SPEC.md R24, R33, R45, R46, R60-R62, R88; ADR 0004, 0008,
 	// 0016, 0017): /calls/<call ID> opens the radio with the call's card.
 	//
 	// - The card: the talkgroup's name (R24) and group, the start date and
@@ -8,9 +8,9 @@
 	//   basket (ADR 0018). Live listening doesn't start; Start listening
 	//   stays in the dock.
 	// - In progress: the card says so and offers live listening, which adds
-	//   the talkgroup for the session (R47). The page asks again every few
-	//   seconds, so once the call ends and its recording arrives the same
-	//   card plays it; opening the link again later does too.
+	//   the talkgroup to the listening set (ADR 0059). The page asks again
+	//   every few seconds, so once the call ends and its recording arrives
+	//   the same card plays it; opening the link again later does too.
 	// - Unavailable (deleted, never stored, hidden, ignored, patched with
 	//   either, within its delay, not a call ID): one "This call isn't
 	//   available", naming nothing (R33, R61). The server's answer for the
@@ -55,7 +55,7 @@
 	let phase: 'loading' | 'failed' | 'done' = $state('loading');
 	// A limit's message for what failed (ADR 0039), in place of the page's own.
 	let limited: string | undefined = $state();
-	// What Listen live did: added for the session, or already in the set.
+	// What Listen live did: added to the set, or already in it.
 	let live: '' | 'added' | 'in-set' = $state('');
 
 	const id = $derived(page.params.id ?? '');
@@ -131,14 +131,10 @@
 		shown = next;
 	});
 
-	// The listening set, with the session's additions: what the live feed
-	// hears, here as on Listen and Recent calls.
+	// The listening set: what the live feed hears, here as on Listen and Recent calls.
 	const heard = $derived.by(() => {
 		if (!ix) return [];
-		const seen = new Set<string>();
-		return [...resolve(ix, listening.saved), ...resolve(ix, listening.session)]
-			.map((r) => r.talkgroup)
-			.filter((t) => !seen.has(keyOf(t)) && !!seen.add(keyOf(t)));
+		return resolve(ix, listening.saved).map((r) => r.talkgroup);
 	});
 	$effect(() => {
 		if (!ix) return;
@@ -158,12 +154,12 @@
 		player.replayCall(callInfoOf(ix, call), call.recording.url);
 	}
 
-	// Live listening: the call's talkgroup is heard, added for the session
-	// if it isn't in the set (R47), and listening starts or resumes.
+	// Live listening: the call's talkgroup is heard, added to the set
+	// if it isn't in it (ADR 0059), and listening starts or resumes.
 	function listenLive(c: RecentCall) {
 		const tg = ix && talkgroupOf(ix, c);
 		if (!tg) return;
-		const how = listening.inSet(tg) ? 'in-set' : listening.addForSession(tg);
+		const how = listening.addFromLink(tg);
 		if (c.id === call?.id) live = how;
 		if (player.phase === 'stopped') void player.start();
 		else if (player.paused) void player.resume();
@@ -232,7 +228,7 @@
 		{#if call.in_progress}
 			<p class="note" role="status">
 				{#if live === 'added'}
-					Listening live. {name} is added to your listening set for this session.
+					Listening live. {name} is added to your listening set.
 				{:else if live === 'in-set'}
 					Listening live. {name} is in your listening set.
 				{:else}

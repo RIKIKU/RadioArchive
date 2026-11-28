@@ -1,6 +1,6 @@
 /// <reference types="node" />
-// The listening set (issue #59, #176; SPEC.md R33, R41, R42, R43, R47, R101,
-// R112; A15, A42; ADR 0008, 0051): the chips and the one search, the share
+// The listening set (issue #59, #176; SPEC.md R33, R41, R42, R43, R101, R112;
+// A15, A42; ADR 0008, 0051, 0059): the chips and the one search, the share
 // link and fireground links, against the binary with the test fixture's
 // setup (scripts/ci/e2e-web.sh): 1001
 // "Dispatch North" in group North, 1002 "Fireground 41" with number 41,
@@ -8,9 +8,7 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 
 const SAVED = 'radioarchive.listening-set';
-const SESSION = 'radioarchive.session-additions';
 
-const sessionList = (page: Page) => page.getByRole('list', { name: 'Added for this session' });
 const saved = (page: Page) => page.evaluate((k) => localStorage.getItem(k), SAVED);
 
 /** The talkgroups on, at the page's foot, as chips (ADR 0051). */
@@ -136,54 +134,39 @@ test('A39: the tiles switch a whole group or tag on and off; All on, All off; th
 	await namesNothingHidden(page);
 });
 
-test('A15: a fireground link adds its talkgroup for the session, apart from the saved set', async ({ page, context }) => {
+test('A15: a fireground link adds its talkgroup to the listening set, saved as any change is', async ({ page, context }) => {
 	const live = await watchLive(page);
 	await page.goto('/');
 	await pick(page, '1001', 'Dispatch North');
-	const before = await saved(page);
-	expect(before).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }] }));
+	expect(await saved(page)).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }] }));
 
 	// Leading zeros don't count.
 	await page.goto('/?fireground=041');
-	await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added for this session.' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Added for this session' })).toBeVisible();
-	await expect(sessionList(page).getByRole('listitem')).toHaveText([/Fireground 41/]);
-	await expectOn(page, ['Dispatch North']);
+	await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set.' })).toBeVisible();
+	// No list apart from the set: the talkgroup is on, as a chip.
+	await expect(page.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
+	await expectOn(page, ['Dispatch North', 'Fireground 41']);
 	await expect(page.getByRole('button', { name: 'Start listening' })).toBeVisible();
 	// The live feed hears both.
 	await expect.poll(live).toEqual([{ id: 1001 }, { id: 1002 }]);
-	expect(await saved(page)).toBe(before);
+	const after = JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002 }] });
+	expect(await saved(page)).toBe(after);
 
-	// The tab closes: the set is as it was, and the addition is gone.
+	// The tab closes: the set keeps it.
 	await page.close();
 	const next = await context.newPage();
 	await next.goto('/');
-	await expectOn(next, ['Dispatch North']);
-	await expect(next.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
-	expect(await saved(next)).toBe(before);
+	await expectOn(next, ['Dispatch North', 'Fireground 41']);
+	expect(await saved(next)).toBe(after);
 
-	// A talkgroup already in the set is unchanged.
-	await next.goto('/?fireground=41');
-	await expect(next.getByText('Fireground 41 is added for this session.')).toBeVisible();
-	await next.goto('/');
-	await pick(next, '1002', 'Fireground 41');
+	// A talkgroup already in the set is unchanged, priority mark and all.
 	await openSet(next);
 	await star(onList(next), 'Fireground 41').click();
 	await expect.poll(() => saved(next)).toContain('"priority":true');
 	await next.goto('/?fireground=41');
 	await expect(next.getByText('Fireground 41 is in your listening set.')).toBeVisible();
-	await expect(next.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
 	await expect(star(next.getByRole('list', { name: 'Priority talkgroups' }), 'Fireground 41')).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('R47: one tap keeps a talkgroup added for the session', async ({ page }) => {
-	await page.goto('/?fireground=41');
-	await expect(sessionList(page).getByRole('listitem')).toHaveText([/Fireground 41/]);
-	await page.getByRole('button', { name: 'Keep Fireground 41' }).click();
-	await expect(page.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
-	await expectOn(page, ['Fireground 41']);
-	expect(await saved(page)).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1002 }] }));
-	expect(await page.evaluate((k) => sessionStorage.getItem(k), SESSION)).toBeNull();
+	expect(await saved(next)).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002, priority: true }] }));
 });
 
 test("A15, R33: an unknown, hidden or ignored number shows one \"This channel isn't available\" and adds nothing", async ({ page }) => {
@@ -200,10 +183,8 @@ test("A15, R33: an unknown, hidden or ignored number shows one \"This channel is
 		await expect(page.getByText("This channel isn't available.")).toBeVisible();
 		await expect(page.getByLabel('Search talkgroups')).toBeVisible();
 		seen.push(await page.locator('main').innerHTML());
-		await expect(page.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
 		await expectOn(page, ['Dispatch North']);
 		expect(await saved(page)).toBe(before);
-		expect(await page.evaluate((k) => sessionStorage.getItem(k), SESSION)).toBeNull();
 		await expect.poll(live).toEqual([{ id: 1001 }]);
 		await namesNothingHidden(page);
 	}

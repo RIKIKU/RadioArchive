@@ -2,10 +2,9 @@
 // ADR 0009, ADR 0018): the listening set with its priority marks, the
 // playback settings, the look and the download basket with its
 // conversations. The set and the basket are in the browser's own formats
-// (ADR 0008, ADR 0018) and go together, as one profile. Hold and
-// talkgroups added for the session are never in it. Nothing here touches
-// the page or the network, so it can be tested on its own
-// (tests/account-profile.spec.ts).
+// (ADR 0008, ADR 0018) and go together, as one profile. Hold is never in
+// it. Nothing here touches the page or the network, so it can be tested on
+// its own (tests/account-profile.spec.ts).
 import { keyOf, type Entry } from '../listening/set.ts';
 import type { Look, Theme } from '../look.ts';
 import { emptyBasket, isEmpty, parseBasket, sameBasket, type Basket } from '../basket/basket.ts';

@@ -20,7 +20,7 @@
 	import CallCard from '#lib/call/CallCard.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
-	import { indexOf, keyOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
+	import { indexOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
 	import { callInfoOf, zoneLabel, type RecentCall } from '#lib/recent/search.ts';
@@ -116,14 +116,10 @@
 		return () => removeEventListener('hashchange', again);
 	});
 
-	// The listening set, with the session's additions: what the live feed
-	// hears, here as on every page.
+	// The listening set: what the live feed hears, here as on every page.
 	const heard = $derived.by(() => {
 		if (!ix) return [];
-		const seen = new Set<string>();
-		return [...resolve(ix, listening.saved), ...resolve(ix, listening.session)]
-			.map((r) => r.talkgroup)
-			.filter((t) => !seen.has(keyOf(t)) && !!seen.add(keyOf(t)));
+		return resolve(ix, listening.saved).map((r) => r.talkgroup);
 	});
 	$effect(() => {
 		if (!ix) return;

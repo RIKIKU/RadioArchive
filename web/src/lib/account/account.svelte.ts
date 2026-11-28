@@ -11,7 +11,10 @@
 // - Signed in and matched: the account's settings are the browser's when
 //   the page opens, and every change to the set, the marks, the playback
 //   settings or the look is saved to the account too.
-// - Hold and talkgroups added for the session are never saved.
+// - Hold is never saved. What a link adds to the set (a fireground link or
+//   an in-progress call link, ADR 0059) is saved as any change is, and
+//   joins the account's set again if that set takes the browser's place
+//   while the page is open, so a link opened as the account is read stays.
 // - The download basket goes with the set (ADR 0018): saved, adopted,
 //   offered and cleared with it, never merged.
 import type { ListeningState } from '../listening/state.svelte.ts';
@@ -129,7 +132,11 @@ export class Account {
 		// than the account's: the browser's profile is saved, not replaced.
 		const dirty = this.#dirty;
 		this.#dirty = false;
-		if (step === 'adopt' && st.profile && !dirty) this.#adopt(st.profile);
+		if (step === 'adopt' && st.profile && !dirty) {
+			this.#adopt(st.profile);
+			// Saved a moment later, as any change is.
+			this.#s.listening.keepLinks();
+		}
 		if (step === 'save' || (step === 'adopt' && dirty)) await this.save();
 	}
 
@@ -151,6 +158,8 @@ export class Account {
 		if (!this.offer || !this.who) return;
 		this.#adopt(this.offer);
 		this.#settle();
+		// What a link added here joins it, saved a moment later.
+		this.#s.listening.keepLinks();
 	}
 
 	/** The prompt's answer: the browser's set replaces the account's. */

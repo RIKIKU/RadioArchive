@@ -147,11 +147,11 @@ for (const look of looks)
 				await axe(page, width);
 				await shot(page, `unavailable-${look}-${theme}-${width}`);
 
-				// Then one that does: the session's addition, the tiles with
+				// Then one that does: added to the set, the tiles with
 				// North on and the rest off, and the talkgroups on: priority,
 				// and North opened, a chip off among them (ADR 0051).
 				await page.goto('/?fireground=41');
-				await expect(page.getByText('is added for this session')).toBeVisible();
+				await expect(page.getByText('is added to your listening set')).toBeVisible();
 				await expect(page.getByRole('list', { name: 'Agencies' }).getByRole('button', { name: /^North/ })).toHaveAttribute('aria-pressed', 'true');
 				await expect(page.getByRole('list', { name: 'Priority talkgroups' }).getByRole('listitem')).toHaveCount(1);
 				await page.getByRole('button', { name: /^North — 1 on/ }).click();

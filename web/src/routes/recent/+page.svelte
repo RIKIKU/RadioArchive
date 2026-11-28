@@ -4,8 +4,8 @@
 	// search in the browser.
 	//
 	// - The list (RecentList.svelte): the listening set's calls by default,
-	//   with the talkgroups added for this session (R47), newest first, with
-	//   Load more. An empty set is every public talkgroup (ADR 0013).
+	//   newest first, with Load more. An empty set is every public talkgroup
+	//   (ADR 0013).
 	// - Filters: public talkgroups (ArchiveUx's Suggest, over the catalogue
 	//   the page has), a date and time range (ArchiveUx's DateRange, with
 	//   times of day, on the deployment's clock), a unit (Suggest again, over
@@ -79,14 +79,11 @@
 	}
 	onMount(loadCatalogue);
 
-	// The listening set, with the session's additions, as the catalogue has
-	// it: the list's default, and what the live feed hears (as on Listen).
+	// The listening set, as the catalogue has it: the list's default, and
+	// what the live feed hears (as on Listen).
 	const heard = $derived.by(() => {
 		if (!ix) return [];
-		const seen = new Set<string>();
-		return [...resolve(ix, listening.saved), ...resolve(ix, listening.session)]
-			.map((r) => r.talkgroup)
-			.filter((t) => !seen.has(keyOf(t)) && !!seen.add(keyOf(t)));
+		return resolve(ix, listening.saved).map((r) => r.talkgroup);
 	});
 	$effect(() => {
 		if (!ix) return;
@@ -257,10 +254,10 @@
 	}
 
 	// A call in progress has no recording yet: its talkgroup is heard live,
-	// added for the session if it isn't in the set (R47).
+	// added to the set if it isn't in it (ADR 0059).
 	function listenLive(c: RecentCall) {
 		const t = ix && talkgroupOf(ix, c);
-		if (t && !listening.inSet(t)) listening.addForSession(t);
+		if (t) listening.addFromLink(t);
 		if (player.phase === 'stopped') void player.start();
 		else if (player.paused) void player.resume();
 	}
@@ -291,7 +288,7 @@
 	});
 	const setHint = $derived(
 		heard.length
-			? `${plural(heard.length, 'talkgroup')}, with any added for this session.`
+			? `${plural(heard.length, 'talkgroup')}.`
 			: 'Your listening set is empty, so this is every talkgroup.'
 	);
 </script>

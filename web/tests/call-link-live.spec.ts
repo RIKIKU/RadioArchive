@@ -37,15 +37,14 @@ test('@live A16: a call in progress, then ended, then deleted by retention, thro
 	const hidden = (await fixture('call', 'Bench', env('RA_RECORDINGS'), '1003', '9301')).split(' ')[0];
 
 	// In progress: the card says so and offers live listening, which adds
-	// 1001 for the session and starts listening.
+	// 1001 to the listening set and starts listening.
 	await page.goto(`/calls/${id}`);
 	await expect(page.getByRole('heading', { level: 1, name: 'Dispatch North' })).toBeVisible();
 	await expect(card(page).locator('.progress')).toHaveText('In progress');
 	await expect(dock(page).getByRole('button', { name: 'Start listening' })).toBeVisible();
 	await card(page).getByRole('button', { name: 'Listen live' }).click();
-	await expect(card(page)).toContainText('Dispatch North is added to your listening set for this session.');
-	expect(JSON.parse((await page.evaluate(() => sessionStorage.getItem('radioarchive.session-additions'))) ?? '{}').talkgroups).toEqual([{ id: 1001 }]);
-	expect(JSON.parse((await page.evaluate(() => localStorage.getItem('radioarchive.listening-set'))) ?? '{}').talkgroups).toEqual([{ id: 1002 }]);
+	await expect(card(page)).toContainText('Dispatch North is added to your listening set.');
+	expect(JSON.parse((await page.evaluate(() => localStorage.getItem('radioarchive.listening-set'))) ?? '{}').talkgroups).toEqual([{ id: 1002 }, { id: 1001 }]);
 	await expect(dock(page).getByRole('button', { name: 'Stop listening' })).toBeVisible({ timeout: 15_000 });
 
 	// It ends and its recording arrives: the open card plays it, and so

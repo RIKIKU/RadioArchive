@@ -1,61 +1,52 @@
-// The listener's listening set and the talkgroups added for the session
-// (SPEC.md R41, R43, R47; ADR 0008), kept in the browser and nowhere else
-// (P4):
-//
-//   - the set, with its priority marks, in localStorage, so it's there next
-//     time;
-//   - talkgroups added for the session (a fireground link, R101) in
-//     sessionStorage, so they last until the tab closes and are never saved.
+// The listener's listening set (SPEC.md R41, R43; ADR 0008), with its
+// priority marks, kept in localStorage, so it's there next time, and saved
+// to the account too when signed in (ADR 0009). A fireground link (R101) or
+// an in-progress call link (R61) adds its talkgroups to it, as any other
+// change does (ADR 0059).
 //
 // Hold (R44) is the player's and is never kept here.
 import { entryOf, formatKept, keyOf, parseKept, resolve, type Entry, type Index, type Talkgroup } from './set.ts';
 
 const SAVED = 'radioarchive.listening-set';
-const SESSION = 'radioarchive.session-additions';
 
-function read(storage: () => Storage, key: string): Entry[] {
+function read(key: string): Entry[] {
 	try {
-		return parseKept(storage().getItem(key));
+		return parseKept(localStorage.getItem(key));
 	} catch {
 		// Storage switched off: the set lives as long as the page.
 		return [];
 	}
 }
 
-function write(storage: () => Storage, key: string, entries: Entry[]) {
+function write(key: string, entries: Entry[]) {
 	try {
-		if (entries.length) storage().setItem(key, formatKept(entries));
-		else storage().removeItem(key);
+		if (entries.length) localStorage.setItem(key, formatKept(entries));
+		else localStorage.removeItem(key);
 	} catch {
 		// As above.
 	}
 }
 
-/** A talkgroup Avoid turned off (ADR 0055): its entry, priority mark and all, and where it was on. */
+/** A talkgroup Avoid turned off (ADR 0055): its entry, priority mark and all. */
 export interface Avoided {
 	entry: Entry;
-	from: 'set' | 'session';
 }
-
-const local = () => localStorage;
-const session = () => sessionStorage;
 
 export class ListeningState {
 	/** The listening set, as saved. */
-	saved: Entry[] = $state(read(local, SAVED));
-	/** Talkgroups added for this session, apart from the set. */
-	session: Entry[] = $state(read(session, SESSION));
+	saved: Entry[] = $state(read(SAVED));
 
 	/** Told whenever the saved set changes: the account saves it too, when
-	 * signed in (ADR 0009). The session's additions never tell it. */
+	 * signed in (ADR 0009). */
 	onsetchange: (() => void) | undefined;
 
+	/** What links added on this page (ADR 0059), for the account's set to
+	 * take back in if it takes the browser's place. */
+	#fromLinks: Talkgroup[] = [];
+
 	#saveSet() {
-		write(local, SAVED, this.saved);
+		write(SAVED, this.saved);
 		this.onsetchange?.();
-	}
-	#saveSession() {
-		write(session, SESSION, this.session);
 	}
 
 	/**
@@ -65,28 +56,18 @@ export class ListeningState {
 	 * be public again later, and it's never shown or sent meanwhile.
 	 */
 	settle(ix: Index) {
-		const fix = (es: Entry[]) => {
-			const out: Entry[] = [];
-			const seen = new Set<string>();
-			for (const e of es) {
-				const r = resolve(ix, [e])[0];
-				const next = r ? entryOf(r.talkgroup, !!e.priority) : e;
-				if (seen.has(keyOf(next))) continue;
-				seen.add(keyOf(next));
-				out.push(next);
-			}
-			return out;
-		};
-		const saved = fix(this.saved);
-		const inSet = new Set(saved.map(keyOf));
-		const added = fix(this.session).filter((e) => !inSet.has(keyOf(e)));
-		if (JSON.stringify(saved) !== JSON.stringify(this.saved)) {
-			this.saved = saved;
-			this.#saveSet();
+		const out: Entry[] = [];
+		const seen = new Set<string>();
+		for (const e of this.saved) {
+			const r = resolve(ix, [e])[0];
+			const next = r ? entryOf(r.talkgroup, !!e.priority) : e;
+			if (seen.has(keyOf(next))) continue;
+			seen.add(keyOf(next));
+			out.push(next);
 		}
-		if (JSON.stringify(added) !== JSON.stringify(this.session)) {
-			this.session = added;
-			this.#saveSession();
+		if (JSON.stringify(out) !== JSON.stringify(this.saved)) {
+			this.saved = out;
+			this.#saveSet();
 		}
 	}
 
@@ -95,18 +76,13 @@ export class ListeningState {
 		return this.saved.some((e) => keyOf(e) === keyOf(t));
 	}
 
-	/** Whether a talkgroup was added for this session only. */
-	inSession(t: Talkgroup): boolean {
-		return this.session.some((e) => keyOf(e) === keyOf(t));
-	}
-
 	/** Whether a talkgroup in the set is marked priority. */
 	isPriority(t: Talkgroup): boolean {
 		return this.saved.some((e) => keyOf(e) === keyOf(t) && e.priority);
 	}
 
 	/** Puts talkgroups in the set as they are now (a group's, R42), keeping
-	 * any already there, and takes them out of the session's additions. */
+	 * any already there. */
 	add(...ts: Talkgroup[]) {
 		// By key, so switching on a whole system's talkgroups at once
 		// (All on) stays quick.
@@ -121,11 +97,6 @@ export class ListeningState {
 		if (fresh.length) {
 			this.saved = [...this.saved, ...fresh.map((t) => entryOf(t))];
 			this.#saveSet();
-		}
-		const keys = new Set(ts.map(keyOf));
-		if (this.session.some((e) => keys.has(keyOf(e)))) {
-			this.session = this.session.filter((e) => !keys.has(keyOf(e)));
-			this.#saveSession();
 		}
 	}
 
@@ -155,73 +126,54 @@ export class ListeningState {
 	}
 
 	/**
-	 * Adds a talkgroup for this session (R47): apart from the set, until the
-	 * tab closes. A talkgroup already in the set is left as it is. Says
-	 * whether it was in the set.
+	 * Adds a link's talkgroup to the set (a fireground link, R101, or an
+	 * in-progress call link, R61; ADR 0059). One already in the set is left
+	 * as it is, priority mark and all. Says whether it was in the set.
 	 */
-	addForSession(t: Talkgroup): 'in-set' | 'added' {
+	addFromLink(t: Talkgroup): 'in-set' | 'added' {
 		if (this.inSet(t)) return 'in-set';
-		if (!this.inSession(t)) {
-			this.session = [...this.session, entryOf(t)];
-			this.#saveSession();
-		}
+		this.add(t);
+		this.#fromLinks.push(t);
 		return 'added';
 	}
 
 	/**
-	 * Turns one talkgroup off wherever it's on (Avoid, ADR 0055): out of the
-	 * set, as a chip's tap does, or out of the session's additions. Says
-	 * what it was, priority mark and all, for Undo; undefined if it was in
-	 * neither (a call heard only through a patch).
+	 * The account's set has just taken the browser's place (ADR 0009): what
+	 * links added on this page joins it again, so a link opened while the
+	 * account was being read isn't lost. Says whether any did.
+	 */
+	keepLinks(): boolean {
+		const back = this.#fromLinks.filter((t) => !this.inSet(t));
+		if (back.length) this.add(...back);
+		return back.length > 0;
+	}
+
+	/**
+	 * Turns one talkgroup off (Avoid, ADR 0055): out of the set, as a chip's
+	 * tap does. Says what it was, priority mark and all, for Undo; undefined
+	 * if it wasn't in the set (a call heard only through a patch).
 	 */
 	turnOff(t: { system?: number; id: number }): Avoided | undefined {
 		const k = keyOf(t);
-		const inSet = this.saved.find((e) => keyOf(e) === k);
-		if (inSet) {
-			this.saved = this.saved.filter((e) => keyOf(e) !== k);
-			this.#saveSet();
-			return { entry: inSet, from: 'set' };
-		}
-		const added = this.session.find((e) => keyOf(e) === k);
-		if (!added) return undefined;
-		this.session = this.session.filter((e) => keyOf(e) !== k);
-		this.#saveSession();
-		return { entry: added, from: 'session' };
+		const entry = this.saved.find((e) => keyOf(e) === k);
+		if (!entry) return undefined;
+		this.saved = this.saved.filter((e) => keyOf(e) !== k);
+		this.#saveSet();
+		return { entry };
 	}
 
-	/** Undo of turnOff: the talkgroup is back where it was, with its priority mark. */
+	/** Undo of turnOff: the talkgroup is back in the set, with its priority mark. */
 	turnBackOn(a: Avoided) {
 		const k = keyOf(a.entry);
-		if (a.from === 'set') {
-			if (!this.saved.some((e) => keyOf(e) === k)) {
-				this.saved = [...this.saved, a.entry];
-				this.#saveSet();
-			}
-			if (this.session.some((e) => keyOf(e) === k)) {
-				this.session = this.session.filter((e) => keyOf(e) !== k);
-				this.#saveSession();
-			}
-		} else if (!this.saved.some((e) => keyOf(e) === k) && !this.session.some((e) => keyOf(e) === k)) {
-			this.session = [...this.session, a.entry];
-			this.#saveSession();
-		}
+		if (this.saved.some((e) => keyOf(e) === k)) return;
+		this.saved = [...this.saved, a.entry];
+		this.#saveSet();
 	}
 
-	/** Keeps a talkgroup added for the session: it joins the set (R47). */
-	keep(t: Talkgroup) {
-		this.add(t);
-	}
-
-	/** Replaces the set with another (a share link's, R41). The session's
-	 * additions now in the set leave them. */
+	/** Replaces the set with another (a share link's, R41, or the account's). */
 	replace(entries: Entry[]) {
 		this.saved = entries.map((e) => (e.priority ? { system: e.system, id: e.id, priority: true } : { system: e.system, id: e.id }));
 		this.#saveSet();
-		const keys = new Set(this.saved.map(keyOf));
-		if (this.session.some((e) => keys.has(keyOf(e)))) {
-			this.session = this.session.filter((e) => !keys.has(keyOf(e)));
-			this.#saveSession();
-		}
 	}
 }
 

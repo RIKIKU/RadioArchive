@@ -89,7 +89,7 @@ A talkgroup used for firefighting operations at an incident, as opposed to a dis
 _Avoid_: Fireground talkgroup, ops channel
 
 **Fireground link**:
-A link shown with a page that names a fireground channel, which opens the radio and adds that channel's talkgroup to the listener's listening set for the session. One link can name several channels, such as a page's dispatch channel and its fireground channels, and adds them all at once.
+A link shown with a page that names a fireground channel, which opens the radio and adds that channel's talkgroup to the listener's listening set, where it stays like any other. One link can name several channels, such as a page's dispatch channel and its fireground channels, and adds them all at once.
 _Avoid_: Listen link, radio link
 
 **Call link**:
@@ -105,7 +105,7 @@ A link to a conversation, shared from the basket, carrying its name, note and ca
 _Avoid_: Shared basket, playlist link
 
 **Listening set**:
-The talkgroups a listener keeps on to hear live calls from; saved per listener, and added to for a session by a fireground link.
+The talkgroups a listener keeps on to hear live calls from; saved per listener, and added to by fireground links and by listening live from a call link.
 _Avoid_: Selection, favourites, scan list
 
 **Priority talkgroup**:

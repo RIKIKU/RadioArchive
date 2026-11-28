@@ -188,7 +188,7 @@ export class Player {
 	#current: Call | undefined;
 	/** Calls that have left (played, skipped, cleared, withdrawn, held out or turned off), and when. */
 	#gone = new Map<string, number>();
-	/** The talkgroups the live feed hears: the set plus the session's additions, as last handed to it. */
+	/** The talkgroups the live feed hears: the set, as last handed to it. */
 	#set: LiveTalkgroup[] = [];
 
 	/** Live listening was paused by a replay, not by the listener: it resumes when the replay is over (ADR 0023). */

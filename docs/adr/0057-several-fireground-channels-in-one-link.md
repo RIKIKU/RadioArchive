@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-28
 
+> **Partly superseded by [ADR 0059](0059-links-add-to-the-listening-set.md) (2026-11-29).** The page no longer adds a link's talkgroups for the session: it adds them to the listening set, saved as any change is, and the notice reads "Added to your listening set: A, B, C." in place of "Added for this session: …". The rest stands. The text below is as it was decided.
+
 PagerArchive showed a radio link per channel a page names. The owner, 2026-11-28: "The radio links are working but I'd prefer it to be simpler. The user should only have to click one button to make it listen to both channels." So PagerArchive shows one **Listen** per page or job, opening the radio with every channel the page names: its dispatch channel and any fireground channels. The format was agreed with PagerArchive: the link's parameter repeated, `/?fireground=508&fireground=540&fireground=542`. This amends R101 and [ADR 0006](0006-talkgroup-settings-and-the-catalogue.md)'s fireground lookup; A49 checks it.
 
 ## Summary
