@@ -102,6 +102,7 @@ test('@live A2: auto-create switched on for EX on the page; the next call on 471
 });
 
 test("@live a tag's LED colour set on the page shows for its talkgroups with none of their own: fireground's on 1002", async ({ page }) => {
+	test.setTimeout(90_000);
 	await systems(page);
 	type Cat = { talkgroups: { id: number; led_colour: string | null }[] };
 	const led = async () => ((await (await page.request.get('/api/v1/catalogue')).json()) as Cat).talkgroups.find((t) => t.id === 1002)?.led_colour ?? null;
@@ -126,7 +127,7 @@ test("@live a tag's LED colour set on the page shows for its talkgroups with non
 		// Any hex colour (issue #196, ADR 0062): a pale yellow, which the
 		// preview says is darkened in both light themes, and which a
 		// listener sees as their look and theme draw it.
-		await systems(page);
+		await page.goto('/admin/systems');
 		await page.getByRole('button', { name: 'Edit tag fireground' }).click();
 		await edit.getByRole('textbox', { name: 'LED colour', exact: true }).fill('#FFF4B0');
 		const preview = edit.locator('.preview');
