@@ -64,17 +64,17 @@ type CatalogueSystem struct {
 // is. System is its system's ID, given only when there are several systems
 // (R15).
 type CatalogueTalkgroup struct {
-	System            *int64     `json:"system,omitempty"`
-	ID                int32      `json:"id"`
-	Label             string     `json:"label"`
-	Name              string     `json:"name"`
-	Tag               string     `json:"tag"`
-	Groups            []string   `json:"groups"`
-	LEDColour         *string    `json:"led_colour"`
-	LED               *gate.LED  `json:"led"`
-	Alert             *string    `json:"alert"`
-	DelayMinutes      int32      `json:"delay_minutes"`
-	FiregroundChannel *int32     `json:"fireground_channel"`
+	System            *int64    `json:"system,omitempty"`
+	ID                int32     `json:"id"`
+	Label             string    `json:"label"`
+	Name              string    `json:"name"`
+	Tag               string    `json:"tag"`
+	Groups            []string  `json:"groups"`
+	LEDColour         *string   `json:"led_colour"`
+	LED               *gate.LED `json:"led"`
+	Alert             *string   `json:"alert"`
+	DelayMinutes      int32     `json:"delay_minutes"`
+	FiregroundChannel *int32    `json:"fireground_channel"`
 	// Quiet: not heard in the quiet window while its system was receiving
 	// (R114, ADR 0054). Listeners' lists leave it out; it's here so a
 	// client can find it by an exact search, and a listening set naming

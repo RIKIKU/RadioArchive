@@ -935,14 +935,14 @@ type liveSystem struct {
 }
 
 type liveTalkgroup struct {
-	ID        int32      `json:"id"`
-	Label     string     `json:"label"`
-	Name      string     `json:"name"`
-	Tag       string     `json:"tag"`
-	Groups    []string   `json:"groups"`
-	LEDColour *string    `json:"led_colour"`
-	LED       *LED       `json:"led"` // as the catalogue's (ADR 0062)
-	Alert     *string    `json:"alert"`
+	ID        int32    `json:"id"`
+	Label     string   `json:"label"`
+	Name      string   `json:"name"`
+	Tag       string   `json:"tag"`
+	Groups    []string `json:"groups"`
+	LEDColour *string  `json:"led_colour"`
+	LED       *LED     `json:"led"` // as the catalogue's (ADR 0062)
+	Alert     *string  `json:"alert"`
 }
 
 type liveUnit struct {
