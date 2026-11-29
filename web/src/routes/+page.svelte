@@ -33,6 +33,7 @@
 	import Tiles from '#lib/listening/Tiles.svelte';
 	import SetDifferences from '#lib/listening/SetDifferences.svelte';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
+	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
 	import {
 		SHARE_PARAM,
 		compareSets,
@@ -97,6 +98,7 @@
 		knowZone(cat.time_zone);
 		const next = indexOf(cat);
 		listening.settle(next);
+		sharedCatalogue().share(next);
 		ix = next;
 		return next;
 	}

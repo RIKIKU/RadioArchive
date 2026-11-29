@@ -65,6 +65,12 @@ export interface CallInfo {
 	delayMinutes?: number;
 	/** Once it has ended. */
 	durationMs?: number;
+	/**
+	 * A replayed call's: the talkgroups the list it came from followed,
+	 * which a patched call is named by (ADR 0060); empty for none, as from
+	 * a call link. A live call has none, and is named by the listening set.
+	 */
+	follows?: readonly TalkgroupKey[];
 }
 
 interface Call {

@@ -20,6 +20,7 @@
 	import CallCard from '#lib/call/CallCard.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
+	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
 	import { indexOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
@@ -49,6 +50,7 @@
 		const c = (await r.json()) as Catalogue & { time_zone?: string };
 		const next = indexOf(c);
 		listening.settle(next);
+		sharedCatalogue().share(next);
 		timeZone = c.time_zone || 'UTC';
 		return next;
 	}

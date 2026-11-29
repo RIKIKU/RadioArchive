@@ -1,9 +1,9 @@
 <script lang="ts">
 	// A call card in a list of them: a shared conversation's (SPEC.md R61,
 	// R66; ADR 0017, ADR 0020). As the call link's card, smaller: the
-	// talkgroup's name (R24) and group, the start on the deployment's clock
-	// (TZ), the duration, the units heard, Play, Download, Share and Add to
-	// basket, and a link to the call's own page (where Listen live is, for a
+	// talkgroup's name (R24), what it's patched with (ADR 0060) and its
+	// group, the start on the deployment's clock (TZ), the duration, the
+	// units heard, Play, Download, Share and Add to basket, and a link to the call's own page (where Listen live is, for a
 	// call in progress). It shows only what the call details gave, so a
 	// call the gate holds back never reaches it.
 	import { Icon } from 'archiveux/components';
@@ -12,7 +12,7 @@
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { callPath } from '#lib/share/link.ts';
 	import type { Index } from '#lib/listening/set.ts';
-	import { clock, dateTimeOf, nameOf, startOf, talkgroupOf, unitsOf, zoneLabel, type RecentCall } from '#lib/recent/search.ts';
+	import { clock, dateTimeOf, listedNameOf, nameOf, startOf, talkgroupOf, unitsOf, zoneLabel, type RecentCall } from '#lib/recent/search.ts';
 
 	let {
 		call,
@@ -31,6 +31,8 @@
 
 	const t = $derived(talkgroupOf(ix, call));
 	const name = $derived(nameOf(call));
+	// A conversation has no listening set: its own talkgroup, and what it's patched with (ADR 0060).
+	const patchedWith = $derived(listedNameOf(ix, call).patchedWith);
 	const units = $derived(unitsOf(call));
 	const said = $derived(`${name}, ${startOf(call.started_at, timeZone)}`);
 </script>
@@ -40,6 +42,7 @@
 		{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
 		<span class="tg">{name}</span>
 	</h2>
+	{#if patchedWith}<p class="patched">{patchedWith}</p>{/if}
 	{#if t?.groups[0] || !ix.single}
 		<p class="where">
 			{#if t?.groups[0]}<span class="group">{t.groups.join(', ')}</span>{/if}
@@ -92,6 +95,10 @@
 		gap: var(--space-xs);
 		margin: 0;
 		font-size: var(--text-lg);
+		overflow-wrap: anywhere;
+	}
+	.patched {
+		margin: var(--space-2xs) 0 0;
 		overflow-wrap: anywhere;
 	}
 	.where {

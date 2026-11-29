@@ -4,7 +4,9 @@
 	// calls page shows it under its filters; the call card (#80) under a
 	// call, filtered to its talkgroup and scrolled to its time.
 	//
-	// Each row: the talkgroup's name (R24) and group, the start time on the
+	// Each row: the talkgroup's name (R24) and group (a patched call's by
+	// the talkgroup the list follows that's in its patch, and what it's
+	// patched with under it, ADR 0060), the start time on the
 	// deployment's clock (TZ), the duration, and the units heard, each by
 	// its alias, else its radio ID (R27). Pressing the call replays it in the dock
 	// (R46), which pauses live listening; a call still in progress has no
@@ -28,15 +30,15 @@
 	import DownloadLink from '#lib/call/DownloadLink.svelte';
 	import type { Player } from '#lib/audio/player.svelte.ts';
 	import type { Index } from '#lib/listening/set.ts';
+	import type { TalkgroupKey } from '#lib/audio/queue.ts';
 	import {
 		callInfoOf,
 		clock,
 		following,
-		nameOf,
+		listedNameOf,
 		requestOf,
 		runSearchOf,
 		startOf,
-		talkgroupOf,
 		unitsOf,
 		type RecentCall,
 		type RecentPage,
@@ -53,7 +55,8 @@
 		onrefusal,
 		onlive,
 		actions,
-		current
+		current,
+		follows = []
 	}: {
 		/** What to list; undefined: talkgroups were named and none is public, so none. */
 		search: Search | undefined;
@@ -70,6 +73,8 @@
 		actions?: Snippet<[RecentCall]>;
 		/** The call card's call, marked in the list. */
 		current?: string;
+		/** The talkgroups the list follows, in order, which name a patched call (ADR 0060): the listening set, or the filter's. None: by its own. */
+		follows?: readonly TalkgroupKey[];
 	} = $props();
 
 	let calls: RecentCall[] = $state([]);
@@ -147,10 +152,10 @@
 
 	function play(c: RecentCall) {
 		if (!c.recording) return;
-		player.replayCall(callInfoOf(ix, c), c.recording.url);
+		player.replayCall(callInfoOf(ix, c, follows), c.recording.url);
 	}
 
-	const itemOf = (c: RecentCall) => ({ info: callInfoOf(ix, c), url: c.recording!.url, when: startOf(c.started_at, timeZone) });
+	const itemOf = (c: RecentCall) => ({ info: callInfoOf(ix, c, follows), url: c.recording!.url, when: startOf(c.started_at, timeZone) });
 
 	// The row whose More actions is open (phones), one at a time.
 	let opened: string | undefined = $state();
@@ -198,26 +203,28 @@
 {#if calls.length}
 	<ul class="calls" aria-label={label}>
 		{#each calls as c, i (c.id)}
-			{@const t = talkgroupOf(ix, c)}
+			{@const n = listedNameOf(ix, c, follows)}
+			{@const t = n.talkgroup}
 			{@const start = startOf(c.started_at, timeZone)}
 			<li class="row" data-call-id={c.id} data-playing={playing === c.id ? 'yes' : undefined} data-current={current === c.id ? 'yes' : undefined}>
 				{#if c.recording}
-					<button type="button" class="play" aria-label="{playing === c.id ? 'Play again' : 'Play'}: {nameOf(c)}, {start}" onclick={() => play(c)}>
+					<button type="button" class="play" aria-label="{playing === c.id ? 'Play again' : 'Play'}: {n.name}, {start}" onclick={() => play(c)}>
 						<Icon name="play" />
 					</button>
 				{:else}
-					<button type="button" class="play" aria-label="Listen live: {nameOf(c)}, in progress" onclick={() => onlive?.(c)} disabled={!onlive}>
+					<button type="button" class="play" aria-label="Listen live: {n.name}, in progress" onclick={() => onlive?.(c)} disabled={!onlive}>
 						<Icon name="play" />
 					</button>
 				{/if}
 				<div class="what">
 					<p class="name">
 						{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
-						<span class="tg">{nameOf(c)}</span>{#if t?.groups[0]}<span class="group">{t.groups[0]}</span>{/if}
+						<span class="tg">{n.name}</span>{#if t?.groups[0]}<span class="group">{t.groups[0]}</span>{/if}
 						{#if several}<span class="system">{c.system.name || c.system.label}</span>{/if}
 						{#if current === c.id}<span class="this">This call</span>{/if}
 						{#if playing === c.id}<span class="now">Replaying</span>{/if}
 					</p>
+					{#if n.patchedWith}<p class="patched">{n.patchedWith}</p>{/if}
 					<p class="meta">
 						<time datetime={c.started_at}>{start}</time>
 						<span class="sep" aria-hidden="true">·</span>
@@ -234,15 +241,15 @@
 							id="{uid}-more-{i}"
 							aria-expanded={opened === c.id}
 							aria-controls="{uid}-actions-{i}"
-							aria-label="More actions: {nameOf(c)}, {start}"
+							aria-label="More actions: {n.name}, {start}"
 							onclick={() => (opened = opened === c.id ? undefined : c.id)}><Icon name="more" /></button
 						>
 						<div class="actions" id="{uid}-actions-{i}" data-open={opened === c.id ? 'yes' : undefined}>
 							{#if c.recording}
-								<button type="button" class="secondary from-here" aria-label="Play from here: {nameOf(c)}, {start}" onclick={() => playFromHere(c)}
+								<button type="button" class="secondary from-here" aria-label="Play from here: {n.name}, {start}" onclick={() => playFromHere(c)}
 									><Icon name="play" /><span>Play from here</span></button
 								>
-								<DownloadLink class="button secondary download" href={downloadURL(c)} label="Download: {nameOf(c)}, {start}"><span>Download</span></DownloadLink>
+								<DownloadLink class="button secondary download" href={downloadURL(c)} label="Download: {n.name}, {start}"><span>Download</span></DownloadLink>
 							{/if}
 							{@render actions?.(c)}
 						</div>
@@ -332,6 +339,12 @@
 		background: var(--accent-soft);
 		color: var(--accent-soft-fg);
 		font-size: var(--text-sm);
+	}
+	/* What a patched call is patched with (ADR 0060), under its name. */
+	.patched {
+		color: var(--muted);
+		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
 	}
 	.meta {
 		display: flex;

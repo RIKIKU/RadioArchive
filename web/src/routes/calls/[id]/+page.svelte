@@ -15,6 +15,9 @@
 	//   either, within its delay, not a call ID): one "This call isn't
 	//   available", naming nothing (R33, R61). The server's answer for the
 	//   page is the app's own page, 404, whatever the reason (ADR 0017).
+	// - A patched call (R16; ADR 0060): there's no listening set to name it
+	//   by here, so its own talkgroup names it, with "Patched with …" under
+	//   the name. The list below names its calls by the card's talkgroup.
 	// - Below the card: recent calls on its talkgroup from its start, oldest
 	//   first, so the list opens at the call (ADR 0016). Play from here
 	//   waits on #75's open question 3 (#92).
@@ -26,6 +29,7 @@
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
+	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
 	import { indexOf, keyOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
@@ -34,6 +38,7 @@
 		clock,
 		dateTimeOf,
 		nameOf,
+		listedNameOf,
 		startOf,
 		talkgroupOf,
 		unitsOf,
@@ -66,6 +71,7 @@
 		const c = (await r.json()) as Catalogue & { time_zone?: string };
 		const next = indexOf(c);
 		listening.settle(next);
+		sharedCatalogue().share(next);
 		timeZone = c.time_zone || 'UTC';
 		return next;
 	}
@@ -143,6 +149,8 @@
 
 	const t = $derived(ix && call ? talkgroupOf(ix, call) : undefined);
 	const name = $derived(call ? nameOf(call) : '');
+	// No listening set here: by its own talkgroup, and what it's patched with (ADR 0060).
+	const patchedWith = $derived(ix && call ? listedNameOf(ix, call).patchedWith : '');
 	const units = $derived(call ? unitsOf(call) : []);
 	// Below the card: its talkgroup's calls from its start, oldest first.
 	const below: Search | undefined = $derived(call && t ? { talkgroups: [keyOf(t)], from: call.started_at, order: 'oldest' } : undefined);
@@ -190,6 +198,7 @@
 			{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
 			<span class="tg">{name}</span>
 		</h1>
+		{#if patchedWith}<p class="patched">{patchedWith}</p>{/if}
 		{#if t?.groups[0] || !ix.single}
 			<p class="where">
 				{#if t?.groups[0]}<span class="group">{t.groups.join(', ')}</span>{/if}
@@ -243,7 +252,7 @@
 	<section class="more" aria-labelledby="more-heading">
 		<h2 id="more-heading">More calls on {name}</h2>
 		<p class="meta">From this call on, oldest first. Times are {zoneLabel(timeZone)} time. <a href={allHref}>All recent calls on {name}</a></p>
-		<RecentList search={below} {ix} {timeZone} {player} label="Calls on {name}" current={call.id} onlive={listenLive}>
+		<RecentList search={below} {ix} {timeZone} {player} label="Calls on {name}" current={call.id} follows={t ? [t] : []} onlive={listenLive}>
 			{#snippet actions(c: RecentCall)}<ShareButton callId={c.id} label="{nameOf(c)}, {startOf(c.started_at, timeZone)}" /><AddToBasket callId={c.id} label="{nameOf(c)}, {startOf(c.started_at, timeZone)}" />{/snippet}
 		</RecentList>
 	</section>
@@ -271,6 +280,11 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 		font-weight: var(--weight-strong);
+	}
+	/* What it's patched with (ADR 0060), under the name. */
+	.patched {
+		margin: var(--space-2xs) 0 0;
+		overflow-wrap: anywhere;
 	}
 	.where {
 		display: flex;

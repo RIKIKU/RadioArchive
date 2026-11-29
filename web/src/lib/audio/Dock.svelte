@@ -28,6 +28,11 @@
 	// listening's are. Several played in turn (Play all, play from here: ADR
 	// 0023) show which call of them is playing, and when it started.
 	//
+	// A patched call (R16; ADR 0060) is named, in the controls' labels and
+	// the replay's details, by the talkgroup in the listening set that made
+	// it play, or for a replay by the talkgroups its list followed; the
+	// replay's details say what it's patched with too.
+	//
 	// During a replay the dock stacks: the replay first, then live
 	// listening's controls. On a phone (ADR 0023, "On a phone") the replay's
 	// name sits beside its controls and the rest under both. On a desktop
@@ -39,6 +44,7 @@
 	import type { Player, CallInfo } from './player.svelte.ts';
 	import type { Avoid } from './avoid.svelte.ts';
 	import { dockIcons } from './icons.ts';
+	import { shownOf } from './named.svelte.ts';
 	import ShareButton from '#lib/share/ShareButton.svelte';
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { callLink, copyText } from '#lib/share/link.ts';
@@ -75,6 +81,9 @@
 
 	const c = $derived(player.playing);
 	const r = $derived(player.replay.call);
+	// A patched call by the talkgroup that made it play (ADR 0060).
+	const cName = $derived(c ? shownOf(c).talkgroup.name : '');
+	const rShown = $derived(r ? shownOf(r) : undefined);
 	const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 	const unitOf = (i: CallInfo) => (i.unit ? i.unit.name || String(i.unit.id) : 'Unit unknown');
 </script>
@@ -97,10 +106,11 @@
 		<div class="what" aria-live="polite">
 			<p class="np-name">
 				<span class="replay-mark">Replaying</span>
-				{#if r.talkgroup.led_colour}<span class="led" data-led={r.talkgroup.led_colour} aria-hidden="true"></span>{/if}
-				<span class="tg">{r.talkgroup.name}</span>{#if r.talkgroup.groups?.[0]}<span class="group">{r.talkgroup.groups[0]}</span>{/if}
+				{#if rShown?.talkgroup.led_colour}<span class="led" data-led={rShown.talkgroup.led_colour} aria-hidden="true"></span>{/if}
+				<span class="tg">{rShown?.talkgroup.name}</span>{#if rShown?.talkgroup.groups?.[0]}<span class="group">{rShown.talkgroup.groups[0]}</span>{/if}
 			</p>
 			<p class="meta np-unit">
+				{#if rShown?.patchedWith}<span class="patched">{rShown.patchedWith}</span><span class="sep" aria-hidden="true">·</span>{/if}
 				<span class="unit">{unitOf(r)}</span>{#if r.system}<span class="sep" aria-hidden="true">·</span><span class="system">{r.system.name}</span>{/if}
 				<span class="sep" aria-hidden="true">·</span><span class="elapsed"><span class="visually-hidden">{'Played '}</span>{clock(player.replay.elapsed)}</span>
 				{#if player.replay.list}{@const l = player.replay.list}<span class="sep" aria-hidden="true">·</span><span class="list">{l.name}: call {l.at} of {l.more ? `at least ${l.of}` : l.of}</span
@@ -112,7 +122,7 @@
 			<button type="button" class="secondary" onclick={() => player.replay.stop()}
 				><Icon svg={dockIcons.stop} /><span class="label">Stop<span class="long">{' replay'}</span></span></button
 			>
-			{@render actions('replay', r.callId, r.talkgroup.name)}
+			{@render actions('replay', r.callId, rShown?.talkgroup.name ?? '')}
 		</div>
 	</div>
 {:else if player.replay.failure}
@@ -153,7 +163,7 @@
 					><Icon svg={dockIcons.hold} /><span class="label">Hold</span></button
 				>
 				<button type="button" class="secondary" disabled={!c} onclick={() => avoid.avoid()}
-					><Icon svg={dockIcons.avoid} /><span class="label">Avoid<span class="visually-hidden">{c ? ` ${c.talkgroup.name}` : ''}</span></span></button
+					><Icon svg={dockIcons.avoid} /><span class="label">Avoid<span class="visually-hidden">{c ? ` ${cName}` : ''}</span></span></button
 				>
 				<button type="button" class="secondary bar-stop" onclick={() => player.stop()}
 					><Icon svg={dockIcons.stop} /><span class="label">Stop<span class="long">{' listening'}</span></span></button
@@ -161,9 +171,9 @@
 				<!-- Share and Add to basket in the bar while there's room for
 				     every control's short name in one row, else in Actions,
 				     where Stop listening goes on a phone (ADR 0055). -->
-				{#if c}<span class="wide-only bar-wide"><ShareButton callId={c.callId} label={c.talkgroup.name} icon /><AddToBasket callId={c.callId} label={c.talkgroup.name} icon /></span>{/if}
+				{#if c}<span class="wide-only bar-wide"><ShareButton callId={c.callId} label={cName} icon /><AddToBasket callId={c.callId} label={cName} icon /></span>{/if}
 				<span class="phone-only dock-more bar-narrow" class:stop-only={!c}>
-					<MoreActions label={c ? `More actions: ${c.talkgroup.name}` : 'More actions'} text="Actions">
+					<MoreActions label={c ? `More actions: ${cName}` : 'More actions'} text="Actions">
 						{#if c}
 							<button type="button" onclick={() => shareCall('player', c.callId)}><Icon svg={dockIcons.share} />Share link</button>
 							<button type="button" aria-pressed={basket.has(c.callId)} onclick={() => basketCall('player', c.callId)}
