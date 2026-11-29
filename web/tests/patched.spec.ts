@@ -42,8 +42,8 @@ for (const width of [1280, 375] as const)
 		const idle = await height(page);
 		await expect(display(page).locator('.patched')).toHaveText('');
 
-		const sending = sendCalls([{ unit: 5401, talkgroup: 1001, patched: [1002], atMs: 200, pcm: seconds(4) }]);
-		const live = await firstOf(page, 5401, 'live');
+		const sending = sendCalls([{ unit: 7801, talkgroup: 1001, patched: [1002], atMs: 200, pcm: seconds(4) }]);
+		const live = await firstOf(page, 7801, 'live');
 		await expect(display(page).locator('.name')).toHaveText('Fireground 41');
 		await expect(display(page).locator('.patched')).toHaveText('Patched with Dispatch North');
 		await expect(display(page).locator('.tg')).toHaveText('TG 1002');
@@ -55,7 +55,7 @@ for (const width of [1280, 375] as const)
 		await expect(dock(page).getByRole('button', { name: 'Avoid Fireground 41' })).toBeVisible();
 		await axe(page, `a patched call, ${width} px`);
 		await sending;
-		await playedFrom(page, 5401);
+		await playedFrom(page, 7801);
 		await waiting(page);
 		// Between calls the last call stays on the display, named the same way.
 		await expect(display(page).locator('.name')).toHaveText('Fireground 41');
@@ -92,16 +92,16 @@ for (const width of [1280, 375] as const)
 test('@live ADR 0060: with the recorded talkgroup in the set, the call keeps its own name, patched with the other', async ({ page }) => {
 	test.setTimeout(2 * 60_000);
 	await listen(page, 'webcodecs', [{ id: 1002 }, { id: 1001 }]);
-	const sending = sendCalls([{ unit: 5402, talkgroup: 1001, patched: [1002], atMs: 200, pcm: seconds(3) }]);
-	await firstOf(page, 5402, 'live');
+	const sending = sendCalls([{ unit: 7802, talkgroup: 1001, patched: [1002], atMs: 200, pcm: seconds(3) }]);
+	await firstOf(page, 7802, 'live');
 	await expect(display(page).locator('.name')).toHaveText('Dispatch North');
 	await expect(display(page).locator('.patched')).toHaveText('Patched with Fireground 41');
 	await expect(display(page).locator('.tg')).toHaveText('TG 1001');
 	await sending;
-	await playedFrom(page, 5402);
+	await playedFrom(page, 7802);
 	// A call with no patch: nothing under the name.
-	const next = sendCalls([{ unit: 5403, talkgroup: 1002, atMs: 200, pcm: seconds(2) }]);
-	await firstOf(page, 5403, 'live');
+	const next = sendCalls([{ unit: 7803, talkgroup: 1002, atMs: 200, pcm: seconds(2) }]);
+	await firstOf(page, 7803, 'live');
 	await expect(display(page).locator('.name')).toHaveText('Fireground 41');
 	await expect(display(page).locator('.patched')).toHaveText('');
 	await next;
