@@ -22,6 +22,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/backup"
+	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/recordings"
 	"github.com/RIKIKU/RadioArchive/internal/retention"
 	"github.com/RIKIKU/RadioArchive/internal/store"
@@ -235,6 +236,7 @@ func WithAdmin(a *Admin) Option {
 			{"PATCH /groups/{group}", a.patchGroup},
 			{"GET /tags", a.listTags},
 			{"PATCH /tags/{tag}", a.patchTag},
+			{"GET /led-colour", a.ledPreview},
 			{"GET /systems/{system}/talkgroups/{talkgroup}/picture", a.talkgroupPicture},
 			{"PUT /systems/{system}/talkgroups/{talkgroup}/artwork", a.putTalkgroupArtwork},
 			{"DELETE /systems/{system}/talkgroups/{talkgroup}/artwork", a.deleteTalkgroupArtwork},
@@ -447,7 +449,9 @@ func pgCode(err error) (code, constraint string) {
 
 // Systems (R11).
 
-// System is a system as the admin API shows it.
+// System is a system as the admin API shows it. LED is LEDColour as each
+// look and theme draws it (ADR 0062); it isn't audited, since it follows
+// from LEDColour.
 type System struct {
 	ID         int64      `json:"id"`
 	Label      string     `json:"label"`
@@ -455,6 +459,7 @@ type System struct {
 	AutoCreate bool       `json:"auto_create"`
 	Alert      *string    `json:"alert"`
 	LEDColour  *string    `json:"led_colour"`
+	LED        *led.Shown `json:"led,omitempty"`
 	SortOrder  int32      `json:"sort_order"`
 	CreatedAt  *time.Time `json:"created_at,omitempty"`
 	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
@@ -462,7 +467,7 @@ type System struct {
 
 func systemOf(r db.GetSystemRow) System {
 	return System{ID: r.ID, Label: r.Label, Name: r.Name, AutoCreate: r.AutoCreate,
-		Alert: r.Alert, LEDColour: r.LedColour, SortOrder: r.SortOrder,
+		Alert: r.Alert, LEDColour: r.LedColour, LED: showLED(r.LedColour), SortOrder: r.SortOrder,
 		CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.UpdatedAt)}
 }
 
@@ -548,7 +553,7 @@ func systemThing(id int64) string { return strconv.FormatInt(id, 10) }
 
 // audited is the system as the audit log records it: without its times.
 func (s System) audited() System {
-	s.CreatedAt, s.UpdatedAt = nil, nil
+	s.CreatedAt, s.UpdatedAt, s.LED = nil, nil, nil
 	return s
 }
 
@@ -663,20 +668,23 @@ func (a *Admin) deleteSystem(r *http.Request, who string) (int, any, error) {
 
 // Talkgroup is a talkgroup as the admin API shows it. Alert and LEDColour
 // are its own: null takes them from its tag, groups or system (ADR 0006).
+// LED is its own LEDColour as each look and theme draws it (ADR 0062); it
+// isn't audited, since it follows from LEDColour.
 type Talkgroup struct {
-	SystemID          int64    `json:"system_id"`
-	ID                int32    `json:"id"`
-	Label             string   `json:"label"`
-	Name              string   `json:"name"`
-	Tag               *string  `json:"tag"`
-	Groups            []string `json:"groups"`
-	State             string   `json:"state"`
-	Unreviewed        bool     `json:"unreviewed"`
-	DelayMinutes      int32    `json:"delay_minutes"`
-	Alert             *string  `json:"alert"`
-	LEDColour         *string  `json:"led_colour"`
-	SortOrder         int32    `json:"sort_order"`
-	FiregroundChannel *int32   `json:"fireground_channel"`
+	SystemID          int64      `json:"system_id"`
+	ID                int32      `json:"id"`
+	Label             string     `json:"label"`
+	Name              string     `json:"name"`
+	Tag               *string    `json:"tag"`
+	Groups            []string   `json:"groups"`
+	State             string     `json:"state"`
+	Unreviewed        bool       `json:"unreviewed"`
+	DelayMinutes      int32      `json:"delay_minutes"`
+	Alert             *string    `json:"alert"`
+	LEDColour         *string    `json:"led_colour"`
+	LED               *led.Shown `json:"led,omitempty"`
+	SortOrder         int32      `json:"sort_order"`
+	FiregroundChannel *int32     `json:"fireground_channel"`
 	// Type is what the setup says the talkgroup is (trunk-recorder's mode:
 	// D, T, E, ...), "" for nothing said; Frequency is in hertz (R22). Kept
 	// and shown, never a listener's (migration 00024, ADR 0030).
@@ -701,7 +709,7 @@ func talkgroupOf(t db.GetTalkgroupRow) Talkgroup {
 	}
 	return Talkgroup{SystemID: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name, Tag: t.Tag,
 		Groups: groups, State: string(t.State), Unreviewed: t.Unreviewed, DelayMinutes: t.DelayMinutes,
-		Alert: t.Alert, LEDColour: t.LedColour, SortOrder: t.SortOrder, FiregroundChannel: t.FiregroundChannel,
+		Alert: t.Alert, LEDColour: t.LedColour, LED: showLED(t.LedColour), SortOrder: t.SortOrder, FiregroundChannel: t.FiregroundChannel,
 		Type: t.Type, Frequency: t.Frequency, AlwaysShow: t.AlwaysShow, Region: t.Region, Artwork: t.Artwork,
 		CreatedAt: ts(t.CreatedAt), UpdatedAt: ts(t.UpdatedAt)}
 }
@@ -1031,7 +1039,7 @@ func talkgroupThing(sys int64, tg int32) string { return fmt.Sprintf("%d/%d", sy
 
 // audited is the talkgroup as the audit log records it: without its times.
 func (t Talkgroup) audited() Talkgroup {
-	t.CreatedAt, t.UpdatedAt = nil, nil
+	t.CreatedAt, t.UpdatedAt, t.LED = nil, nil, nil
 	return t
 }
 

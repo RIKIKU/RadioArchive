@@ -19,6 +19,7 @@
 	import { tick } from 'svelte';
 	import { Confirm } from 'archiveux/components';
 	import { admin, type Access, type AdminError } from './api.ts';
+	import LedField from './LedField.svelte';
 	import {
 		alerts,
 		asksFirst,
@@ -27,7 +28,6 @@
 		fieldOrder,
 		formOf,
 		groupsOf,
-		ledColours,
 		MAX_DELAY,
 		stateWords,
 		states,
@@ -223,14 +223,7 @@
 				</select>
 				{#if problems.alert}<p class="field-error" id="{id('alert')}-error">{problems.alert}</p>{/if}
 			</div>
-			<div class="field">
-				<label for={id('led_colour')}>LED colour</label>
-				<select id={id('led_colour')} bind:value={form.led_colour} aria-invalid={problems.led_colour ? 'true' : undefined} aria-describedby={said('led_colour')}>
-					<option value="">{taken('led_colour')}</option>
-					{#each ledColours as c (c)}<option value={c}>{c === 'none' ? 'None' : c}</option>{/each}
-				</select>
-				{#if problems.led_colour}<p class="field-error" id="{id('led_colour')}-error">{problems.led_colour}</p>{/if}
-			</div>
+			<LedField id={id('led_colour')} bind:value={form.led_colour} unsetLabel="Not set" hint="Not set: {taken('led_colour')}." error={problems.led_colour} />
 			<div class="field">
 				<label for={id('fireground_channel')}>Fireground channel number</label>
 				<input

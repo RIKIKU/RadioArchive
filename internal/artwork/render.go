@@ -17,6 +17,8 @@ import (
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
+
+	"github.com/RIKIKU/RadioArchive/internal/led"
 )
 
 // RendererVersion is the drawing's version: the map and initials
@@ -527,18 +529,21 @@ var (
 	faceErr  error
 )
 
-// DrawInitials draws initials on a square of side size.
-func DrawInitials(initials, led string, theme Theme, size int) (*image.NRGBA, error) {
+// DrawInitials draws initials on a square of side size, on an LED colour
+// (a preset's name or #rrggbb) as Harbour draws it (package led), or on the
+// accent's soft fill for none ("").
+func DrawInitials(initials, colour string, theme Theme, size int) (*image.NRGBA, error) {
 	faceOnce.Do(func() { faceFont, faceErr = opentype.Parse(gobold.TTF) })
 	if faceErr != nil {
 		return nil, faceErr
 	}
 	bg, fg := token("--accent-soft", theme), token("--accent-soft-fg", theme)
-	if _, ok := tokens["--led-"+led]; ok && led != "" {
-		bg = token("--led-"+led, theme)
-		// The LED colours are dark in the light theme and bright in the
-		// dark, as marks on the page: the page's own colour on them reads
-		// at large text's 3:1 or better in every case.
+	if c, ok := led.Colour(colour, led.Harbour, theme == Dark); ok {
+		bg = color.NRGBA{c.R, c.G, c.B, 0xff}
+		// An LED's colour is at least 3:1 on the page's surfaces (dark in
+		// the light theme, bright in the dark, adjusted where a colour
+		// given wasn't), so the page's own colour on it reads at large
+		// text's 3:1 or better in every case.
 		fg = token("--surface", theme)
 		if theme == Dark {
 			fg = token("--bg", theme)

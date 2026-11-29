@@ -50,6 +50,8 @@
 	import ShareButton from '#lib/share/ShareButton.svelte';
 	import DownloadLink from '#lib/call/DownloadLink.svelte';
 	import { shareOf } from '#lib/share/conversation.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
 
 	/** How often calls waiting for their recording are asked about again; and the rest. */
 	const POLL_MS = 5000;
@@ -145,6 +147,8 @@
 	$effect(() => {
 		if (b.calls.some((c) => !details.has(c.id))) void refresh(false);
 	});
+
+	const look = pageTheme();
 
 	// The listening set: what the live feed hears, here as on every page.
 	const heard = $derived.by(() => {
@@ -339,7 +343,7 @@
 			{/if}
 			<div class="what">
 				<p class="name">
-					{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
+					{#if lit(t)}<span class="led" data-led={ledName(t)} style:background={ledFill(t, look)} aria-hidden="true"></span>{/if}
 					<span class="tg">{nameOf(c)}</span>{#if t?.groups[0]}<span class="group">{t.groups[0]}</span>{/if}
 					{#if !ix.single}<span class="system">{c.system.name || c.system.label}</span>{/if}
 					{#if playingId === c.id}<span class="now">Replaying</span>{/if}

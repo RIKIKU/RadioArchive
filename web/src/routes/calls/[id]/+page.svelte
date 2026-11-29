@@ -33,6 +33,8 @@
 	import { indexOf, keyOf, resolve, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
 	import {
 		callInfoOf,
 		clock,
@@ -64,6 +66,7 @@
 	let live: '' | 'added' | 'in-set' = $state('');
 
 	const id = $derived(page.params.id ?? '');
+	const look = pageTheme();
 
 	async function catalogue(): Promise<Index> {
 		const r = await fetch('/api/v1/catalogue', { headers: { Accept: 'application/json' } });
@@ -195,7 +198,7 @@
 	<article class="card" aria-labelledby="call-heading" data-call-id={call.id} data-state={call.in_progress ? 'in-progress' : call.recording ? 'recorded' : 'ended'}>
 		<p class="kicker">Call</p>
 		<h1 id="call-heading">
-			{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
+			{#if lit(t)}<span class="led" data-led={ledName(t)} style:background={ledFill(t, look)} aria-hidden="true"></span>{/if}
 			<span class="tg">{name}</span>
 		</h1>
 		{#if patchedWith}<p class="patched">{patchedWith}</p>{/if}

@@ -5,6 +5,8 @@
 // none of its own, and the edit form's fields as typed, checked and turned
 // into a PATCH of what changed.
 
+import { ledOfForm, ledProblem, type LedLooks } from '#lib/led.ts';
+
 export type State = 'public' | 'hidden' | 'ignored';
 
 /** A talkgroup as the admin table has it (ADR 0026): every R22 field, last heard and calls in the last 30 days. */
@@ -48,6 +50,8 @@ export interface Label {
 	name: string;
 	alert: string | null;
 	led_colour: string | null;
+	/** led_colour as each look and theme draws it (ADR 0062); absent for unset or none. */
+	led?: LedLooks;
 	sort_order: number;
 	/** A tag's only: its talkgroups are never quiet (R115). */
 	always_show?: boolean;
@@ -62,6 +66,7 @@ export interface System {
 	name: string;
 	alert: string | null;
 	led_colour: string | null;
+	led?: LedLooks;
 	sort_order: number;
 }
 
@@ -77,9 +82,8 @@ export interface TalkgroupRejection {
 export const states: State[] = ['public', 'hidden', 'ignored'];
 export const stateWords: Record<State, string> = { public: 'Public', hidden: 'Hidden', ignored: 'Ignored' };
 
-/** ADR 0006's names; none is a setting of its own ("no alert", "no colour"). */
+/** ADR 0006's names; none is a setting of its own ("no alert"). An LED colour's are in #lib/led.ts (ADR 0062). */
 export const alerts = ['none', 'beep', 'chime', 'pip', 'tone'];
-export const ledColours = ['none', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink'];
 
 export const MAX_DELAY = 1440;
 export const MAX_GROUPS = 50;
@@ -298,6 +302,8 @@ export function check(f: Form, t: TableRow): Checked {
 	if (!/^\d{1,4}$/.test(delay) || Number(delay) > MAX_DELAY) p.delay_minutes = `Enter whole minutes from 0 to ${MAX_DELAY.toLocaleString('en-AU')}; 0 is no delay.`;
 	const fg = f.fireground_channel.trim();
 	if (fg !== '' && (!/^\d{1,9}$/.test(fg) || Number(fg) >= INT32)) p.fireground_channel = 'Enter a whole number, such as 41, or leave it empty.';
+	const ledWrong = ledProblem(f.led_colour);
+	if (ledWrong) p.led_colour = ledWrong;
 	if (Object.keys(p).length) return { problems: p };
 
 	const patch: Patch = {};
@@ -311,7 +317,7 @@ export function check(f: Form, t: TableRow): Checked {
 	if (Number(delay) !== t.delay_minutes) patch.delay_minutes = Number(delay);
 	const alert = f.alert === '' ? null : f.alert;
 	if (alert !== t.alert) patch.alert = alert;
-	const led = f.led_colour === '' ? null : f.led_colour;
+	const led = ledOfForm(f.led_colour);
 	if (led !== t.led_colour) patch.led_colour = led;
 	const fgn = fg === '' ? null : Number(fg);
 	if (fgn !== t.fireground_channel) patch.fireground_channel = fgn;

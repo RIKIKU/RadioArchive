@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/RIKIKU/RadioArchive/internal/led"
 )
 
 func pngOf(t *testing.T, w, h int, c color.Color) []byte {
@@ -375,23 +377,29 @@ func TestInitials(t *testing.T) {
 
 func TestDrawInitials(t *testing.T) {
 	for _, th := range []Theme{Light, Dark} {
-		img, err := DrawInitials("EFS", "red", th, DrawnSide)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !near(img.At(3, 3), token("--led-red", th)) {
-			t.Errorf("%s: the tile is %v", th, img.At(3, 3))
-		}
-		ink := 0
-		for y := 0; y < DrawnSide; y += 4 {
-			for x := 0; x < DrawnSide; x += 4 {
-				if !near(img.At(x, y), token("--led-red", th)) {
-					ink++
+		// A preset, and a dark navy that Harbour's dark theme lightens
+		// (package led): the tile is the colour as the page draws it.
+		for _, colour := range []string{"red", "#1b2a4a"} {
+			img, err := DrawInitials("EFS", colour, th, DrawnSide)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, _ := led.Colour(colour, led.Harbour, th == Dark)
+			want := color.NRGBA{c.R, c.G, c.B, 0xff}
+			if !near(img.At(3, 3), want) {
+				t.Errorf("%s %s: the tile is %v, want %v", th, colour, img.At(3, 3), want)
+			}
+			ink := 0
+			for y := 0; y < DrawnSide; y += 4 {
+				for x := 0; x < DrawnSide; x += 4 {
+					if !near(img.At(x, y), want) {
+						ink++
+					}
 				}
 			}
-		}
-		if ink < 200 {
-			t.Errorf("%s: the initials hardly show (%d)", th, ink)
+			if ink < 200 {
+				t.Errorf("%s %s: the initials hardly show (%d)", th, colour, ink)
+			}
 		}
 	}
 	img, _ := DrawInitials("NO", "", Light, 64)

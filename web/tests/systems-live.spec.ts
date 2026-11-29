@@ -112,7 +112,8 @@ test("@live a tag's LED colour set on the page shows for its talkgroups with non
 	try {
 		await page.getByRole('button', { name: 'Edit tag fireground' }).click();
 		const edit = page.getByRole('region', { name: 'Edit tag fireground' });
-		await edit.getByRole('combobox', { name: 'LED colour' }).selectOption('cyan');
+		await edit.getByRole('group', { name: 'LED colour presets' }).getByRole('button', { name: 'cyan', exact: true }).click();
+		await expect(edit.getByRole('textbox', { name: 'LED colour', exact: true })).toHaveValue('cyan');
 		await edit.getByRole('button', { name: 'Save' }).click();
 		await expect(page.locator('p.status')).toHaveText('Saved tag fireground.');
 		const r = page.getByRole('table', { name: 'Tags' }).locator('tbody tr').filter({ hasText: 'fireground' });
@@ -121,6 +122,31 @@ test("@live a tag's LED colour set on the page shows for its talkgroups with non
 		await expect.poll(led).toBe('cyan');
 		await page.goto('/recent?talkgroups=1002');
 		await expect(page.locator('main .led[data-led="cyan"]').first()).toBeVisible({ timeout: 15_000 });
+
+		// Any hex colour (issue #196, ADR 0062): a pale yellow, which the
+		// preview says is darkened in both light themes, and which a
+		// listener sees as their look and theme draw it.
+		await systems(page);
+		await page.getByRole('button', { name: 'Edit tag fireground' }).click();
+		await edit.getByRole('textbox', { name: 'LED colour', exact: true }).fill('#FFF4B0');
+		const preview = edit.locator('.preview');
+		await expect(preview.locator('li')).toHaveText([
+			/Harbour light\s*Darkened to #a08900/,
+			/Harbour dark\s*As entered/,
+			/Console light\s*Darkened to #a18a00/,
+			/Console dark\s*As entered/
+		]);
+		await expect(preview).toContainText('Adjusted to stay visible in Harbour light and Console light');
+		await edit.getByRole('button', { name: 'Save' }).click();
+		await expect(page.locator('p.status')).toHaveText('Saved tag fireground.');
+		await expect(r).toContainText('#fff4b0');
+		await expect(r.locator('.led')).toHaveCSS('background-color', 'rgb(160, 137, 0)');
+		await expect.poll(led).toBe('#fff4b0');
+		await page.goto('/recent?talkgroups=1002');
+		const mark = page.locator('main .led').first();
+		await expect(mark).toHaveCSS('background-color', 'rgb(160, 137, 0)', { timeout: 15_000 });
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await expect(mark).toHaveCSS('background-color', 'rgb(255, 244, 176)');
 	} finally {
 		await page.request.patch(`/api/v1/admin/tags/${id}`, { data: { led_colour: null } });
 	}

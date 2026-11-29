@@ -137,7 +137,7 @@ Decided in [What does an admin need in order to manage about 1,000 talkgroups?](
   - type, frequency, sort order;
   - **delay** (R23);
   - **alert**: one of a few short sounds shipped with the app, or none. It plays in an open listener when a call starts on that talkgroup, only if the listener has switched alerts on in their playback settings (off by default). It is not a notification (owner, 2026-11-24);
-  - **LED colour**: one of a fixed set of about 8 named colours, which are ArchiveUx tokens measured as marks (3:1 on `--bg` and `--surface`, every look and theme). It's shown as a mark beside the talkgroup's name when its call plays, and is never the only cue (owner, 2026-11-24);
+  - **LED colour**: any hex colour (`#rrggbb`), or one of 8 named presets, which are ArchiveUx tokens measured as marks (3:1 on `--bg`, `--surface` and `--hover`, every look and theme), or none. A hex colour keeps its hue; where it falls under 3:1 against a surface it's drawn on, its lightness is moved only as far as needed to reach 3:1, separately in each look and theme. The admin page previews it in all four and says when, and where, it was adjusted. It's shown as a mark beside the talkgroup's name when its call plays, and is never the only cue (owner, 2026-11-24; hex colours, owner, 2026-11-29; ADR 0062);
   - **fireground channel number** (optional): a whole number, unique across the deployment (R100);
   - **state**: public, hidden or ignored (section 6.6). Imported and hand-added talkgroups default to public;
   - **unreviewed** flag, set only by auto-create.

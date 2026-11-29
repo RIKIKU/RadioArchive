@@ -12,6 +12,8 @@
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { callPath } from '#lib/share/link.ts';
 	import type { Index } from '#lib/listening/set.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
 	import { clock, dateTimeOf, listedNameOf, nameOf, startOf, talkgroupOf, unitsOf, zoneLabel, type RecentCall } from '#lib/recent/search.ts';
 
 	let {
@@ -28,6 +30,7 @@
 		playing?: boolean;
 		onplay: (c: RecentCall) => void;
 	} = $props();
+	const look = pageTheme();
 
 	const t = $derived(talkgroupOf(ix, call));
 	const name = $derived(nameOf(call));
@@ -39,7 +42,7 @@
 
 <article class="call-card" aria-labelledby="card-{call.id}" data-call-id={call.id} data-state={call.in_progress ? 'in-progress' : call.recording ? 'recorded' : 'ended'}>
 	<h2 id="card-{call.id}">
-		{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
+		{#if lit(t)}<span class="led" data-led={ledName(t)} style:background={ledFill(t, look)} aria-hidden="true"></span>{/if}
 		<span class="tg">{name}</span>
 	</h2>
 	{#if patchedWith}<p class="patched">{patchedWith}</p>{/if}

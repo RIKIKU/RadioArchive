@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/RIKIKU/RadioArchive/internal/gate"
+	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/store"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 )
@@ -71,18 +72,54 @@ func (f settingsFields) check() error {
 	return checkSettings(f.Alert.Value, f.LEDColour.Value)
 }
 
-// checkSettings checks an alert's and an LED colour's names, either of which
-// may be unset.
-func checkSettings(alert, led *string) error {
+// checkSettings checks an alert's name and an LED colour (a preset's name,
+// none or #rrggbb, in any case; ADR 0062), either of which may be unset. It
+// writes the colour back as it's stored.
+func checkSettings(alert, colour *string) error {
 	if alert != nil && !store.IsAlert(*alert) {
 		return refuseAdmin(http.StatusBadRequest, "invalid_alert", "alert must be one of %s, or null.",
 			strings.Join(store.Alerts, ", "))
 	}
-	if led != nil && !store.IsLEDColour(*led) {
-		return refuseAdmin(http.StatusBadRequest, "invalid_led_colour", "led_colour must be one of %s, or null.",
-			strings.Join(store.LEDColours, ", "))
+	if colour != nil {
+		v, ok := led.Parse(*colour)
+		if !ok {
+			return refuseAdmin(http.StatusBadRequest, "invalid_led_colour",
+				"led_colour must be a colour as #rrggbb, one of %s, none, or null.", strings.Join(led.Presets, ", "))
+		}
+		*colour = v // stored as Parse gives it: lower case
 	}
 	return nil
+}
+
+// LEDPreview is an LED colour as each look and theme draws it, with whether
+// and where it was adjusted to reach 3:1: the admin page's preview (ADR
+// 0062). Looks is empty for none.
+type LEDPreview struct {
+	Colour string      `json:"colour"`
+	Looks  []led.Drawn `json:"looks"`
+}
+
+// ledPreview answers GET /led-colour?colour=: the colour (a preset's name,
+// none or #rrggbb, as the settings take it) in each look and theme.
+func (a *Admin) ledPreview(r *http.Request, _ string) (int, any, error) {
+	v := r.URL.Query().Get("colour")
+	if err := checkSettings(nil, &v); err != nil {
+		return 0, nil, err
+	}
+	looks := led.Draw(v)
+	if looks == nil {
+		looks = []led.Drawn{}
+	}
+	return http.StatusOK, LEDPreview{Colour: v, Looks: looks}, nil
+}
+
+// showLED is a stored LED colour as each look and theme draws it, nil for
+// unset or none.
+func showLED(colour *string) *led.Shown {
+	if colour == nil {
+		return nil
+	}
+	return led.Show(*colour)
 }
 
 // Label is a group or a tag as the admin API shows it: its name and its own
@@ -92,7 +129,10 @@ type Label struct {
 	Name      string  `json:"name"`
 	Alert     *string `json:"alert"`
 	LEDColour *string `json:"led_colour"`
-	SortOrder int32   `json:"sort_order"`
+	// LED is LEDColour as each look and theme draws it (ADR 0062), in
+	// the API's answers only (shown).
+	LED       *led.Shown `json:"led,omitempty"`
+	SortOrder int32      `json:"sort_order"`
 	// AlwaysShow is a tag's only: its talkgroups are never quiet (R115;
 	// ADR 0054). Absent for a group.
 	AlwaysShow *bool `json:"always_show,omitempty"`
@@ -102,8 +142,16 @@ type Label struct {
 	Artwork *string `json:"artwork,omitempty"`
 }
 
-func labelOf(id int64, name string, alert, led *string, sort int32) Label {
-	return Label{ID: id, Name: name, Alert: alert, LEDColour: led, SortOrder: sort}
+func labelOf(id int64, name string, alert, colour *string, sort int32) Label {
+	return Label{ID: id, Name: name, Alert: alert, LEDColour: colour, SortOrder: sort}
+}
+
+// shown is the label as the API answers with it, its LED drawn. What's
+// audited and what an import reports leaves LED out: it follows from
+// LEDColour, which says what changed.
+func (l Label) shown() Label {
+	l.LED = showLED(l.LEDColour)
+	return l
 }
 
 func groupLabel(g db.Group) Label {
@@ -165,7 +213,7 @@ func (a *Admin) listGroups(r *http.Request, _ string) (int, any, error) {
 	}
 	out := make([]Label, 0, len(rows))
 	for _, g := range rows {
-		out = append(out, groupLabel(g))
+		out = append(out, groupLabel(g).shown())
 	}
 	return http.StatusOK, out, nil
 }
@@ -206,7 +254,7 @@ func (a *Admin) createGroup(r *http.Request, who string) (int, any, error) {
 		return 0, nil, err
 	}
 	a.log.Info("admin created a group", "admin", who, "group", out.ID)
-	return http.StatusCreated, out, nil
+	return http.StatusCreated, out.shown(), nil
 }
 
 // patchLabel changes a group or a tag (kind), as get reads it and update
@@ -244,7 +292,7 @@ func (a *Admin) patchLabel(r *http.Request, kind string, id int64, get func(*db.
 		}
 		return au.Record(store.Change{Kind: kind, Thing: thing, Label: out.Name, Before: was, After: out})
 	})
-	return out, err
+	return out.shown(), err
 }
 
 func (a *Admin) patchGroup(r *http.Request, who string) (int, any, error) {
@@ -288,7 +336,7 @@ func (a *Admin) listTags(r *http.Request, _ string) (int, any, error) {
 	}
 	out := make([]Label, 0, len(rows))
 	for _, t := range rows {
-		out = append(out, tagLabel(t))
+		out = append(out, tagLabel(t).shown())
 	}
 	return http.StatusOK, out, nil
 }

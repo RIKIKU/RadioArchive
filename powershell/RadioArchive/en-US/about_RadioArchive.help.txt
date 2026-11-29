@@ -90,6 +90,13 @@ IMPORT AND EXPORT
     talkgroup's state, -Update or not: hide and show talkgroups with
     Set-RadioArchiveTalkgroup -State. Nothing is deleted.
 
+    An LED colour, wherever it's taken (-LedColour, or a LedColour column),
+    is any hex colour as #rrggbb, or one of the presets none, red, orange,
+    yellow, green, cyan, blue, purple and pink. The radio keeps a hex
+    colour's hue and makes it lighter or darker, only as far as needed, in
+    a look and theme where it would be hard to see; the admin page's
+    preview shows where.
+
     Export-RadioArchiveSetup -Path setup.json and
     Import-RadioArchiveSetup -Path setup.json do the same for the whole
     setup in one JSON file, its pictures and regions included. Exports

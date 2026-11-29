@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/RIKIKU/RadioArchive/internal/artwork"
+	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/store"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 )
@@ -27,6 +28,10 @@ import (
 // the number isn't one (R33, R101).
 var ErrChannelUnavailable = errors.New("this channel isn't available")
 
+// LED is an LED colour as each look and theme draws it (package led, ADR
+// 0062), as the catalogue and the live feed send it.
+type LED = led.Shown
+
 // CatalogueTalkgroup is a public talkgroup as listeners see it.
 type CatalogueTalkgroup struct {
 	System System
@@ -37,7 +42,10 @@ type CatalogueTalkgroup struct {
 	Tag    string
 	Groups []string // in the groups' order
 	// LEDColour and Alert are the effective ones (ADR 0006); "" is none.
+	// LED is LEDColour as each look and theme draws it (ADR 0062), nil
+	// for none.
 	LEDColour    string
+	LED          *LED
 	Alert        string
 	DelayMinutes int32
 	Fireground   *int32
@@ -200,6 +208,7 @@ func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit st
 		}
 		t.Alert = effective(append(alerts, r.SystemAlert))
 		t.LEDColour = effective(append(leds, r.SystemLedColour))
+		t.LED = led.Show(t.LEDColour)
 		t.Picture = artwork.Choose(artwork.Choice{Name: t.Name, Artwork: r.Artwork, Region: r.Region, Groups: arts,
 			LEDColour: t.LEDColour, RegionVersion: regionVersion, Credit: credit})
 		for _, th := range []artwork.Theme{artwork.Light, artwork.Dark} {

@@ -384,6 +384,38 @@ for (const u of uses) if (!defined.has(u.token)) found.push(`${u.name}:${u.line}
 	}
 	if (n === 0) found.push('internal/artwork/palette.go: no tokens found to check');
 }
+// The server works out how each look and theme draws an LED colour
+// (internal/led, ADR 0062): palette.go lists the surfaces an LED is drawn
+// on and the presets in each look, light and dark, which must be
+// ArchiveUx's at the release package.json pins.
+{
+	const goFile = join(web, '..', 'internal', 'led', 'palette.go');
+	const go = readFileSync(goFile, 'utf8');
+	const css = readFileSync(sharedFile, 'utf8');
+	const block = (opener, after) => {
+		const start = css.indexOf(opener, after ? css.indexOf(after) : 0);
+		const out = new Map();
+		if (start < 0) return out;
+		const body = css.slice(start, css.indexOf('\n}', start));
+		for (const m of body.matchAll(/(--[\w-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) out.set(m[1], [m[2].toLowerCase(), m[3].toLowerCase()]);
+		return out;
+	};
+	const looks = { Harbour: block(':root {', '/* Harbour'), Console: block(":root[data-look='console'] {") };
+	const seen = new Set();
+	for (const m of go.matchAll(/\{(Harbour|Console),\s*"(--[\w-]+)",\s*"(#[0-9a-f]{6})",\s*"(#[0-9a-f]{6})"\}/gi)) {
+		seen.add(`${m[1]} ${m[2]}`);
+		const w = looks[m[1]].get(m[2]);
+		if (!w) found.push(`internal/led/palette.go: ${m[2]} isn't one of ${m[1]}'s light-dark tokens`);
+		else if (w[0] !== m[3].toLowerCase() || w[1] !== m[4].toLowerCase())
+			found.push(`internal/led/palette.go: ${m[1]}'s ${m[2]} is ${m[3]}, ${m[4]}; ArchiveUx's is ${w[0]}, ${w[1]}`);
+	}
+	// Every look, and in each its surfaces and every LED token ArchiveUx has.
+	for (const [look, tokens] of Object.entries(looks)) {
+		if (tokens.size === 0) found.push(`archiveux/tokens.css: no ${look} block found`);
+		for (const t of ['--bg', '--surface', '--hover', ...[...tokens.keys()].filter((k) => k.startsWith('--led-'))])
+			if (!seen.has(`${look} ${t}`)) found.push(`internal/led/palette.go: no ${look} ${t}`);
+	}
+}
 if (found.length) {
 	console.error(found.join('\n'));
 	console.error(`\n${found.length} problem(s): use a token from ArchiveUx instead; a colour or size RadioArchive needs is added to ArchiveUx (R80, SPEC.md 11.2).`);

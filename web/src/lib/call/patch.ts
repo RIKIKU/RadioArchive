@@ -21,6 +21,7 @@
 
 import { keyIn, type TalkgroupKey } from '#lib/audio/queue.ts';
 import { find, type Index } from '#lib/listening/set.ts';
+import type { LedLooks } from '#lib/led.ts';
 
 /** A talkgroup as a call names it: call events' shape (ADR 0007), which the catalogue's also fits. */
 export interface NamedTalkgroup {
@@ -30,6 +31,8 @@ export interface NamedTalkgroup {
 	tag?: string;
 	groups?: string[];
 	led_colour?: string | null;
+	/** led_colour as each look and theme draws it (ADR 0062). */
+	led?: LedLooks | null;
 	alert?: string | null;
 }
 

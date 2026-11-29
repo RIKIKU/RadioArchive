@@ -4,6 +4,7 @@
 // that edits any of them, checked and turned into what's sent: the whole
 // thing to create one, only what changed to edit one (PATCH).
 import type { Label } from './talkgroups.ts';
+import { ledOfForm, ledProblem, type LedLooks } from '#lib/led.ts';
 
 /** A system as GET /systems gives it (ADR 0003, 0006). */
 export interface FullSystem {
@@ -13,6 +14,8 @@ export interface FullSystem {
 	auto_create: boolean;
 	alert: string | null;
 	led_colour: string | null;
+	/** led_colour as each look and theme draws it (ADR 0062); absent for unset or none. */
+	led?: LedLooks;
 	sort_order: number;
 }
 
@@ -120,10 +123,12 @@ export function check(kind: Kind, f: Form, was: Thing | undefined): Checked {
 		else if (tooLong(name, 100)) p.name = 'Keep the name to 100 characters.';
 	}
 	if (!/^-?\d{1,10}$/.test(sort) || Number(sort) < -INT32 || Number(sort) >= INT32) p.sort_order = 'Enter a whole number, such as 0 or 10.';
+	const ledWrong = ledProblem(f.led_colour);
+	if (ledWrong) p.led_colour = ledWrong;
 	if (Object.keys(p).length) return { problems: p };
 
 	const alert = f.alert === '' ? null : f.alert;
-	const led = f.led_colour === '' ? null : f.led_colour;
+	const led = ledOfForm(f.led_colour);
 	const all: Body = { name, alert, led_colour: led, sort_order: Number(sort) };
 	if (kind === 'system') Object.assign(all, { label, auto_create: f.auto_create });
 	if (kind === 'tag') all.always_show = f.always_show;

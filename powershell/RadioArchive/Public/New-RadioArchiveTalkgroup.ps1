@@ -76,7 +76,8 @@ function New-RadioArchiveTalkgroup {
 
         # Its own LED colour. Default: none of its own.
         [Parameter(ValueFromPipelineByPropertyName)]
-        [ValidateSet('', 'none', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink')]
+        [ArgumentCompletions('none', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink')]
+        [ValidatePattern('^(|none|red|orange|yellow|green|cyan|blue|purple|pink|#[0-9a-f]{6})$', ErrorMessage = "'{0}' isn't an LED colour: give #rrggbb, such as #1b2a4a, or none, red, orange, yellow, green, cyan, blue, purple or pink.")]
         [string] $LedColour,
 
         # Where it sorts. Default: 0.

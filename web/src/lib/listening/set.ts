@@ -3,6 +3,8 @@
 // carries them to another browser. Nothing here touches the page or the
 // network, so it can be tested on its own (tests/share-link.spec.ts).
 
+import type { LedLooks } from '#lib/led.ts';
+
 /** A system, in the catalogue only when there are several (R15). */
 export interface System {
 	id: number;
@@ -21,6 +23,8 @@ export interface Talkgroup {
 	tag: string;
 	groups: string[];
 	led_colour: string | null;
+	/** led_colour as each look and theme draws it (ADR 0062); the server's, null for none. */
+	led?: LedLooks | null;
 	alert: string | null;
 	delay_minutes: number;
 	fireground_channel: number | null;

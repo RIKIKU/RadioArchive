@@ -146,6 +146,9 @@ for (const look of looks) {
 				await page.getByRole('button', { name: 'Edit tag fireground' }).click();
 				const t = page.getByRole('region', { name: 'Edit tag fireground' });
 				await t.getByRole('textbox', { name: 'Sort order required' }).fill('first');
+				// A hex LED colour, previewed in all four (ADR 0062): a dark navy, lightened in the dark themes.
+				await t.getByRole('textbox', { name: 'LED colour', exact: true }).fill('#1b2a4a');
+				await expect(t.locator('.preview li')).toHaveCount(4);
 				await t.getByRole('button', { name: 'Save' }).click();
 				await expect(t.locator('#tag-edit-sort_order-error')).toBeVisible();
 				await axe(page, width);

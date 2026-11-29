@@ -16,7 +16,8 @@
 	import { tick } from 'svelte';
 	import { Confirm } from 'archiveux/components';
 	import { admin, type Access, type AdminError } from './api.ts';
-	import { alerts, ledColours, type Label } from './talkgroups.ts';
+	import { alerts, type Label } from './talkgroups.ts';
+	import LedField from './LedField.svelte';
 	import { check, fieldOfError, fieldOrder, formOf, type Body, type Field, type FullSystem, type Kind } from './systems.ts';
 
 	interface Props {
@@ -162,15 +163,7 @@
 				<p class="field-hint" id="{id('alert')}-hint">{unsetHint}</p>
 				{#if problems.alert}<p class="field-error" id="{id('alert')}-error">{problems.alert}</p>{/if}
 			</div>
-			<div class="field">
-				<label for={id('led_colour')}>LED colour</label>
-				<select id={id('led_colour')} bind:value={form.led_colour} aria-invalid={problems.led_colour ? 'true' : undefined} aria-describedby={said('led_colour', true)}>
-					<option value="">Not set</option>
-					{#each ledColours as c (c)}<option value={c}>{c === 'none' ? 'None' : c}</option>{/each}
-				</select>
-				<p class="field-hint" id="{id('led_colour')}-hint">{unsetHint}</p>
-				{#if problems.led_colour}<p class="field-error" id="{id('led_colour')}-error">{problems.led_colour}</p>{/if}
-			</div>
+			<LedField id={id('led_colour')} bind:value={form.led_colour} unsetLabel="Not set" hint={unsetHint} error={problems.led_colour} />
 			<div class="field">
 				<label for={id('sort_order')}>Sort order <span class="required">required</span></label>
 				<input id={id('sort_order')} autocomplete="off" inputmode="numeric" required bind:value={form.sort_order} aria-invalid={problems.sort_order ? 'true' : undefined} aria-describedby={said('sort_order', true)} />

@@ -31,6 +31,8 @@
 	import type { Player } from '#lib/audio/player.svelte.ts';
 	import type { Index } from '#lib/listening/set.ts';
 	import type { TalkgroupKey } from '#lib/audio/queue.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
 	import {
 		callInfoOf,
 		clock,
@@ -76,6 +78,7 @@
 		/** The talkgroups the list follows, in order, which name a patched call (ADR 0060): the listening set, or the filter's. None: by its own. */
 		follows?: readonly TalkgroupKey[];
 	} = $props();
+	const look = pageTheme();
 
 	let calls: RecentCall[] = $state([]);
 	let next: string | null = $state(null);
@@ -218,7 +221,7 @@
 				{/if}
 				<div class="what">
 					<p class="name">
-						{#if t?.led_colour}<span class="led" data-led={t.led_colour} aria-hidden="true"></span>{/if}
+						{#if lit(t)}<span class="led" data-led={ledName(t)} style:background={ledFill(t, look)} aria-hidden="true"></span>{/if}
 						<span class="tg">{n.name}</span>{#if t?.groups[0]}<span class="group">{t.groups[0]}</span>{/if}
 						{#if several}<span class="system">{c.system.name || c.system.label}</span>{/if}
 						{#if current === c.id}<span class="this">This call</span>{/if}
