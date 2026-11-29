@@ -5,6 +5,7 @@
 // Message types it doesn't know are ignored.
 
 import type { LiveTalkgroup } from './listening-set.ts';
+import type { LedLooks } from '../led.ts';
 import { limitOf } from '../limits.ts';
 
 export const LIVE_PATH = '/api/v1/live';
@@ -17,6 +18,8 @@ export interface EventTalkgroup {
 	tag?: string;
 	groups?: string[];
 	led_colour?: string | null;
+	/** led_colour as each look and theme draws it (ADR 0062). */
+	led?: LedLooks | null;
 	alert?: string | null;
 }
 

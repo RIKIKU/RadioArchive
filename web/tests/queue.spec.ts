@@ -278,7 +278,15 @@ test('@live the dock playing, with a queue, with hold on and with the recorder n
 	const themes = ['light', 'dark'] as const;
 	const shots = process.env.RA_SHOTS && info.project.name === 'chromium' ? process.env.RA_SHOTS : '';
 	let heardAgain: (() => void) | undefined;
-	await setTalkgroup(1001, 'led', 'blue');
+	// A hex LED colour (ADR 0062), a dark navy: as entered in the light
+	// themes, lightened in the dark ones, as the server works it out.
+	await setTalkgroup(1001, 'led', '#1b2a4a');
+	const navy: Record<string, string> = {
+		'harbour-light': 'rgb(27, 42, 74)',
+		'harbour-dark': 'rgb(71, 109, 188)',
+		'console-light': 'rgb(27, 42, 74)',
+		'console-dark': 'rgb(67, 105, 185)'
+	};
 	try {
 		await listen(page, 'webcodecs', [{ id: 1001 }, { id: 1002, priority: true }]);
 		const sending = sendCalls([
@@ -288,7 +296,7 @@ test('@live the dock playing, with a queue, with hold on and with the recorder n
 		]);
 		await firstOf(page, 5281, 'live');
 		await expect(queued(page)).toHaveText('2 queued', { timeout: 10_000 });
-		await expect(display(page).locator('.led[data-led="blue"]')).toBeVisible();
+		await expect(display(page).locator('.led')).toBeVisible();
 
 		const check = async (state: string) => {
 			for (const width of [1280, 375]) {
@@ -304,6 +312,7 @@ test('@live the dock playing, with a queue, with hold on and with the recorder n
 							},
 							[look, theme]
 						);
+						if (state === 'playing') await expect(display(page).locator('.led')).toHaveCSS('background-color', navy[`${look}-${theme}`]);
 						const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 						expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 						expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

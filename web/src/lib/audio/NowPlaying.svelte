@@ -54,6 +54,7 @@
 	import { find, keyOf } from '#lib/listening/set.ts';
 	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
 	import { artworkURL, pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
 	import { needZone, zone } from '#lib/zone.svelte.ts';
 	import { shownOf } from './named.svelte.ts';
 
@@ -199,7 +200,7 @@
 				</div>
 				<div class="rows">
 					<div class="row r2">
-						{#if tg?.led_colour}<span class="led" data-led={tg.led_colour} aria-hidden="true"></span>{/if}
+						{#if lit(tg)}<span class="led" data-led={ledName(tg)} style:background={ledFill(tg, theme)} aria-hidden="true"></span>{/if}
 						{@render field(tg?.name ?? DASH, 'name')}
 					</div>
 					<!-- Always there, empty when the call isn't patched, so nothing moves. -->

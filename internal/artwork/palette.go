@@ -50,15 +50,10 @@ var tokens = map[string][2]string{
 	"--accent":         {"#1b6a46", "#74d4a3"},
 	"--accent-soft":    {"#dbeee4", "#1c3a2d"},
 	"--accent-soft-fg": {"#0d3a25", "#bdeed3"},
-	"--led-red":        {"#c8302b", "#ff6b61"},
-	"--led-orange":     {"#b35600", "#ff9f43"},
-	"--led-yellow":     {"#8f6f00", "#f2d03b"},
-	"--led-green":      {"#2a7d3c", "#5fd37a"},
-	"--led-cyan":       {"#007c88", "#3fd0e0"},
-	"--led-blue":       {"#2e67d1", "#6fa3ff"},
-	"--led-purple":     {"#8148c0", "#b98cff"},
-	"--led-pink":       {"#b8337f", "#ff7ac8"},
 }
+
+// An initials tile's LED colour is package led's (internal/led/palette.go,
+// checked the same way), as Harbour draws it.
 
 // token is a token's colour in a theme. A name not in the table is the
 // programmer's mistake, found by any test that draws.

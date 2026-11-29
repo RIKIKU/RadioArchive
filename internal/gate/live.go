@@ -463,7 +463,7 @@ func (l *Live) refresh(c *liveCall, lk look) bool {
 	}
 	c.info = callInfo{
 		Talkgroup: liveTalkgroup{ID: tg.ID, Label: tg.Label, Name: tg.Name, Tag: tg.Tag, Groups: tg.Groups,
-			LEDColour: nonEmpty(tg.LEDColour), Alert: nonEmpty(tg.Alert)},
+			LEDColour: nonEmpty(tg.LEDColour), LED: tg.LED, Alert: nonEmpty(tg.Alert)},
 		Patched:   patched,
 		StartedAt: r.StartedAt.Time.UTC().Format(timeFormat),
 		started:   r.StartedAt.Time.UTC(),
@@ -941,6 +941,7 @@ type liveTalkgroup struct {
 	Tag       string   `json:"tag"`
 	Groups    []string `json:"groups"`
 	LEDColour *string  `json:"led_colour"`
+	LED       *LED     `json:"led"` // as the catalogue's (ADR 0062)
 	Alert     *string  `json:"alert"`
 }
 

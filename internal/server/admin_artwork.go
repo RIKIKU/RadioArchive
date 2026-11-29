@@ -294,7 +294,7 @@ func (a *Admin) setGroupArtwork(r *http.Request, id int64, im *artwork.Image) (L
 		out = groupLabel(g)
 		return au.Record(store.Change{Kind: store.AuditGroup, Thing: thing, Label: g.Name, Before: groupLabel(was), After: out})
 	})
-	return out, err
+	return out.shown(), err
 }
 
 // getGroupArtwork is a group's picture, as kept.

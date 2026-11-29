@@ -209,6 +209,15 @@ Describe 'Systems, units, groups, tags, attachments, recorders and accounts' {
         $body.auto_create | Should -BeTrue
         $body.sort_order | Should -Be 3
     }
+    It 'takes an LED colour as #rrggbb or a preset''s name, and refuses anything else before sending (ADR 0062)' {
+        New-RadioArchiveSystem -SystemId 3 -Label 'EZ' -LedColour '#1B2A4A' -Confirm:$false | Out-Null
+        New-RadioArchiveSystem -SystemId 4 -Label 'EW' -LedColour 'Pink' -Confirm:$false | Out-Null
+        @(($script:calls | Where-Object -Property Method -EQ 'POST').Body.led_colour) | Should -Be @('#1B2A4A', 'Pink')
+        foreach ($bad in '#fff', '1b2a4a', '#1b2a4g', 'navy') {
+            { New-RadioArchiveSystem -SystemId 5 -Label 'EV' -LedColour $bad -Confirm:$false } | Should -Throw -ExpectedMessage "*isn't an LED colour: give #rrggbb*"
+        }
+        @($script:calls | Where-Object -Property Method -EQ 'POST').Count | Should -Be 2
+    }
     It 'a system pipes into its units, and a unit''s range reads as Set-RadioArchiveUnit takes it' {
         $units = @(Get-RadioArchiveSystem -Label 'e*' | Get-RadioArchiveUnit)
         $units.Unit | Should -Be @('5001', '5100-5199')

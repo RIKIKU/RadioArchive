@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/public"
 	"github.com/RIKIKU/RadioArchive/internal/server"
 )
@@ -210,6 +211,93 @@ func TestIntegrationCatalogueSettings(t *testing.T) {
 	e.wantRefusal(t, "PATCH", "/groups/999999", map[string]any{"name": "x"}, 404, "group_not_found")
 	e.wantRefusal(t, "PATCH", fmt.Sprintf("/tags/%d", dispatch.ID), map[string]any{"name": "fireground"}, 409, "tag_exists")
 	e.wantRefusal(t, "PATCH", fmt.Sprintf("/systems/%d", sys), map[string]any{"led_colour": "plaid"}, 400, "invalid_led_colour")
+}
+
+// TestIntegrationLEDHex: an LED colour may be any #rrggbb (issue #196, ADR
+// 0062), stored in lower case, and the catalogue, the live feed's talkgroup
+// and the admin API send how each look and theme draws it; a preset is its
+// tokens. The admin preview says where a colour was adjusted.
+func TestIntegrationLEDHex(t *testing.T) {
+	e := newEnv(t)
+	sys := e.fixture(t)
+	tg := func(id int) string { return fmt.Sprintf("/systems/%d/talkgroups/%d", sys, id) }
+	find := func(id int32) public.CatalogueTalkgroup {
+		c, _ := e.catalogue(t)
+		for _, x := range c.Talkgroups {
+			if x.ID == id {
+				return x
+			}
+		}
+		t.Fatalf("no talkgroup %d", id)
+		return public.CatalogueTalkgroup{}
+	}
+
+	x := decodeJSON[server.Talkgroup](t, e.mustAdmin(t, "PATCH", tg(1001), map[string]any{"led_colour": "#1B2A4A"}, 200))
+	navy := led.Shown{Harbour: led.Pair{Light: "#1b2a4a", Dark: "#476dbc"}, Console: led.Pair{Light: "#1b2a4a", Dark: "#4369b9"}}
+	if str(x.LEDColour) != "#1b2a4a" || x.LED == nil || *x.LED != navy {
+		t.Errorf("admin: %v %+v", str(x.LEDColour), x.LED)
+	}
+	if c := find(1001); str(c.LEDColour) != "#1b2a4a" || c.LED == nil || *c.LED != navy {
+		t.Errorf("catalogue: %v %+v", str(c.LEDColour), c.LED)
+	}
+	// A preset is ArchiveUx's tokens; a talkgroup with none has null.
+	e.mustAdmin(t, "PATCH", tg(1001), map[string]any{"led_colour": "Red"}, 200)
+	if c := find(1001); str(c.LEDColour) != "red" || c.LED == nil || c.LED.Harbour != (led.Pair{Light: "#c8302b", Dark: "#ff6b61"}) {
+		t.Errorf("a preset: %v %+v", str(c.LEDColour), c.LED)
+	}
+	e.mustAdmin(t, "PATCH", tg(1001), map[string]any{"led_colour": "none"}, 200)
+	if c := find(1001); c.LEDColour != nil || c.LED != nil {
+		t.Errorf("none: %+v", c)
+	}
+	raw := string(e.mustAdmin(t, "GET", tg(1001), nil, 200))
+	if strings.Contains(raw, `"led":`) {
+		t.Errorf("none has an led in the admin API: %s", raw)
+	}
+	// A tag's hex colour is taken by its talkgroups, as a name is.
+	var dispatch server.Label
+	for _, l := range decodeJSON[[]server.Label](t, e.mustAdmin(t, "GET", "/tags", nil, 200)) {
+		if l.Name == "dispatch" {
+			dispatch = l
+		}
+	}
+	e.mustAdmin(t, "PATCH", tg(1001), map[string]any{"led_colour": nil}, 200)
+	l := decodeJSON[server.Label](t, e.mustAdmin(t, "PATCH", fmt.Sprintf("/tags/%d", dispatch.ID), map[string]any{"led_colour": "#fff4b0"}, 200))
+	if l.LED == nil || l.LED.Harbour.Light != "#a08900" {
+		t.Errorf("tag: %+v", l.LED)
+	}
+	if c := find(1001); str(c.LEDColour) != "#fff4b0" || c.LED == nil || c.LED.Harbour.Light != "#a08900" || c.LED.Harbour.Dark != "#fff4b0" {
+		t.Errorf("from the tag: %v %+v", str(c.LEDColour), c.LED)
+	}
+	// The audit log keeps the colour, not what it's drawn as.
+	audit := string(e.mustAdmin(t, "GET", "/audit", nil, 200))
+	if !strings.Contains(audit, "#fff4b0") || strings.Contains(audit, "#a08900") {
+		t.Errorf("audit: %.400s", audit)
+	}
+
+	for _, bad := range []string{"#fff", "1b2a4a", "#1b2a4g", "#1b2a4a00", "navy"} {
+		e.wantRefusal(t, "PATCH", tg(1001), map[string]any{"led_colour": bad}, 400, "invalid_led_colour")
+	}
+
+	// The preview: four, in order, saying which were adjusted.
+	p := decodeJSON[server.LEDPreview](t, e.mustAdmin(t, "GET", "/led-colour?colour=%23FFF4B0", nil, 200))
+	if p.Colour != "#fff4b0" || len(p.Looks) != 4 {
+		t.Fatalf("preview: %+v", p)
+	}
+	for i, want := range []struct {
+		look     led.Look
+		theme    string
+		adjusted bool
+	}{{led.Harbour, "light", true}, {led.Harbour, "dark", false}, {led.Console, "light", true}, {led.Console, "dark", false}} {
+		d := p.Looks[i]
+		if d.Look != want.look || d.Theme != want.theme || d.Adjusted != want.adjusted || d.Contrast < 3 || d.Surfaces.Bg == "" {
+			t.Errorf("preview %d: %+v", i, d)
+		}
+	}
+	if p := decodeJSON[server.LEDPreview](t, e.mustAdmin(t, "GET", "/led-colour?colour=none", nil, 200)); p.Colour != "none" || len(p.Looks) != 0 {
+		t.Errorf("preview of none: %+v", p)
+	}
+	e.wantRefusal(t, "GET", "/led-colour?colour=plaid", nil, 400, "invalid_led_colour")
+	e.wantRefusal(t, "GET", "/led-colour", nil, 400, "invalid_led_colour")
 }
 
 // TestIntegrationSearch: talkgroup search by name, label, ID or tag, an empty

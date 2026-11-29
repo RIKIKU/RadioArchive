@@ -59,19 +59,22 @@ type CatalogueSystem struct {
 
 // CatalogueTalkgroup is a public talkgroup. Name is what's shown (R24), and
 // the label is beside it. LEDColour and Alert are the effective ones (ADR
-// 0006), null for none. System is its system's ID, given only when there
-// are several systems (R15).
+// 0006), null for none. LED is LEDColour as each look and theme draws it,
+// adjusted to reach 3:1 where it has to be (ADR 0062), null when LEDColour
+// is. System is its system's ID, given only when there are several systems
+// (R15).
 type CatalogueTalkgroup struct {
-	System            *int64   `json:"system,omitempty"`
-	ID                int32    `json:"id"`
-	Label             string   `json:"label"`
-	Name              string   `json:"name"`
-	Tag               string   `json:"tag"`
-	Groups            []string `json:"groups"`
-	LEDColour         *string  `json:"led_colour"`
-	Alert             *string  `json:"alert"`
-	DelayMinutes      int32    `json:"delay_minutes"`
-	FiregroundChannel *int32   `json:"fireground_channel"`
+	System            *int64    `json:"system,omitempty"`
+	ID                int32     `json:"id"`
+	Label             string    `json:"label"`
+	Name              string    `json:"name"`
+	Tag               string    `json:"tag"`
+	Groups            []string  `json:"groups"`
+	LEDColour         *string   `json:"led_colour"`
+	LED               *gate.LED `json:"led"`
+	Alert             *string   `json:"alert"`
+	DelayMinutes      int32     `json:"delay_minutes"`
+	FiregroundChannel *int32    `json:"fireground_channel"`
 	// Quiet: not heard in the quiet window while its system was receiving
 	// (R114, ADR 0054). Listeners' lists leave it out; it's here so a
 	// client can find it by an exact search, and a listening set naming
@@ -190,6 +193,7 @@ func talkgroupOf(c *gate.Catalogue, q *gate.Quiet, t gate.CatalogueTalkgroup) Ca
 	if t.LEDColour != "" {
 		s := t.LEDColour
 		out.LEDColour = &s
+		out.LED = t.LED
 	}
 	if t.Alert != "" {
 		s := t.Alert

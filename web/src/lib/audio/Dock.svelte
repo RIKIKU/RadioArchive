@@ -49,6 +49,10 @@
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { callLink, copyText } from '#lib/share/link.ts';
 	import { basketState } from '#lib/basket/state.svelte.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit } from '#lib/led.ts';
+
+	const look = pageTheme();
 
 	let { player, avoid }: { player: Player; avoid: Avoid } = $props();
 
@@ -106,7 +110,7 @@
 		<div class="what" aria-live="polite">
 			<p class="np-name">
 				<span class="replay-mark">Replaying</span>
-				{#if rShown?.talkgroup.led_colour}<span class="led" data-led={rShown.talkgroup.led_colour} aria-hidden="true"></span>{/if}
+				{#if lit(rShown?.talkgroup)}<span class="led" data-led={ledName(rShown?.talkgroup)} style:background={ledFill(rShown?.talkgroup, look)} aria-hidden="true"></span>{/if}
 				<span class="tg">{rShown?.talkgroup.name}</span>{#if rShown?.talkgroup.groups?.[0]}<span class="group">{rShown.talkgroup.groups[0]}</span>{/if}
 			</p>
 			<p class="meta np-unit">

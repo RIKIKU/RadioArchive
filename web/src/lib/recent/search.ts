@@ -357,7 +357,7 @@ export function callInfoOf(ix: Index, c: RecentCall, follows: readonly Talkgroup
 	const unit = c.transmissions[0];
 	return {
 		callId: c.id,
-		talkgroup: { id: c.talkgroup.id, label: c.talkgroup.label, name: nameOf(c), tag: c.talkgroup.tag, groups: t?.groups ?? [], led_colour: t?.led_colour ?? null, alert: t?.alert ?? null },
+		talkgroup: { id: c.talkgroup.id, label: c.talkgroup.label, name: nameOf(c), tag: c.talkgroup.tag, groups: t?.groups ?? [], led_colour: t?.led_colour ?? null, led: t?.led ?? null, alert: t?.alert ?? null },
 		patched: c.patched_talkgroups,
 		system: ix.single ? undefined : c.system,
 		unit: unit ? { id: unit.unit, name: unitName(unit.unit, unit.alias) } : null,

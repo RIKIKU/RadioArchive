@@ -23,7 +23,11 @@
 	import SettingsEditor from '#lib/admin/SettingsEditor.svelte';
 	import { admin, deploymentZone, whenOf, type Access, type AdminError } from '#lib/admin/api.ts';
 	import type { Label } from '#lib/admin/talkgroups.ts';
+	import { pageTheme } from '#lib/artwork.svelte.ts';
+	import { ledFill, ledName, lit, type HasLed } from '#lib/led.ts';
 	import { pairOf, settingWords, unattached, type Attachment, type FullSystem, type Kind, type Unattached } from '#lib/admin/systems.ts';
+
+	const look = pageTheme();
 
 	type Column<T> = { key: string; label: string; sortable?: boolean; firstDir?: 'ascending' | 'descending'; align?: 'start' | 'end'; primary?: boolean; custom?: boolean; value?: (r: T) => unknown; text?: (r: T) => string };
 	type Sort = { key: string; dir: 'ascending' | 'descending' };
@@ -205,8 +209,9 @@
 	}
 </script>
 
-{#snippet led(v: string | null)}
-	{#if v === null}<span class="none">Not set</span>{:else if v === 'none'}None{:else}<span class="led" data-led={v} aria-hidden="true"></span> {v}{/if}
+{#snippet led(r: HasLed)}
+	{@const v = r.led_colour ?? null}
+	{#if v === null}<span class="none">Not set</span>{:else if v === 'none'}None{:else}{#if lit(r)}<span class="led" data-led={ledName(r)} style:background={ledFill(r, look)} aria-hidden="true"></span>{/if} {v}{/if}
 {/snippet}
 
 {#snippet editor(kind: Kind)}
@@ -261,7 +266,7 @@
 			{#snippet cell(s: FullSystem, c: Column<FullSystem>)}
 				{#if c.key === 'auto_create'}
 					<StateBadge state={s.auto_create ? 'warning' : 'neutral'} text={s.auto_create ? 'On' : 'Off'} />
-				{:else if c.key === 'led_colour'}{@render led(s.led_colour)}{/if}
+				{:else if c.key === 'led_colour'}{@render led(s)}{/if}
 			{/snippet}
 			{#snippet actions(s: FullSystem)}
 				<button
@@ -363,7 +368,7 @@
 			rowProps={(t: Label) => ({ 'data-open': open?.kind === 'tag' && open.id === t.id ? 'edit' : undefined })}
 		>
 			{#snippet cell(t: Label, c: Column<Label>)}
-				{#if c.key === 'led_colour'}{@render led(t.led_colour)}{/if}
+				{#if c.key === 'led_colour'}{@render led(t)}{/if}
 			{/snippet}
 			{#snippet actions(t: Label)}
 				<button
@@ -405,7 +410,7 @@
 			rowProps={(g: Label) => ({ 'data-open': open?.kind === 'group' && open.id === g.id ? 'edit' : undefined })}
 		>
 			{#snippet cell(g: Label, c: Column<Label>)}
-				{#if c.key === 'led_colour'}{@render led(g.led_colour)}{/if}
+				{#if c.key === 'led_colour'}{@render led(g)}{/if}
 			{/snippet}
 			{#snippet actions(g: Label)}
 				<button

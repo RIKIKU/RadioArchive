@@ -80,6 +80,10 @@ _Avoid_: Category, type
 A label for whose or where a talkgroup is, such as an agency or region; a talkgroup can be in several groups.
 _Avoid_: Folder, category
 
+**LED colour**:
+The colour of the small mark beside a talkgroup's name while its call plays, set on the talkgroup, its tag, a group or its system: one of the eight **presets** (ArchiveUx's named colours) or any hex colour. A hex colour keeps its hue, and is **adjusted** (made lighter or darker, only as far as needed) in a look and theme where it would fall under 3:1 on the page. The name beside it is always the cue; the mark only adds to it.
+_Avoid_: Tag colour, highlight, badge colour
+
 **Region**:
 A named place a talkgroup can name, such as a fire service's district, from a GeoJSON file the admin uploads; its map is the talkgroup's picture when it has none of its own. A region is a place on the map; a group is a label, which may also be named for a place.
 _Avoid_: Area, zone, district (one kind of region), group (that's a label)

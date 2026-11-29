@@ -324,6 +324,9 @@ Describe 'Importing systems, units, groups and tags' {
         @($g.Keys) | Should -Be @('name', 'led_colour', 'sort_order')
         $g.led_colour | Should -Be 'blue'
         $g.sort_order | Should -Be 3
+        # Any hex colour too (ADR 0062), in lower case as the server keeps it.
+        [pscustomobject]@{ Name = 'East'; LedColour = '#8148C0' } | Import-RadioArchiveGroup -Update -Confirm:$false
+        (Get-Imports)[-1].Body.setup.groups[0].led_colour | Should -Be '#8148c0'
         Import-RadioArchiveTag -Name dispatch -Alert '' -WhatIf
         $t = (Get-Imports)[-1].Body.setup.tags[0]
         @($t.Keys) | Should -Be @('name', 'alert')

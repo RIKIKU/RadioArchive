@@ -419,7 +419,8 @@ func TestIntegrationImportMerge(t *testing.T) {
 			{"id": 7, "label": "EX-7", "name": "Seventh network", "talkgroups": []map[string]any{
 				{"id": 1001, "label": "OPS", "name": "Operations", "tag": "ops", "groups": []string{"Seven", "North"}}}},
 		},
-		"groups": []map[string]any{{"name": "Seven", "led_colour": "purple"}, {"name": "North", "led_colour": "blue"}},
+		// A hex colour, in any case, as well as a preset's name (ADR 0062).
+		"groups": []map[string]any{{"name": "Seven", "led_colour": "#8148C0"}, {"name": "North", "led_colour": "blue"}},
 	})
 	if r, _ := resultOf(rep, "system", "1"); r.Result != "unchanged" ||
 		notChangedFields(r) != `label="EX">"Renamed",alert=null>"tone"` {
@@ -453,7 +454,7 @@ func TestIntegrationImportMerge(t *testing.T) {
 		t.Errorf("5001: %+v", u)
 	}
 	for _, g := range decodeJSON[[]server.Label](t, e.mustAdmin(t, "GET", "/groups", nil, 200)) {
-		if (g.Name == "Seven") != (g.LEDColour != nil && *g.LEDColour == "purple") {
+		if (g.Name == "Seven") != (g.LEDColour != nil && *g.LEDColour == "#8148c0") {
 			t.Errorf("group %+v: the new group has the file's settings, North keeps its own", g)
 		}
 	}

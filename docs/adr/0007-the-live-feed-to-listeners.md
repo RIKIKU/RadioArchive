@@ -53,7 +53,7 @@ When a set newly names a call that is live, the listener is sent that call's `ca
  "patched_talkgroups": [1002], "unit": {"id": 5001, "name": "5001"}, "started_at": "2026-11-24T01:00:00.120Z"}
 ```
 
-- `talkgroup` is the call's own, as the catalogue shows it: `name` is R24's, and `led_colour` and `alert` are the effective ones (ADR 0006), `null` for none. `groups` is every group, in the groups' order; the issue's "group" is the first.
+- `talkgroup` is the call's own, as the catalogue shows it: `name` is R24's, and `led_colour` and `alert` are the effective ones (ADR 0006), `null` for none. Since [ADR 0062](0062-led-colours-as-any-hex-colour.md), `led` beside `led_colour` is how each look and theme draws it, as in the catalogue. `groups` is every group, in the groups' order; the issue's "group" is the first.
 - `system` (`{"id", "label", "name"}`) is present only when more than one system has public talkgroups (R15), as in the catalogue.
 - `unit` is the transmitting unit: `name` is its alias once units have aliases (M4) and its ID until then (R27); `null` when no unit is known.
 - `transmission` adds `offset_ms` from the call's start, and its `unit` is the new one. `call_end` adds `ended_at` and `duration_ms`; for a call the recorder lost (nothing heard of it for a minute), both are missing.

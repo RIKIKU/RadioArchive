@@ -250,6 +250,17 @@ Describe 'Objects and parameters line up (guidelines section 3)' {
             }
         }
     }
+    It 'every -LedColour takes #rrggbb or a preset''s name alike, and offers the presets (ADR 0062)' {
+        $withLed = @(Get-Command -Module RadioArchive -CommandType Function | Where-Object -FilterScript { $_.Parameters.ContainsKey('LedColour') })
+        $withLed.Count | Should -Be 11
+        foreach ($c in $withLed) {
+            $attrs = $c.Parameters['LedColour'].Attributes
+            $pattern = @($attrs | Where-Object -FilterScript { $_ -is [System.Management.Automation.ValidatePatternAttribute] })
+            $pattern.RegexPattern | Should -Be '^(|none|red|orange|yellow|green|cyan|blue|purple|pink|#[0-9a-f]{6})$' -Because $c.Name
+            @($attrs | Where-Object -FilterScript { $_ -is [System.Management.Automation.ValidateSetAttribute] }).Count | Should -Be 0 -Because $c.Name
+            @($attrs | Where-Object -FilterScript { $_ -is [System.Management.Automation.ArgumentCompletionsAttribute] }).Count | Should -Be 1 -Because $c.Name
+        }
+    }
 }
 
 Describe 'PSScriptAnalyzer: <Name> (guidelines section 11)' -ForEach $files {
