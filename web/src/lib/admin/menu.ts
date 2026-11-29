@@ -5,7 +5,7 @@
 // request (ADR 0025).
 //
 // Each admin page adds its own entry here, in R84's order (Talkgroups,
-// Units, Systems, Recorders, Accounts, Audit log, Settings), when it's
+// Units, Systems, Artwork, Recorders, Accounts, Audit log, Settings), when it's
 // built. A page that isn't built yet has no entry, so the menu never
 // offers a page that isn't there. The group's heading links to the first.
 import { adminIcons } from './icons.ts';
@@ -25,6 +25,7 @@ export const adminPages: AdminEntry[] = [
 	{ href: '/admin/talkgroups', label: 'Talkgroups', icon: 'list', text: 'Every talkgroup: search, edit, hide and play' },
 	{ href: '/admin/units', label: 'Units', svg: adminIcons.units, text: 'Radio IDs and ranges, and their aliases' },
 	{ href: '/admin/systems', label: 'Systems', svg: adminIcons.systems, text: 'Systems, attachments, tags and groups' },
+	{ href: '/admin/artwork', label: 'Artwork', svg: adminIcons.artwork, text: "Calls' pictures: logos, regions and their maps" },
 	{ href: '/admin/recorders', label: 'Recorders', svg: adminIcons.recorders, text: 'Recorders, their signals and overlapping calls' },
 	{ href: '/admin/accounts', label: 'Accounts', svg: adminIcons.accounts, text: 'Who has signed in: roles, disabling and deleting' },
 	{ href: '/admin/audit', label: 'Audit log', svg: adminIcons.audit, text: 'Every admin change: who, how, when and what' },

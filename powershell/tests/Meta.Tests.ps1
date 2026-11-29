@@ -31,10 +31,11 @@ BeforeAll {
     # Set-RadioArchiveRetention's shortening count as High at run time
     # (Module.Tests.ps1).
     $high = @('Remove-RadioArchiveSystem', 'Remove-RadioArchiveUnit', 'Remove-RadioArchiveAttachment', 'Set-RadioArchiveAccount',
-        'Disable-RadioArchiveAccount', 'Enable-RadioArchiveAccount', 'Remove-RadioArchiveAccount')
+        'Disable-RadioArchiveAccount', 'Enable-RadioArchiveAccount', 'Remove-RadioArchiveAccount', 'Remove-RadioArchiveRegion')
     # Commands about the radio as a whole, which take nothing from the
-    # pipeline (guidelines section 3).
-    $noItems = @('Get-RadioArchiveRetention', 'Export-RadioArchiveSetup')
+    # pipeline (guidelines section 3): the regions are one thing (ADR 0061).
+    $noItems = @('Get-RadioArchiveRetention', 'Export-RadioArchiveSetup', 'Set-RadioArchiveRegion', 'Remove-RadioArchiveRegion',
+        'Get-RadioArchiveRegionSuggestion')
 }
 
 Describe 'The manifest (guidelines sections 1 and 10)' {
@@ -73,7 +74,8 @@ Describe 'The manifest (guidelines sections 1 and 10)' {
         foreach ($n in @('Get-RadioArchiveSystem', 'Set-RadioArchiveTalkgroup', 'Set-RadioArchiveUnit', 'Set-RadioArchiveGroup', 'Set-RadioArchiveTag',
                 'Add-RadioArchiveAttachment', 'Get-RadioArchiveRejection', 'Set-RadioArchiveRecorder', 'Set-RadioArchiveRetention',
                 'Get-RadioArchiveCall', 'Save-RadioArchiveRecording', 'Set-RadioArchiveAccount', 'Disable-RadioArchiveAccount',
-                'Enable-RadioArchiveAccount', 'Remove-RadioArchiveAccount')) {
+                'Enable-RadioArchiveAccount', 'Remove-RadioArchiveAccount', 'Set-RadioArchiveArtwork', 'Remove-RadioArchiveArtwork',
+                'Import-RadioArchiveRegion', 'Set-RadioArchiveRegion', 'Remove-RadioArchiveRegion', 'Get-RadioArchiveRegionSuggestion')) {
             $names | Should -Contain $n
         }
         foreach ($command in Get-Command -Module RadioArchive -CommandType Function) {
@@ -213,6 +215,11 @@ Describe 'Objects and parameters line up (guidelines section 3)' {
         @{ Type = 'RadioArchive.System'; Command = 'Set-RadioArchiveSystem'; Properties = @('SystemId') }
         @{ Type = 'RadioArchive.Unit'; Command = 'Set-RadioArchiveUnit'; Properties = @('SystemId', 'Unit') }
         @{ Type = 'RadioArchive.Group'; Command = 'Set-RadioArchiveGroup'; Properties = @('GroupId') }
+        @{ Type = 'RadioArchive.Talkgroup'; Command = 'Set-RadioArchiveArtwork'; Properties = @('SystemId', 'Id') }
+        @{ Type = 'RadioArchive.Group'; Command = 'Set-RadioArchiveArtwork'; Properties = @('GroupId') }
+        @{ Type = 'RadioArchive.Talkgroup'; Command = 'Remove-RadioArchiveArtwork'; Properties = @('SystemId', 'Id') }
+        @{ Type = 'RadioArchive.Group'; Command = 'Remove-RadioArchiveArtwork'; Properties = @('GroupId') }
+        @{ Type = 'RadioArchive.Region'; Command = 'Get-RadioArchiveRegion'; Properties = @('Name') }
         @{ Type = 'RadioArchive.Tag'; Command = 'Set-RadioArchiveTag'; Properties = @('TagId') }
         @{ Type = 'RadioArchive.Attachment'; Command = 'Remove-RadioArchiveAttachment'; Properties = @('Recorder', 'ShortName') }
         @{ Type = 'RadioArchive.Rejection'; Command = 'Add-RadioArchiveAttachment'; Properties = @('Recorder', 'ShortName') }

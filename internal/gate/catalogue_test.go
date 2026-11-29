@@ -2,8 +2,10 @@ package gate
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 )
 
@@ -51,7 +53,7 @@ func TestCatalogueOf(t *testing.T) {
 			TagSortOrder: new(int32), FiregroundChannel: func() *int32 { n := int32(41); return &n }(), Groups: []byte(`[]`)},
 		{SystemID: 1, SystemLabel: "EX", TalkgroupID: 1006, Groups: []byte(`[]`)},
 	}
-	c, err := catalogueOf(7, rows)
+	c, err := catalogueOf(7, rows, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,5 +88,44 @@ func TestCatalogueOf(t *testing.T) {
 		if got := ids(c.Search(q)); !slices.Equal(got, want) {
 			t.Errorf("search %q = %v, want %v", q, got, want)
 		}
+	}
+}
+
+// ADR 0061: each talkgroup's picture, and every picture's key in both
+// themes, are the catalogue's, and nothing else is.
+func TestCataloguePictures(t *testing.T) {
+	logo := strings.Repeat("a", 64)
+	rows := []db.GateCatalogueRow{
+		{SystemID: 1, TalkgroupID: 1001, Name: "Dispatch North", Region: s("District 8"),
+			Groups: []byte(`[{"name":"North","sort_order":0,"alert":null,"led_colour":"red","artwork":null}]`)},
+		{SystemID: 1, TalkgroupID: 1002, Name: "Fireground 41",
+			Groups: []byte(`[{"name":"North","sort_order":0,"alert":null,"led_colour":"red","artwork":null},{"name":"Example Fire Service","sort_order":1,"alert":null,"led_colour":null,"artwork":"` + logo + `"}]`)},
+		{SystemID: 1, TalkgroupID: 1006, Name: "Ops", Groups: []byte(`[{"name":"North","sort_order":0,"alert":null,"led_colour":"none","artwork":null}]`)},
+	}
+	c, err := catalogueOf(1, rows, "v1", "Map data: example, CC BY 4.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []artwork.Picture{
+		{Kind: artwork.MapOf, Region: "District 8", RegionVersion: "v1", Alt: "Map of District 8", Credit: "Map data: example, CC BY 4.0"},
+		{Kind: artwork.Logo, Image: logo, Alt: "Example Fire Service logo"},
+		{Kind: artwork.Tile, Initials: "NO"},
+	}
+	keys := map[string]bool{}
+	for i, tg := range c.Talkgroups {
+		if tg.Picture != want[i] {
+			t.Errorf("%d: %+v, want %+v", tg.ID, tg.Picture, want[i])
+		}
+		for _, th := range []artwork.Theme{artwork.Light, artwork.Dark} {
+			x, ok := c.pictures[tg.ArtworkKey(th)]
+			if !ok || x.p != tg.Picture || (tg.Picture.Themed() && x.t != th) {
+				t.Errorf("%d's %s key isn't the catalogue's", tg.ID, th)
+			}
+			keys[tg.ArtworkKey(th)] = true
+		}
+	}
+	// A map and a tile are themed; the logo is one picture in both.
+	if len(c.pictures) != 5 || len(keys) != 5 {
+		t.Errorf("%d pictures, %d keys, want 5", len(c.pictures), len(keys))
 	}
 }

@@ -142,6 +142,7 @@ From outside: `https://radio.example.org/` opens the radio; `https://radio.examp
 
    Keep the key for the recorder host's `.env`. `recorder rotate-key` and `recorder retire` replace or revoke it.
 4. Once the recorder has connected, attach its trunk-recorder `shortName` to your system on **Admin → Systems**. Until then its calls are rejected and counted.
+5. Optionally, give calls their pictures on **Admin → Artwork** (ADR 0061): your agencies' logos (only ones you may use: a logo is its owner's trademark), and a GeoJSON file of regions, such as your fire service's districts from your state's open data, whose maps the server draws. Save the file in longitude and latitude (WGS 84, EPSG:4326), and enter the data's licence credit, such as CC BY's attribution: it's shown wherever a map is. The pictures and regions are in the database, so the nightly backup and the setup export have them.
 
 ## The recorder host
 

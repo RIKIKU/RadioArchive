@@ -102,6 +102,7 @@ func New(g *gate.Gate, log *slog.Logger, opts ...Option) *API {
 	a.handle("GET "+FiregroundPath, LimitRequests, a.fireground)
 	a.handle("GET "+FiregroundsPath, LimitRequests, a.firegrounds)
 	a.handle("GET "+UnitSearchPath, LimitRequests, a.unitSearch)
+	a.handle("GET "+ArtworkPath, LimitRequests, a.artwork)
 	a.handle("GET "+LivePath, LimitLive, a.live)
 	a.handle("GET "+RecentCallsPath, LimitRequests, a.recentCalls)
 	a.handle("QUERY "+RecentCallsPath, LimitRequests, a.recentCallsBody)

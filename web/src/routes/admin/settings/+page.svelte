@@ -403,7 +403,7 @@
 
 		<h2>Setup export</h2>
 		<p class="export">
-			Every system with its talkgroups and units, and the groups and tags, with every field, as one JSON file: the file the PowerShell module's Import-RadioArchiveSetup reads, here or on another radio. Recorders, accounts, calls and the audit log aren't in it.
+			Every system with its talkgroups and units, the groups and tags, with every field, and the pictures and regions, as one JSON file: the file the PowerShell module's Import-RadioArchiveSetup reads, here or on another radio. Recorders, accounts, calls and the audit log aren't in it.
 		</p>
 		<p class="meta export" id="export-hint">It holds hidden and ignored talkgroups too: keep it as you would these pages.</p>
 		<p><a class="button" href="/api/v1/admin/setup" download={exportName} aria-describedby="export-hint">Download the setup</a></p>

@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/store"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 )
@@ -51,9 +52,10 @@ const (
 )
 
 // The import's limits: the request's body, and its rows (systems,
-// talkgroups, units, groups and tags together).
+// talkgroups, units, groups and tags together, and pictures and regions).
+// The body has room for a setup's pictures (ADR 0061).
 const (
-	MaxImportBytes = 8 << 20
+	MaxImportBytes = 32 << 20
 	MaxImportRows  = 10_000
 )
 
@@ -67,6 +69,34 @@ type Setup struct {
 	Systems []SetupSystem `json:"systems"`
 	Groups  []SetupLabel  `json:"groups"`
 	Tags    []SetupLabel  `json:"tags"`
+	// Artwork is the setup's pictures and regions (ADR 0061), given only
+	// when it has some, so a setup with none reads as it did.
+	Artwork *SetupArtwork `json:"artwork,omitempty"`
+}
+
+// SetupArtwork is the pictures talkgroups and groups have, by ID, the
+// regions, by name, and the regions' credit.
+type SetupArtwork struct {
+	Images  []SetupImage  `json:"images"`
+	Regions []SetupRegion `json:"regions"`
+	Credit  string        `json:"credit"`
+}
+
+// SetupImage is a picture as kept: Data is its bytes (base64 in JSON),
+// whose SHA-256 is its ID.
+type SetupImage struct {
+	ID          string `json:"id"`
+	ContentType string `json:"content_type"`
+	Size        int32  `json:"size"`
+	Data        []byte `json:"data"`
+}
+
+// SetupRegion is a region as kept. Geometry is its MultiPolygon's
+// coordinates in longitude and latitude, as compact JSON text in a
+// string, so the indented export doesn't put each number on a line.
+type SetupRegion struct {
+	Name     string `json:"name"`
+	Geometry string `json:"geometry"`
 }
 
 // SetupSystem is a system in the setup, with its talkgroups and units.
@@ -101,6 +131,10 @@ type SetupTalkgroup struct {
 	// AlwaysShow is given only when it's set (ADR 0054), so a setup that
 	// uses none reads as it did.
 	AlwaysShow bool `json:"always_show,omitempty"`
+	// Region and Artwork (its own picture's ID) are given only when set
+	// (ADR 0061).
+	Region  *string `json:"region,omitempty"`
+	Artwork *string `json:"artwork,omitempty"`
 }
 
 // SetupUnit is a unit in the setup: one radio (from = to) or a range.
@@ -118,13 +152,23 @@ type SetupLabel struct {
 	SortOrder int32   `json:"sort_order"`
 	// AlwaysShow is a tag's, given only when it's set (ADR 0054).
 	AlwaysShow bool `json:"always_show,omitempty"`
+	// Artwork is a group's picture's ID, given only when it has one (ADR
+	// 0061).
+	Artwork *string `json:"artwork,omitempty"`
 }
 
 func setupTalkgroup(t Talkgroup) SetupTalkgroup {
 	return SetupTalkgroup{ID: t.ID, Label: t.Label, Name: t.Name, Tag: t.Tag, Groups: t.Groups, State: t.State,
 		Unreviewed: t.Unreviewed, Type: t.Type, Frequency: t.Frequency, DelayMinutes: t.DelayMinutes,
 		Alert: t.Alert, LEDColour: t.LEDColour, SortOrder: t.SortOrder, FiregroundChannel: t.FiregroundChannel,
-		AlwaysShow: t.AlwaysShow}
+		AlwaysShow: t.AlwaysShow, Region: t.Region, Artwork: t.Artwork}
+}
+
+// groupSetupLabel is a group in the setup.
+func groupSetupLabel(g db.Group) SetupLabel {
+	l := setupLabel(g.Name, g.Alert, g.LedColour, g.SortOrder)
+	l.Artwork = g.Artwork
+	return l
 }
 
 func setupLabel(name string, alert, led *string, sort int32) SetupLabel {
@@ -161,7 +205,11 @@ func (a *Admin) readSetup(ctx context.Context) (Setup, error) {
 	if err != nil {
 		return Setup{}, dbErr("export tags", err)
 	}
-	out := Setup{Format: SetupFormat, Version: SetupVersion, Systems: make([]SetupSystem, 0, len(systems)),
+	art, err := readSetupArtwork(ctx, q)
+	if err != nil {
+		return Setup{}, err
+	}
+	out := Setup{Format: SetupFormat, Version: SetupVersion, Artwork: art, Systems: make([]SetupSystem, 0, len(systems)),
 		Groups: make([]SetupLabel, 0, len(groups)), Tags: make([]SetupLabel, 0, len(tags))}
 	at := map[int64]int{}
 	for _, s := range systems {
@@ -179,7 +227,7 @@ func (a *Admin) readSetup(ctx context.Context) (Setup, error) {
 		s.Units = append(s.Units, SetupUnit{From: u.FirstID, To: u.LastID, Alias: u.Alias})
 	}
 	for _, g := range groups {
-		out.Groups = append(out.Groups, setupLabel(g.Name, g.Alert, g.LedColour, g.SortOrder))
+		out.Groups = append(out.Groups, groupSetupLabel(g))
 	}
 	for _, t := range tags {
 		l := setupLabel(t.Name, t.Alert, t.LedColour, t.SortOrder)
@@ -190,6 +238,41 @@ func (a *Admin) readSetup(ctx context.Context) (Setup, error) {
 	// same on every deployment.
 	slices.SortFunc(out.Groups, byName)
 	slices.SortFunc(out.Tags, byName)
+	return out, nil
+}
+
+// readSetupArtwork is the setup's pictures and regions, or nil when it has
+// none.
+func readSetupArtwork(ctx context.Context, q *db.Queries) (*SetupArtwork, error) {
+	images, err := q.ExportArtwork(ctx)
+	if err != nil {
+		return nil, dbErr("export artwork", err)
+	}
+	regions, err := q.ListRegions(ctx)
+	if err != nil {
+		return nil, dbErr("export regions", err)
+	}
+	m, err := q.GetRegionMap(ctx)
+	if err != nil {
+		return nil, dbErr("export region map", err)
+	}
+	if len(images) == 0 && len(regions) == 0 && m.Credit == "" {
+		return nil, nil
+	}
+	out := &SetupArtwork{Images: make([]SetupImage, 0, len(images)), Regions: make([]SetupRegion, 0, len(regions)), Credit: m.Credit}
+	for _, im := range images {
+		out.Images = append(out.Images, SetupImage{ID: im.ID, ContentType: im.ContentType, Size: im.Size, Data: im.Data})
+	}
+	for _, r := range regions {
+		// As kept: compact, the shortest form of each number.
+		reg, err := artwork.RegionOf(r.Name, r.Geometry)
+		if err != nil {
+			return nil, err
+		}
+		out.Regions = append(out.Regions, SetupRegion{Name: r.Name, Geometry: string(reg.GeometryJSON())})
+	}
+	// By name in bytes, as groups and tags are.
+	slices.SortFunc(out.Regions, func(a, b SetupRegion) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -237,6 +320,20 @@ type importSetup struct {
 	Systems []importSystem `json:"systems"`
 	Groups  []importLabel  `json:"groups"`
 	Tags    []importLabel  `json:"tags"`
+	Artwork *importArtwork `json:"artwork"`
+}
+
+// importArtwork is the setup's pictures and regions as the import takes
+// them (ADR 0061). Pictures are kept as they are, by their IDs, for the
+// rows that name them; regions left out ("regions" absent) are "not
+// said".
+type importArtwork struct {
+	Images  []SetupImage   `json:"images"`
+	Regions *[]SetupRegion `json:"regions"`
+	Credit  *string        `json:"credit"`
+
+	regions []artwork.Region // the regions, checked
+	version string           // their version
 }
 
 type importSystem struct {
@@ -268,6 +365,15 @@ type importLabel struct {
 	settingsFields
 	// AlwaysShow is a tag's (ADR 0054); a group's is read and left.
 	AlwaysShow *bool `json:"always_show"`
+	// Artwork is a group's picture's ID (ADR 0061); a tag's is read and
+	// left.
+	Artwork optional[string] `json:"artwork"`
+}
+
+// groupDiffers says whether, with update, a group's row changes the
+// group g.
+func (l importLabel) groupDiffers(g db.Group) bool {
+	return l.differ(g.Alert, g.LedColour, g.SortOrder) || (l.Artwork.Set && !equalPtr(l.Artwork.Value, g.Artwork))
 }
 
 // tagDiffers says whether, with update, a tag's row changes the tag t.
@@ -328,6 +434,12 @@ func (s *importSetup) check() error {
 	rows := len(s.Systems) + len(s.Groups) + len(s.Tags)
 	for _, x := range s.Systems {
 		rows += len(x.Talkgroups) + len(x.Units)
+	}
+	if s.Artwork != nil {
+		rows += len(s.Artwork.Images)
+		if s.Artwork.Regions != nil {
+			rows += len(*s.Artwork.Regions)
+		}
 	}
 	if rows > MaxImportRows {
 		return refuseAdmin(http.StatusRequestEntityTooLarge, "too_many_rows",
@@ -422,8 +534,59 @@ func (s *importSetup) check() error {
 			if err := x.settingsFields.check(); err != nil {
 				return atRow(fmt.Sprintf("%s %q", strings.ToUpper(l.kind[:1])+l.kind[1:], x.Name), err)
 			}
+			if err := checkArtworkID(x.Artwork.Value); err != nil {
+				return atRow(fmt.Sprintf("%s %q", strings.ToUpper(l.kind[:1])+l.kind[1:], x.Name), err)
+			}
 		}
 	}
+	return s.Artwork.check()
+}
+
+// check checks the pictures (each what the server keeps, artwork.CheckKept)
+// and the regions (each a MultiPolygon in longitude and latitude, by a
+// name given once).
+func (a *importArtwork) check() error {
+	if a == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for i, im := range a.Images {
+		where := fmt.Sprintf("Picture %d", i+1)
+		if err := checkArtworkID(&im.ID); err != nil {
+			return atRow(where, err)
+		}
+		if seen[im.ID] {
+			return duplicate("Picture %s", im.ID)
+		}
+		seen[im.ID] = true
+		if err := artwork.CheckKept(im.ID, im.ContentType, int(im.Size), im.Data); err != nil {
+			return refuseAdmin(http.StatusBadRequest, "invalid_artwork", "%s: %s.", where, err)
+		}
+	}
+	if a.Credit != nil {
+		if err := text("credit", *a.Credit, 0, artwork.MaxCredit); err != nil {
+			return atRow("The regions", err)
+		}
+	}
+	if a.Regions == nil {
+		return nil
+	}
+	if len(*a.Regions) > artwork.MaxRegions {
+		return refuseAdmin(http.StatusBadRequest, "too_many_regions", "A setup has at most %d regions.", artwork.MaxRegions)
+	}
+	names := map[string]bool{}
+	for _, r := range *a.Regions {
+		if names[r.Name] {
+			return duplicate("Region %q", r.Name)
+		}
+		names[r.Name] = true
+		reg, err := artwork.RegionOf(r.Name, []byte(r.Geometry))
+		if err != nil {
+			return refuseAdmin(http.StatusBadRequest, "invalid_regions", "%s.", err)
+		}
+		a.regions = append(a.regions, reg)
+	}
+	a.version = artwork.Version(a.regions)
 	return nil
 }
 
@@ -469,6 +632,9 @@ type ImportSummary struct {
 	Units      ImportCounts `json:"units"`
 	Groups     ImportCounts `json:"groups"`
 	Tags       ImportCounts `json:"tags"`
+	// Regions counts the regions' one row, when the file says anything of
+	// them (ADR 0061).
+	Regions ImportCounts `json:"regions"`
 }
 
 // ImportResult is one row's result, or a thing's the file leaves out
@@ -524,6 +690,8 @@ func (r *ImportReport) add(x ImportResult) {
 		r.Summary.Groups.add(x.Result)
 	case store.AuditTag:
 		r.Summary.Tags.add(x.Result)
+	case store.AuditRegions:
+		r.Summary.Regions.add(x.Result)
 	}
 	r.Results = append(r.Results, x)
 }
@@ -684,7 +852,9 @@ func (r *importTalkgroup) writes(t Talkgroup, update bool) bool {
 		r.LEDColour.Set && !equalPtr(r.LEDColour.Value, t.LEDColour),
 		r.Type != nil && *r.Type != t.Type,
 		r.Frequency.Set && !equalPtr(r.Frequency.Value, t.Frequency),
-		r.AlwaysShow != nil && *r.AlwaysShow != t.AlwaysShow:
+		r.AlwaysShow != nil && *r.AlwaysShow != t.AlwaysShow,
+		r.Region.Set && !equalPtr(r.Region.Value, t.Region),
+		r.Artwork.Set && !equalPtr(r.Artwork.Value, t.Artwork):
 		return true
 	}
 	return false
@@ -925,16 +1095,16 @@ func (x *importRun) updateExisting(systems []importSystem, made map[int64]bool) 
 	}
 	for _, l := range x.in.Groups {
 		was, ok := x.groups[l.Name]
-		if !ok || x.groupsMade[l.Name] || !l.differ(was.Alert, was.LedColour, was.SortOrder) {
+		if !ok || x.groupsMade[l.Name] || !l.groupDiffers(was) {
 			continue
 		}
 		g, err := q.UpdateGroup(ctx, db.UpdateGroupParams{ID: was.ID, SortOrder: l.SortOrder, SetAlert: l.Alert.Set,
-			Alert: l.Alert.Value, SetLedColour: l.LEDColour.Set, LedColour: l.LEDColour.Value})
+			Alert: l.Alert.Value, SetLedColour: l.LEDColour.Set, LedColour: l.LEDColour.Value,
+			SetArtwork: l.Artwork.Set, Artwork: l.Artwork.Value})
 		if err != nil {
 			return failed("import group", err)
 		}
-		before, after := labelOf(was.ID, was.Name, was.Alert, was.LedColour, was.SortOrder),
-			labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder)
+		before, after := groupLabel(was), groupLabel(g)
 		ch, err := store.Changes(before, after)
 		if err != nil {
 			return err
@@ -992,6 +1162,12 @@ func (x *importRun) run() (ImportReport, error) {
 	if err := x.systemLabelCheck(); err != nil {
 		return rep, err
 	}
+	// The pictures and regions first, so the rows that name them find
+	// them (ADR 0061).
+	regionsResult, err := x.artwork()
+	if err != nil {
+		return rep, err
+	}
 	// A new talkgroup needs a tag, unless it's unreviewed (R22).
 	for _, s := range x.in.Systems {
 		for i := range s.Talkgroups {
@@ -1037,7 +1213,7 @@ func (x *importRun) run() (ImportReport, error) {
 		if _, ok := x.groups[l.Name]; ok {
 			continue
 		}
-		p := db.CreateGroupParams{Name: l.Name, Alert: l.Alert.Value, LedColour: l.LEDColour.Value}
+		p := db.CreateGroupParams{Name: l.Name, Alert: l.Alert.Value, LedColour: l.LEDColour.Value, Artwork: l.Artwork.Value}
 		if l.SortOrder != nil {
 			p.SortOrder = *l.SortOrder
 		}
@@ -1047,7 +1223,7 @@ func (x *importRun) run() (ImportReport, error) {
 		}
 		x.groupsMade[l.Name] = true
 		if err := x.au.Record(store.Change{Kind: store.AuditGroup, Thing: strconv.FormatInt(g.ID, 10), Label: g.Name,
-			After: labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder)}); err != nil {
+			After: groupLabel(g)}); err != nil {
 			return rep, failed("import audit", err)
 		}
 		x.groups[l.Name] = g
@@ -1156,8 +1332,7 @@ func (x *importRun) run() (ImportReport, error) {
 		}
 	}
 	x.labels(&rep, store.AuditGroup, x.in.Groups, x.groupsMade, x.groupsChanged, func(name string) SetupLabel {
-		g := x.groups[name]
-		return setupLabel(g.Name, g.Alert, g.LedColour, g.SortOrder)
+		return groupSetupLabel(x.groups[name])
 	}, x.groupNames())
 	x.labels(&rep, store.AuditTag, x.in.Tags, x.tagsMade, x.tagsChanged, func(name string) SetupLabel {
 		t := x.tags[name]
@@ -1165,7 +1340,150 @@ func (x *importRun) run() (ImportReport, error) {
 		l.AlwaysShow = t.AlwaysShow
 		return l
 	}, x.tagNames())
+	if regionsResult != nil {
+		rep.add(*regionsResult)
+	}
+	// A picture a row changed away from, or one the file brought that no
+	// row names, isn't kept.
+	if _, err := q.DeleteUnusedArtwork(ctx); err != nil {
+		return rep, failed("import artwork", err)
+	}
 	return rep, rep.plan()
+}
+
+// artwork keeps the file's pictures, by ID, and takes its regions and
+// their credit: when the deployment has none, or with update; else they're
+// what it says otherwise (not changed). Then every row's region and
+// picture must be one there is. Its result is the regions' row (kind
+// regions), or nil when the file says nothing of them.
+func (x *importRun) artwork() (*ImportResult, error) {
+	ctx, q := x.ctx, x.q
+	in := x.in.Artwork
+	if in != nil {
+		for _, im := range in.Images {
+			if err := q.PutArtwork(ctx, db.PutArtworkParams{ID: im.ID, ContentType: im.ContentType,
+				Size: im.Size, Data: im.Data}); err != nil {
+				return nil, failed("import artwork", err)
+			}
+		}
+	}
+	var res *ImportResult
+	if in != nil && (in.Regions != nil || in.Credit != nil) {
+		before, err := regionsNow(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		after := before
+		res = &ImportResult{Kind: store.AuditRegions, ID: store.AuditRegions, Label: "Regions", Result: ImportUnchanged}
+		takes := x.update || before.Version == ""
+		var nc []store.FieldChange
+		if in.Regions != nil && in.version != before.Version {
+			if takes {
+				names := make([]string, 0, len(in.regions))
+				for _, r := range in.regions {
+					names = append(names, r.Name)
+					if err := q.PutRegion(ctx, db.PutRegionParams{Name: r.Name, Geometry: r.GeometryJSON()}); err != nil {
+						return nil, failed("import region", err)
+					}
+				}
+				if _, err := q.DeleteRegionsNotIn(ctx, names); err != nil {
+					return nil, failed("import regions", err)
+				}
+				slices.Sort(names)
+				after.Regions, after.Version = names, in.version
+			} else {
+				nc = notChanged(nc, "version", before.Version, in.version)
+			}
+		}
+		if in.Credit != nil && *in.Credit != before.Credit {
+			if takes {
+				after.Credit = *in.Credit
+			} else {
+				nc = notChanged(nc, "credit", before.Credit, *in.Credit)
+			}
+		}
+		if after.Version != before.Version || after.Credit != before.Credit {
+			if err := q.SetRegionMap(ctx, db.SetRegionMapParams{Credit: after.Credit, Version: after.Version}); err != nil {
+				return nil, failed("import region map", err)
+			}
+			if after, err = regionsNow(ctx, q); err != nil {
+				return nil, err
+			}
+			res.Result = ImportChanged
+			if before.Version == "" && before.Credit == "" {
+				res.Result = ImportNew
+			}
+			ch, err := store.Changes(before, after)
+			if err != nil {
+				return nil, err
+			}
+			res.Changes = ch
+			if err := x.au.Record(store.Change{Kind: store.AuditRegions, Thing: store.AuditRegions, Label: "Regions",
+				Before: before, After: after}); err != nil {
+				return nil, failed("import audit", err)
+			}
+		}
+		res.NotChanged = nc
+	}
+	// Every region and picture a row names must be there now.
+	regions, err := q.RegionTalkgroups(ctx)
+	if err != nil {
+		return nil, failed("import regions", err)
+	}
+	haveRegion := map[string]bool{}
+	for _, r := range regions {
+		haveRegion[r.Name] = true
+	}
+	haveImage := map[string]bool{}
+	image := func(id string) (bool, error) {
+		if ok, seen := haveImage[id]; seen {
+			return ok, nil
+		}
+		_, err := q.GetArtwork(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			haveImage[id] = false
+			return false, nil
+		}
+		if err != nil {
+			return false, failed("import artwork", err)
+		}
+		haveImage[id] = true
+		return true, nil
+	}
+	for _, s := range x.in.Systems {
+		for _, r := range s.Talkgroups {
+			if r.skip != "" {
+				continue
+			}
+			if v := r.Region.Value; v != nil && !haveRegion[*v] {
+				return nil, refuseAdmin(http.StatusBadRequest, "unknown_region",
+					"System %d, talkgroup %d: no region is named %q, in the deployment or the file.", s.ID, r.ID, *v)
+			}
+			if v := r.Artwork.Value; v != nil {
+				ok, err := image(*v)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					return nil, refuseAdmin(http.StatusBadRequest, "unknown_artwork",
+						"System %d, talkgroup %d: no picture has the ID %s, in the deployment or the file.", s.ID, r.ID, *v)
+				}
+			}
+		}
+	}
+	for _, g := range x.in.Groups {
+		if v := g.Artwork.Value; v != nil {
+			ok, err := image(*v)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, refuseAdmin(http.StatusBadRequest, "unknown_artwork",
+					"Group %q: no picture has the ID %s, in the deployment or the file.", g.Name, *v)
+			}
+		}
+	}
+	return res, nil
 }
 
 func cmpInt[T int64 | int32](a, b T) int {
@@ -1240,8 +1558,14 @@ func (x *importRun) talkgroups(rep *ImportReport, s *importSystem) error {
 			p := db.ImportUpdateTalkgroupParams{SystemID: k.sys, TalkgroupID: k.id, Label: before.Label,
 				Name: before.Name, TagID: tagID, SortOrder: before.SortOrder, FiregroundChannel: before.FiregroundChannel,
 				DelayMinutes: before.DelayMinutes, Alert: before.Alert, LedColour: before.LEDColour, Type: before.Type,
-				Frequency: before.Frequency, AlwaysShow: before.AlwaysShow}
+				Frequency: before.Frequency, AlwaysShow: before.AlwaysShow, Artwork: before.Artwork, Region: before.Region}
 			if x.update {
+				if r.Region.Set {
+					p.Region = r.Region.Value
+				}
+				if r.Artwork.Set {
+					p.Artwork = r.Artwork.Value
+				}
 				if r.DelayMinutes != nil {
 					p.DelayMinutes = *r.DelayMinutes
 				}
@@ -1285,7 +1609,7 @@ func (x *importRun) talkgroups(rep *ImportReport, s *importSystem) error {
 		default:
 			p := db.ImportTalkgroupParams{SystemID: k.sys, TalkgroupID: k.id, TagID: tagID, State: store.Public,
 				Alert: r.Alert.Value, LedColour: r.LEDColour.Value, FiregroundChannel: r.fireground(),
-				Frequency: r.Frequency.Value}
+				Frequency: r.Frequency.Value, Artwork: r.Artwork.Value, Region: r.Region.Value}
 			if r.Label != nil {
 				p.Label = *r.Label
 			}
@@ -1373,6 +1697,12 @@ func (x *importRun) talkgroups(rep *ImportReport, s *importSystem) error {
 			}
 			if r.AlwaysShow != nil {
 				nc = notChanged(nc, "always_show", before.AlwaysShow, *r.AlwaysShow)
+			}
+			if r.Region.Set {
+				nc = notChanged(nc, "region", before.Region, r.Region.Value)
+			}
+			if r.Artwork.Set {
+				nc = notChanged(nc, "artwork", before.Artwork, r.Artwork.Value)
 			}
 			res.NotChanged = nc
 		}
@@ -1505,6 +1835,9 @@ func (x *importRun) labels(rep *ImportReport, kind string, rows []importLabel, m
 			res.NotChanged = x.settingsNotChanged(nil, l.settingsFields, now.Alert, now.LEDColour, now.SortOrder)
 			if kind == store.AuditTag && l.AlwaysShow != nil {
 				res.NotChanged = notChanged(res.NotChanged, "always_show", now.AlwaysShow, *l.AlwaysShow)
+			}
+			if kind == store.AuditGroup && l.Artwork.Set {
+				res.NotChanged = notChanged(res.NotChanged, "artwork", now.Artwork, l.Artwork.Value)
 			}
 		}
 		rep.add(res)

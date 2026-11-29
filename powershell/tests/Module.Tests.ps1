@@ -324,6 +324,92 @@ Describe 'Retention (R88)' {
     }
 }
 
+Describe 'Call artwork and regions (ADR 0061)' {
+    BeforeEach {
+        $script:calls = [System.Collections.Generic.List[object]]::new()
+        $script:regions = [pscustomobject]@{ credit = 'Map data (c) State of Example, CC BY 4.0'; version = 'v1'; regions = @(
+                [pscustomobject]@{ name = 'District 5'; talkgroups = 1 }, [pscustomobject]@{ name = 'District 8'; talkgroups = 0 }) }
+        Mock -ModuleName RadioArchive Invoke-RaApi {
+            $script:calls.Add([pscustomobject]@{ Method = $Method; Path = $Path; Body = $Body; Query = $Query; InFile = $InFile })
+            $tg = [pscustomobject]@{ system_id = 1; id = 1002; label = 'FG 41'; name = 'Fireground 41'; tag = 'fireground'; groups = @(); state = 'public'; unreviewed = $false; delay_minutes = 0; alert = $null; led_colour = $null; sort_order = 0; fireground_channel = 41; region = 'District 8'; artwork = ('a' * 64) }
+            $group = [pscustomobject]@{ id = 3; name = 'North'; alert = $null; led_colour = $null; sort_order = 0; artwork = ('b' * 64) }
+            switch -Wildcard ("$Method $Path") {
+                'PUT /api/v1/admin/systems/1/talkgroups/1002/artwork' { return [pscustomobject]@{ image = [pscustomobject]@{ id = ('a' * 64); size = 300 }; notes = @('It''s 300 x 300 px, smaller than ideal.'); talkgroup = $tg } }
+                'PUT /api/v1/admin/groups/3/artwork' { return [pscustomobject]@{ image = [pscustomobject]@{ id = ('b' * 64); size = 512 }; notes = @(); group = $group } }
+                'DELETE /api/v1/admin/groups/3/artwork' { return $group }
+                'PUT /api/v1/admin/regions' { return [pscustomobject]@{ name_property = 'district'; properties = @('district'); regions = @('District 5', 'District 8'); skipped = 0; removed = @(); talkgroups_cleared = 0 } }
+                'PATCH /api/v1/admin/regions' { return $script:regions }
+                'GET /api/v1/admin/regions' { return $script:regions }
+                'DELETE /api/v1/admin/regions' { return [pscustomobject]@{ talkgroups_cleared = 1 } }
+                'GET /api/v1/admin/regions/suggestions' { return @([pscustomobject]@{ system_id = 1; talkgroup_id = 1101; label = 'VF08'; name = 'VF08 - Dispatch'; state = 'public'; region = 'District 8'; why = '08' }) }
+                'PATCH /api/v1/admin/systems/*' { return $tg }
+                default { return $null }
+            }
+        }
+        $script:picture = Join-Path -Path $TestDrive -ChildPath 'logo.png'
+        Set-Content -Path $script:picture -Value 'made up' -NoNewline
+        $script:geojson = Join-Path -Path $TestDrive -ChildPath 'regions.geojson'
+        Set-Content -Path $script:geojson -Value '{"type":"FeatureCollection","features":[]}' -NoNewline
+    }
+    It 'Set-RadioArchiveArtwork sends the file as it is, warns of the radio''s notes, and -PassThru gives the talkgroup with its picture and region' {
+        $tg = Set-RadioArchiveArtwork -SystemId 1 -Id 1002 -Path $script:picture -PassThru -WarningVariable warned -WarningAction SilentlyContinue
+        $put = $script:calls | Where-Object -Property Method -EQ 'PUT'
+        $put.Path | Should -Be '/api/v1/admin/systems/1/talkgroups/1002/artwork'
+        $put.InFile | Should -Be $script:picture
+        $warned | Should -Match 'smaller than ideal'
+        $tg.Artwork | Should -Be ('a' * 64)
+        $tg.Region | Should -Be 'District 8'
+    }
+    It 'a group pipes into Set-RadioArchiveArtwork and Remove-RadioArchiveArtwork; -WhatIf sends nothing' {
+        $group = [pscustomobject]@{ GroupId = 3 }
+        $group | Set-RadioArchiveArtwork -Path $script:picture -WhatIf
+        @($script:calls) | Should -BeNullOrEmpty
+        ($group | Set-RadioArchiveArtwork -Path $script:picture -PassThru).Artwork | Should -Be ('b' * 64)
+        $group | Remove-RadioArchiveArtwork
+        ($script:calls | Where-Object -Property Method -EQ 'DELETE').Path | Should -Be '/api/v1/admin/groups/3/artwork'
+    }
+    It 'a picture that isn''t there is an error, and nothing is sent' {
+        Set-RadioArchiveArtwork -GroupId 3 -Path (Join-Path -Path $TestDrive -ChildPath 'nowhere.png') -ErrorVariable failed -ErrorAction SilentlyContinue
+        $failed[0].FullyQualifiedErrorId | Should -Match '^no_such_file'
+        @($script:calls) | Should -BeNullOrEmpty
+    }
+    It 'Import-RadioArchiveRegion sends the file with its name property and the credit, and outputs the regions' {
+        $regions = @(Import-RadioArchiveRegion -Path $script:geojson -NameProperty district -Attribution 'Map data (c) State of Example, CC BY 4.0')
+        $put = $script:calls | Where-Object -Property Method -EQ 'PUT'
+        $put.Query.name_property | Should -Be 'district'
+        $put.InFile | Should -Be $script:geojson
+        ($script:calls | Where-Object -Property Method -EQ 'PATCH').Body.credit | Should -Be 'Map data (c) State of Example, CC BY 4.0'
+        $regions.Name | Should -Be @('District 5', 'District 8')
+        $regions[0].PSTypeNames[0] | Should -Be 'RadioArchive.Region'
+    }
+    It 'Get-RadioArchiveRegion filters by wildcard; Set-RadioArchiveTalkgroup -Region names one, and '''' none' {
+        @(Get-RadioArchiveRegion -Name '*8').Name | Should -Be @('District 8')
+        Set-RadioArchiveTalkgroup -SystemId 1 -Id 1002 -Region 'District 8'
+        Set-RadioArchiveTalkgroup -SystemId 1 -Id 1002 -Region ''
+        $patches = @($script:calls | Where-Object -Property Method -EQ 'PATCH')
+        $patches[0].Body.region | Should -Be 'District 8'
+        $patches[1].Body.Contains('region') | Should -BeTrue
+        $patches[1].Body.region | Should -BeNullOrEmpty
+    }
+    It 'Remove-RadioArchiveRegion asks first (High): -WhatIf deletes nothing' {
+        Remove-RadioArchiveRegion -WhatIf
+        @($script:calls | Where-Object -Property Method -EQ 'DELETE') | Should -BeNullOrEmpty
+        Remove-RadioArchiveRegion -Confirm:$false
+        ($script:calls | Where-Object -Property Method -EQ 'DELETE').Path | Should -Be '/api/v1/admin/regions'
+    }
+    It 'Get-RadioArchiveRegionSuggestion sets nothing; its talkgroup and region pass to Set-RadioArchiveTalkgroup' {
+        $s = @(Get-RadioArchiveRegionSuggestion)
+        $s.Region | Should -Be @('District 8')
+        @($script:calls | Where-Object -Property Method -NE 'GET') | Should -BeNullOrEmpty
+        $s | ForEach-Object -Process { Set-RadioArchiveTalkgroup -SystemId $_.SystemId -Id $_.Id -Region $_.Region }
+        ($script:calls | Where-Object -Property Method -EQ 'PATCH').Path | Should -Be '/api/v1/admin/systems/1/talkgroups/1101'
+    }
+    It 'Set-RadioArchiveRegion changes the credit, and -PassThru gives the regions' {
+        @(Set-RadioArchiveRegion -Attribution '' -PassThru).Count | Should -Be 2
+        ($script:calls | Where-Object -Property Method -EQ 'PATCH').Body.credit | Should -Be ''
+    }
+}
+
 Describe 'Calls and recordings (R34)' {
     It 'pages only as far as -First needs, and -Skip skips the newest' {
         $script:pages = 0

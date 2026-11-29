@@ -41,10 +41,19 @@
 	//
 	// data-state on the display (idle, connecting, waiting, live, behind,
 	// delayed, paused) is the status's, for styles and the browser tests.
+	//
+	// The call's picture (R118-R121; ADR 0061), small and calm, a square
+	// beside the name and the lines under it, as high as they are: the
+	// talkgroup's own, its region's map, its agency's logo, or a tile of its
+	// agency's initials, from the catalogue, in the page's theme. Always
+	// there, empty when idle, so nothing moves. A map's data credit is
+	// small, on the patched line's right, where the picture is (R121).
 	import { liveBadge, LIVE_WITHIN } from 'archiveux/live.js';
 	import { RECENT_SHOWN, type Player, type CallInfo } from './player.svelte.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
-	import { keyOf } from '#lib/listening/set.ts';
+	import { find, keyOf } from '#lib/listening/set.ts';
+	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
+	import { artworkURL, pageTheme } from '#lib/artwork.svelte.ts';
 	import { needZone, zone } from '#lib/zone.svelte.ts';
 	import { shownOf } from './named.svelte.ts';
 
@@ -112,6 +121,21 @@
 
 	const others = $derived(player.recent.filter((h) => h.info.callId !== playing?.callId).slice(0, RECENT_SHOWN));
 
+	// The picture of the talkgroup it's named by, from the catalogue.
+	const theme = pageTheme();
+	const catalogue = sharedCatalogue();
+	$effect(() => {
+		if (c && variant === 'full') catalogue.need();
+	});
+	const art = $derived.by(() => {
+		if (!c || !tg || !catalogue.ix) return undefined;
+		return find(catalogue.ix, { system: c.system?.id, id: tg.id })?.artwork;
+	});
+	const artSrc = $derived(art ? artworkURL(art, theme.dark) : undefined);
+	// A picture that didn't load (its talkgroup changed since the catalogue
+	// was read) leaves the square empty, never a broken image.
+	let failed = $state('');
+
 	// The page's scroll padding: the top bar and this, so the browser
 	// scrolls a focused control (or a #link) out from under both.
 	let place: HTMLElement | undefined = $state();
@@ -167,16 +191,28 @@
 				{@render field(where, 'where')}
 				{@render sized(at(c?.startedAt), 'started', '00:00:00', 'Started')}
 			</div>
-			<div class="row r2">
-				{#if tg?.led_colour}<span class="led" data-led={tg.led_colour} aria-hidden="true"></span>{/if}
-				{@render field(tg?.name ?? DASH, 'name')}
-			</div>
-			<!-- Always there, empty when the call isn't patched, so nothing moves. -->
-			<div class="row r2p">{@render field(shown?.patchedWith ?? '', 'patched')}</div>
-			<div class="row r3">
-				{@render field(tg ? `TG ${tg.id}` : `TG ${DASH}`, 'tg')}
-				{@render field(unit, 'unit', 'Unit')}
-				{@render sized(time, 'elapsed', '00:00', c && c === playing ? 'Duration so far' : 'Duration')}
+			<div class="mid">
+				<div class="art" data-art={artSrc && failed !== artSrc ? 'shown' : 'empty'}>
+					{#if artSrc && failed !== artSrc}
+						<img src={artSrc} alt={art?.alt ?? ''} decoding="async" onerror={() => (failed = artSrc ?? '')} />
+					{/if}
+				</div>
+				<div class="rows">
+					<div class="row r2">
+						{#if tg?.led_colour}<span class="led" data-led={tg.led_colour} aria-hidden="true"></span>{/if}
+						{@render field(tg?.name ?? DASH, 'name')}
+					</div>
+					<!-- Always there, empty when the call isn't patched, so nothing moves. -->
+					<div class="row r2p">
+						{@render field(shown?.patchedWith ?? '', 'patched')}
+						{#if art?.credit && artSrc && failed !== artSrc}<span class="f credit" title={art.credit}>{art.credit}</span>{/if}
+					</div>
+					<div class="row r3">
+						{@render field(tg ? `TG ${tg.id}` : `TG ${DASH}`, 'tg')}
+						{@render field(unit, 'unit', 'Unit')}
+						{@render sized(time, 'elapsed', '00:00', c && c === playing ? 'Duration so far' : 'Duration')}
+					</div>
+				</div>
 			</div>
 			<div class="row r4">
 				{@render field(queued, 'queued')}
@@ -299,16 +335,51 @@
 		font-size: var(--text-2xl);
 		font-weight: var(--weight-heavy);
 	}
-	/* What it's patched with, under the name: one line, as high when empty. */
-	.r2p {
+	/* The picture beside the name and the two lines under it, as high as
+	   they are; the rows take the rest. */
+	.mid {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: var(--space-sm);
+		min-width: 0;
+	}
+	.rows {
+		display: grid;
+		gap: var(--space-2xs);
+		min-width: 0;
+	}
+	.art {
+		width: calc(var(--leading-tight) * (var(--text-2xl) + var(--text-sm) + var(--text-base)) + var(--space-2xs));
+		aspect-ratio: 1;
+		overflow: hidden;
+		border: var(--border-width) solid var(--border);
+		border-radius: var(--radius-small);
+		background: var(--surface-2);
+	}
+	.art img {
 		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	/* What it's patched with, under the name: one line, as high when empty.
+	   A map's credit, small, on its right. */
+	.r2p {
+		display: flex;
+		gap: var(--space-sm);
 		height: calc(var(--leading-tight) * var(--text-sm));
 		margin-top: calc(-1 * var(--space-2xs));
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
 	.r2p .patched {
-		display: block;
+		flex: 1 1 auto;
+	}
+	.r2p .credit {
+		flex: 0 1 auto;
+		max-width: 50%;
+		font-size: var(--text-xs);
 	}
 	.r3 {
 		grid-template-columns: var(--label-min) minmax(0, 1fr) auto;

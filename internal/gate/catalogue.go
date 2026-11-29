@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/store"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 )
@@ -42,6 +43,18 @@ type CatalogueTalkgroup struct {
 	Fireground   *int32
 	// AlwaysShow: it, or its tag, is never quiet (R115).
 	AlwaysShow bool
+	// Picture is its call artwork (R119; ADR 0061).
+	Picture artwork.Picture
+}
+
+// ArtworkKey is a talkgroup's picture's key in a theme: the artwork
+// route's name for it.
+func (t CatalogueTalkgroup) ArtworkKey(th artwork.Theme) string { return t.Picture.Key(th) }
+
+// ArtworkKeys are its picture's keys in the light theme and the dark,
+// the same for an uploaded picture.
+func (t CatalogueTalkgroup) ArtworkKeys() (light, dark string) {
+	return t.Picture.Key(artwork.Light), t.Picture.Key(artwork.Dark)
 }
 
 // Catalogue is every public talkgroup, at one generation. It never changes;
@@ -60,6 +73,7 @@ type Catalogue struct {
 	keys       [][]string           // per talkgroup: name, label, tag, ID, lower case
 	delayed    bool                 // some talkgroup has a delay
 	units      unitBook             // every unit's alias (ADR 0019), never listed
+	pictures   map[string]themed    // key → the picture a talkgroup here has (ADR 0061)
 }
 
 type talkgroupKey struct {
@@ -117,7 +131,13 @@ func (g *Gate) Catalogue(ctx context.Context) (*Catalogue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalogue: %s", store.SafeError(err))
 	}
-	c, err := catalogueOf(gen, rows)
+	// The regions' version and credit, which a map picture's key and
+	// credit carry (migration 00031).
+	rm, err := g.q.GateRegionMap(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("region map: %s", store.SafeError(err))
+	}
+	c, err := catalogueOf(gen, rows, rm.Version, rm.Credit)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +157,7 @@ type catalogueGroup struct {
 	SortOrder int32   `json:"sort_order"`
 	Alert     *string `json:"alert"`
 	LEDColour *string `json:"led_colour"`
+	Artwork   *string `json:"artwork"`
 }
 
 type ordered struct {
@@ -144,10 +165,11 @@ type ordered struct {
 	sort int32
 }
 
-func catalogueOf(gen int64, rows []db.GateCatalogueRow) (*Catalogue, error) {
+func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit string) (*Catalogue, error) {
 	c := &Catalogue{Generation: gen, Systems: []System{}, Tags: []string{}, Groups: []string{},
 		Talkgroups: make([]CatalogueTalkgroup, 0, len(rows)), fireground: map[int32]int{},
-		byID: make(map[talkgroupKey]int, len(rows)), keys: make([][]string, 0, len(rows))}
+		byID: make(map[talkgroupKey]int, len(rows)), keys: make([][]string, 0, len(rows)),
+		pictures: map[string]themed{}}
 	seenSystem := map[int64]bool{}
 	tags, groups := map[string]int32{}, map[string]int32{}
 	for _, r := range rows {
@@ -169,13 +191,20 @@ func catalogueOf(gen int64, rows []db.GateCatalogueRow) (*Catalogue, error) {
 		}
 		alerts := []*string{r.Alert, r.TagAlert}
 		leds := []*string{r.LedColour, r.TagLedColour}
+		arts := make([]artwork.Group, 0, len(gs))
 		for _, g := range gs {
 			t.Groups = append(t.Groups, g.Name)
 			groups[g.Name] = g.SortOrder
 			alerts, leds = append(alerts, g.Alert), append(leds, g.LEDColour)
+			arts = append(arts, artwork.Group{Name: g.Name, Artwork: g.Artwork, LEDColour: effective([]*string{g.LEDColour})})
 		}
 		t.Alert = effective(append(alerts, r.SystemAlert))
 		t.LEDColour = effective(append(leds, r.SystemLedColour))
+		t.Picture = artwork.Choose(artwork.Choice{Name: t.Name, Artwork: r.Artwork, Region: r.Region, Groups: arts,
+			LEDColour: t.LEDColour, RegionVersion: regionVersion, Credit: credit})
+		for _, th := range []artwork.Theme{artwork.Light, artwork.Dark} {
+			c.pictures[t.Picture.Key(th)] = themed{t.Picture, th}
+		}
 		if t.Fireground != nil {
 			c.fireground[*t.Fireground] = len(c.Talkgroups)
 		}
