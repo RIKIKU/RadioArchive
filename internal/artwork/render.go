@@ -226,9 +226,9 @@ func (m *Map) neighbours(i int) []int {
 	return out
 }
 
-// frame is the square a region's map shows (ADR 0061; the owner: "zoomed
-// out far enough that I could see part of the Victorian border or half of
-// the adjoining district"): centred on the region, which fills about 45 %
+// frame is the square a region's map shows (ADR 0061; the owner: zoomed
+// out far enough to see part of the state's border or half of the
+// adjoining district): centred on the region, which fills about 45 %
 // of it, then widened a fifth at a time until it shows some of the land's
 // outer edge or half of a neighbour, or the whole map.
 func (m *Map) frame(i int, nb []int) box {
@@ -499,7 +499,7 @@ func clipSeg(a, b pt, bx box) (pt, pt, bool) {
 // none.
 
 // Initials are a name's: a short word in capitals as it is (up to 3
-// letters, "CFA"), else the first letters of its first three words, else
+// letters, "EFS"), else the first letters of its first three words, else
 // a single word's first two letters. Digits count as letters.
 func Initials(name string) string {
 	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })

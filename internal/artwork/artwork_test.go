@@ -359,13 +359,13 @@ func TestSamples(t *testing.T) {
 func TestInitials(t *testing.T) {
 	for in, want := range map[string]string{
 		"North":                  "NO",
-		"CFA":                    "CFA",
-		"ses":                    "SES",
+		"EFS":                    "EFS",
+		"abc":                    "ABC",
 		"Example Fire Service":   "EFS",
 		"Country Fire Example 2": "CFE",
 		"Fire & Rescue":          "FR",
 		"":                       "?",
-		"Ōtaki":                  "ŌT",
+		"Ēxample":                "ĒX",
 	} {
 		if got := Initials(in); got != want {
 			t.Errorf("Initials(%q) = %q, want %q", in, got, want)

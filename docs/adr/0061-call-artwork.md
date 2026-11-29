@@ -12,7 +12,7 @@ Music apps put album art on Android Auto's media card. The owner wants the radio
 
 | Part | Decision |
 |---|---|
-| **District maps** | Zoomed out far enough to give a few points of reference: "if I looked at it on a map that was zoomed out far enough that I could see part of the Victorian border or half of the adjoining district then I could work out where it was in the state very quickly" |
+| **District maps** | Zoomed out far enough to give a few points of reference: a district the owner doesn't know, seen on a map showing part of the state's border or half of the adjoining district, can be placed in the state very quickly (the owner's words are in the issue) |
 | **Fireground channels** | The agency's logo is fine |
 | **Where pictures come from** | The admin uploads them. The admin page takes whatever is uploaded, and explains the ideal sizes and shapes |
 | **Never shipped in the code** | A logo is its owner's trademark, and the repo is public: pictures are the deployment's, uploaded to it |
@@ -48,7 +48,7 @@ The talkgroup's own picture; else its region's map; else the first of its groups
 
 ## The initials tile
 
-A group's initials (a short word in capitals as it is, "CFA"; else the first letters of its first three words; else a single word's first two letters), in Go Bold (`golang.org/x/image/font/gofont`), on the group's LED colour token, with the page's own colour on it (dark on the dark theme's bright LED colours, light on the light theme's dark ones: 3:1 or better at that size), or `--accent-soft-fg` on `--accent-soft` when the group has no colour. 512 × 512 px, light and dark.
+A group's initials (a short word in capitals as it is, "EFS"; else the first letters of its first three words; else a single word's first two letters), in Go Bold (`golang.org/x/image/font/gofont`), on the group's LED colour token, with the page's own colour on it (dark on the dark theme's bright LED colours, light on the light theme's dark ones: 3:1 or better at that size), or `--accent-soft-fg` on `--accent-soft` when the group has no colour. 512 × 512 px, light and dark.
 
 ## The API
 
