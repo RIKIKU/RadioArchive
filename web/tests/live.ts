@@ -27,6 +27,8 @@ export interface PlannedCall {
 	talkgroup?: number;
 	/** trunk-recorder's shortName for the system (`ex`, attached to EX, if not given). */
 	shortName?: string;
+	/** The other talkgroups of its patch (R16), as trunk-recorder gives them with each transmission. */
+	patched?: number[];
 	atMs: number;
 	/** Fixture PCM files, played one after another. */
 	pcm: { file: string; ms: number }[];
@@ -69,7 +71,7 @@ export async function sendCalls(calls: PlannedCall[]): Promise<Map<number, numbe
 		const name = `u${c.unit}`;
 		const num = callNum++;
 		scenario.calls[name] = { sys_num: 0, call_num: num, start_time: Math.floor((epoch + c.atMs) / 1000), short_name: c.shortName ?? 'ex', talkgroup: c.talkgroup ?? 1001, freq: 851012500 };
-		scenario.events.push({ at_ms: c.atMs, type: 'transmission', call: name, unit: c.unit });
+		scenario.events.push({ at_ms: c.atMs, type: 'transmission', call: name, unit: c.unit, ...(c.patched ? { patched_talkgroups: c.patched } : {}) });
 		let at = c.atMs;
 		for (const p of c.pcm) {
 			scenario.events.push({ at_ms: at, type: 'audio', call: name, unit: c.unit, pcm: p.file });

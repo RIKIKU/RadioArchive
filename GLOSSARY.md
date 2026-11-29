@@ -49,7 +49,7 @@ A P25 trunked-radio group that calls are made on; the unit of what a listener ch
 _Avoid_: Channel, frequency
 
 **Patch**:
-Talkgroups joined for a time so that one call is heard on all of them at once.
+Talkgroups joined for a time so that one call is heard on all of them at once. The call is recorded once, on one of them (on Motorola, the supergroup the patch is granted on); a listener sees it named by the one in their listening set that made it play, patched with the others.
 _Avoid_: Link, merge, simulselect
 
 **Hidden talkgroup**:

@@ -25,8 +25,10 @@
 // keeps only what was chosen.
 
 import { rangeBounds } from 'archiveux/dates.js';
-import { decodeSet, keyOf, linkEntries, resolve, type Index, type Span, type Talkgroup } from '#lib/listening/set.ts';
+import { decodeSet, find, keyOf, linkEntries, resolve, type Index, type Span, type Talkgroup } from '#lib/listening/set.ts';
 import type { CallInfo } from '#lib/audio/player.svelte.ts';
+import type { TalkgroupKey } from '#lib/audio/queue.ts';
+import { callNameOf, patchedWithText } from '#lib/call/patch.ts';
 
 export const RECENT_PATH = '/api/v1/recent-calls';
 
@@ -318,8 +320,39 @@ export function dateTimeOf(iso: string, timeZone: string): string {
 /** A call's talkgroup's name as shown (R24). */
 export const nameOf = (c: RecentCall): string => c.talkgroup.name || c.talkgroup.label || String(c.talkgroup.id);
 
-/** What the dock shows of a call replayed from its recording (ADR 0016). */
-export function callInfoOf(ix: Index, c: RecentCall): CallInfo {
+/** A call as a list or a card names it (ADR 0060). */
+export interface ListedName {
+	/** The talkgroup's name it's shown by. */
+	name: string;
+	/** That talkgroup in the catalogue, for its groups and colour. */
+	talkgroup: Talkgroup | undefined;
+	/** "Patched with …", or "" when it isn't patched. */
+	patchedWith: string;
+}
+
+/**
+ * How a list that follows talkgroups (the listening set, or the filter's)
+ * names a call: by the one of them that's in its patch, as the
+ * now-playing display does (ADR 0060). follows empty (a call card, a list
+ * of every talkgroup): by its own talkgroup.
+ */
+export function listedNameOf(ix: Index, c: RecentCall, follows: readonly TalkgroupKey[] = []): ListedName {
+	const system = ix.single ? undefined : c.system.id;
+	const n = callNameOf({ talkgroup: c.talkgroup, patched: c.patched_talkgroups, system: system === undefined ? undefined : c.system }, ix, follows);
+	const own = n.talkgroup.id === c.talkgroup.id;
+	return {
+		name: own ? nameOf(c) : n.talkgroup.name,
+		talkgroup: own ? talkgroupOf(ix, c) : find(ix, { system, id: n.talkgroup.id }),
+		patchedWith: patchedWithText(n.patchedWith)
+	};
+}
+
+/**
+ * What the dock shows of a call replayed from its recording (ADR 0016),
+ * with the talkgroups the list it came from follows, which name it if it's
+ * patched (ADR 0060).
+ */
+export function callInfoOf(ix: Index, c: RecentCall, follows: readonly TalkgroupKey[] = []): CallInfo {
 	const t = talkgroupOf(ix, c);
 	const unit = c.transmissions[0];
 	return {
@@ -330,7 +363,8 @@ export function callInfoOf(ix: Index, c: RecentCall): CallInfo {
 		unit: unit ? { id: unit.unit, name: unitName(unit.unit, unit.alias) } : null,
 		startedAt: c.started_at,
 		source: 'recording',
-		durationMs: c.duration_ms ?? undefined
+		durationMs: c.duration_ms ?? undefined,
+		follows
 	};
 }
 

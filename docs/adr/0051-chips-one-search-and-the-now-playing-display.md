@@ -7,6 +7,8 @@ status: proposed
 Date: 2026-11-27
 
 > **Partly superseded by [ADR 0059](0059-links-add-to-the-listening-set.md) (2026-11-29).** No chip says "Added for this session": a link adds to the set, so its talkgroup is a chip like any other. The rest stands.
+>
+> **Amended by [ADR 0060](0060-naming-a-patched-call-by-the-listening-set.md) (2026-11-29).** A patched call is named by the talkgroup in the listening set that made it play, and a line under the name, always there, says what it's patched with. The rest stands.
 
 The Listen page's talkgroups are now **chips**: a tap switches one on or off, and a long press or its star flips its priority mark. There is **one search**, under the box and above the tiles. What's playing moves out of the dock into a **now-playing display** at the top of the page, and the dock keeps only the controls. The owner tried all of this in a proof of concept on the cld01 demo (#174) and approved it in [Talkgroup chips with long-press priority, one search, and a fixed now-playing display](https://github.com/RIKIKU/RadioArchive/issues/176), which quotes the owner's decisions. The owner said "The chips are great", and earlier, "this interface is SO much better! I genuinely felt a bit of anxiety with the old one". The rest are the implementer's choices where `SPEC.md` R42 to R45, R112 and R113 leave room (spec "How to use this spec", item 6).
 

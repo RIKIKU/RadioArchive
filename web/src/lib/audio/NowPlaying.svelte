@@ -10,6 +10,7 @@
 	//   nothing), four rows of fixed height:
 	//     status · system · agency · the call's start time
 	//     the LED mark and the talkgroup's name, large
+	//     what it's patched with (ADR 0060), small, empty when it isn't
 	//     TG number · unit · elapsed (the duration, once it's over)
 	//     queued · priority · hold
 	//   then, while listening, the last RECENT_SHOWN calls heard (3 on a
@@ -30,6 +31,11 @@
 	// is null until a transmission names one, and changes per transmission.
 	// Shown as name, so never the alias and the ID both.
 	//
+	// A patched call (R16; ADR 0060) is named by the talkgroup in the
+	// listening set that made it play, with "Patched with …" under the name:
+	// the TG number, LED, agency and priority mark are that talkgroup's too.
+	// The slim line and the calls heard show the name alone.
+	//
 	// Screen readers: one polite live region says the talkgroup when the
 	// call changes, and nothing else; the ticking fields aren't in it.
 	//
@@ -40,6 +46,7 @@
 	import { listeningState } from '#lib/listening/state.svelte.ts';
 	import { keyOf } from '#lib/listening/set.ts';
 	import { needZone, zone } from '#lib/zone.svelte.ts';
+	import { shownOf } from './named.svelte.ts';
 
 	let { player, variant = 'full' }: { player: Player; variant?: 'full' | 'slim' } = $props();
 
@@ -81,10 +88,13 @@
 		return b.state === 'behind' ? { state: b.state, text: `Behind ${s < 60 ? `${s} s` : clock(s)}` } : b;
 	});
 
-	const where = $derived(c ? [c.system?.name, c.talkgroup.groups?.[0]].filter(Boolean).join(' · ') || DASH : DASH);
+	// The talkgroup it's named by, and what it's patched with (ADR 0060).
+	const shown = $derived(c ? shownOf(c) : undefined);
+	const tg = $derived(shown?.talkgroup);
+	const where = $derived(c ? [c.system?.name, tg?.groups?.[0]].filter(Boolean).join(' · ') || DASH : DASH);
 	const unit = $derived(c?.unit ? c.unit.name || String(c.unit.id) : DASH);
 	const time = $derived(!c ? DASH : c === playing ? clock(player.position.elapsed) : c.durationMs !== undefined ? clock(Math.round(c.durationMs / 1000)) : DASH);
-	const priority = $derived(!!c && listening.saved.some((e) => e.priority && keyOf(e) === keyOf({ system: c.system?.id, id: c.talkgroup.id })));
+	const priority = $derived(!!c && !!tg && listening.saved.some((e) => e.priority && keyOf(e) === keyOf({ system: c.system?.id, id: tg.id })));
 	const queued = $derived(
 		player.phase === 'stopped' ? `${DASH} queued` : `${player.queued} queued${player.heldBack ? `, ${player.heldBack} after hold` : ''}`
 	);
@@ -96,7 +106,8 @@
 		const p = player.playing;
 		if (!p || p.callId === saidFor) return;
 		saidFor = p.callId;
-		said = `Now playing ${p.talkgroup.name}${p.talkgroup.groups?.[0] ? `, ${p.talkgroup.groups[0]}` : ''}`;
+		const s = shownOf(p);
+		said = `Now playing ${s.talkgroup.name}${s.patchedWith ? `, ${s.patchedWith.replace('Patched', 'patched')}` : ''}${s.talkgroup.groups?.[0] ? `, ${s.talkgroup.groups[0]}` : ''}`;
 	});
 
 	const others = $derived(player.recent.filter((h) => h.info.callId !== playing?.callId).slice(0, RECENT_SHOWN));
@@ -144,7 +155,7 @@
 <div class="place" class:of-slim={variant === 'slim'} bind:this={place}>
 	{#if variant === 'slim'}
 		<section class="now-playing slim" aria-label="Now playing" data-state={status.state} data-variant="slim">
-			{@render field(c?.talkgroup.name ?? DASH, 'name')}
+			{@render field(tg?.name ?? DASH, 'name')}
 			<span class="live-badge np-status" data-state={status.state} title={status.text}>{status.text}</span>
 			{@render field(queued, 'queued')}
 			{@render sized(at(c?.startedAt), 'started', '00:00:00', 'Started')}
@@ -157,11 +168,13 @@
 				{@render sized(at(c?.startedAt), 'started', '00:00:00', 'Started')}
 			</div>
 			<div class="row r2">
-				{#if c?.talkgroup.led_colour}<span class="led" data-led={c.talkgroup.led_colour} aria-hidden="true"></span>{/if}
-				{@render field(c?.talkgroup.name ?? DASH, 'name')}
+				{#if tg?.led_colour}<span class="led" data-led={tg.led_colour} aria-hidden="true"></span>{/if}
+				{@render field(tg?.name ?? DASH, 'name')}
 			</div>
+			<!-- Always there, empty when the call isn't patched, so nothing moves. -->
+			<div class="row r2p">{@render field(shown?.patchedWith ?? '', 'patched')}</div>
 			<div class="row r3">
-				{@render field(c ? `TG ${c.talkgroup.id}` : `TG ${DASH}`, 'tg')}
+				{@render field(tg ? `TG ${tg.id}` : `TG ${DASH}`, 'tg')}
 				{@render field(unit, 'unit', 'Unit')}
 				{@render sized(time, 'elapsed', '00:00', c && c === playing ? 'Duration so far' : 'Duration')}
 			</div>
@@ -184,7 +197,7 @@
 			<li>
 				{#if h}
 					<button type="button" class="ghost" onclick={() => player.playHeard(h.seq)}
-						><span class="visually-hidden">{'Play again: '}</span><span class="rn">{h.info.talkgroup.name}</span><span class="rt"
+						><span class="visually-hidden">{'Play again: '}</span><span class="rn">{shownOf(h.info).talkgroup.name}</span><span class="rt"
 							><span class="visually-hidden">{', started '}</span>{at(h.info.startedAt)}</span
 						></button
 					>
@@ -285,6 +298,17 @@
 	.name {
 		font-size: var(--text-2xl);
 		font-weight: var(--weight-heavy);
+	}
+	/* What it's patched with, under the name: one line, as high when empty. */
+	.r2p {
+		display: block;
+		height: calc(var(--leading-tight) * var(--text-sm));
+		margin-top: calc(-1 * var(--space-2xs));
+		color: var(--muted);
+		font-size: var(--text-sm);
+	}
+	.r2p .patched {
+		display: block;
 	}
 	.r3 {
 		grid-template-columns: var(--label-min) minmax(0, 1fr) auto;

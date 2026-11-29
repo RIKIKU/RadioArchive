@@ -30,6 +30,7 @@
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
+	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
 	import { indexOf, keyOf, quietNote, resolve, searchShown, type Catalogue, type Index, type Talkgroup } from '#lib/listening/set.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
@@ -37,12 +38,11 @@
 		UNIT,
 		chosenOf,
 		fieldOf,
-		nameOf,
+		listedNameOf,
 		readFilters,
 		startOf,
 		searchOf,
 		spanOf,
-		talkgroupOf,
 		writeFilters,
 		zoneLabel,
 		type Filters,
@@ -69,6 +69,7 @@
 			const c = (await r.json()) as Catalogue & { time_zone?: string };
 			const next = indexOf(c);
 			listening.settle(next);
+			sharedCatalogue().share(next);
 			timeZone = c.time_zone || 'UTC';
 			ix = next;
 			loading = 'done';
@@ -92,6 +93,9 @@
 
 	// The filters are the address's; the form edits a draft of them.
 	const filters = $derived(readFilters(page.url.searchParams));
+	// The talkgroups the list follows, which name a patched call (ADR 0060):
+	// the listening set, or the filter's; none for every talkgroup.
+	const follows = $derived(!ix || filters.scope === 'all' ? [] : filters.scope === 'chosen' ? chosenOf(ix, filters) : heard);
 	const search = $derived(ix ? searchOf(filters, ix, heard, timeZone) : undefined);
 
 	let scope: Scope = $state('set');
@@ -254,9 +258,11 @@
 	}
 
 	// A call in progress has no recording yet: its talkgroup is heard live,
-	// added to the set if it isn't in it (ADR 0059).
+	// added to the set if it isn't in it (ADR 0059). A patched call's is the
+	// talkgroup its row is named by (ADR 0060), so one heard through the set
+	// adds nothing.
 	function listenLive(c: RecentCall) {
-		const t = ix && talkgroupOf(ix, c);
+		const t = ix && listedNameOf(ix, c, follows).talkgroup;
 		if (t) listening.addFromLink(t);
 		if (player.phase === 'stopped') void player.start();
 		else if (player.paused) void player.resume();
@@ -417,8 +423,8 @@
 	</section>
 
 	<p class="meta zone">Times are {zoneLabel(timeZone)} time.</p>
-	<RecentList {search} {ix} {timeZone} {player} {onrefusal} onlive={listenLive}>
-		{#snippet actions(c: RecentCall)}<ShareButton callId={c.id} label="{nameOf(c)}, {startOf(c.started_at, timeZone)}" /><AddToBasket callId={c.id} label="{nameOf(c)}, {startOf(c.started_at, timeZone)}" />{/snippet}
+	<RecentList {search} {ix} {timeZone} {player} {onrefusal} {follows} onlive={listenLive}>
+		{#snippet actions(c: RecentCall)}<ShareButton callId={c.id} label="{listedNameOf(ix!, c, follows).name}, {startOf(c.started_at, timeZone)}" /><AddToBasket callId={c.id} label="{listedNameOf(ix!, c, follows).name}, {startOf(c.started_at, timeZone)}" />{/snippet}
 	</RecentList>
 {/if}
 
