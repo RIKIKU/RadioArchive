@@ -55,6 +55,7 @@ export const kinds: { value: string; label: string }[] = [
 	{ value: 'unit', label: 'Unit' },
 	{ value: 'group', label: 'Group' },
 	{ value: 'tag', label: 'Tag' },
+	{ value: 'regions', label: 'Regions' },
 	{ value: 'attachment', label: 'Attachment' },
 	{ value: 'recorder', label: 'Recorder' },
 	{ value: 'retention', label: 'Retention' },

@@ -1,7 +1,7 @@
 function Set-RadioArchiveTalkgroup {
     <#
     .SYNOPSIS
-    Changes a talkgroup: its state, label, name, tag, groups, delay, alert, LED colour, sort order, fireground channel number or always show.
+    Changes a talkgroup: its state, label, name, tag, groups, delay, alert, LED colour, sort order, fireground channel number, always show or region.
 
     .DESCRIPTION
     Changes only what's given, and marks the talkgroup reviewed (R22).
@@ -93,6 +93,12 @@ function Set-RadioArchiveTalkgroup {
         # Default: unchanged.
         [Nullable[bool]] $AlwaysShow,
 
+        # The region it names, whose map is its picture when it has none of
+        # its own (ADR 0061), or '' for none. See Get-RadioArchiveRegion.
+        # Default: unchanged.
+        [AllowEmptyString()]
+        [string] $Region,
+
         # Output the talkgroup as changed. Off by default.
         [switch] $PassThru
     )
@@ -107,10 +113,10 @@ function Set-RadioArchiveTalkgroup {
     }
     process {
         $body = [ordered]@{}
-        Set-RaOptionalField -Body $body -Bound $PSBoundParameters -Clearable 'alert', 'led_colour', 'fireground_channel' -Map ([ordered]@{
+        Set-RaOptionalField -Body $body -Bound $PSBoundParameters -Clearable 'alert', 'led_colour', 'fireground_channel', 'region' -Map ([ordered]@{
                 State = 'state'; Label = 'label'; Name = 'name'; Tag = 'tag'; Group = 'groups'; DelayMinutes = 'delay_minutes'
                 Alert = 'alert'; LedColour = 'led_colour'; SortOrder = 'sort_order'; FiregroundChannel = 'fireground_channel'
-                AlwaysShow = 'always_show'
+                AlwaysShow = 'always_show'; Region = 'region'
             })
         if ($body.Contains('groups')) {
             $body.groups = @($Group)

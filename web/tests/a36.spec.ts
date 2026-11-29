@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { axe, inLook, looks, ownLook, saveLook, signIn, themes, widths } from './admin.ts';
 
 const listener = ['/', '/recent', '/basket', '/conversation'];
-const admin = ['/admin/talkgroups', '/admin/units', '/admin/systems', '/admin/recorders', '/admin/accounts', '/admin/audit', '/admin/settings'];
+const admin = ['/admin/talkgroups', '/admin/units', '/admin/systems', '/admin/artwork', '/admin/recorders', '/admin/accounts', '/admin/audit', '/admin/settings'];
 
 /** Every visible required field's label holds the Required tag (ArchiveUx section 5). */
 async function requiredTagged(page: Page, path: string) {

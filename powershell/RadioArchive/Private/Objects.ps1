@@ -128,6 +128,8 @@ function ConvertTo-RaTalkgroup {
         Type              = [string](Get-RaProperty -Row $Row -Name 'type')
         Frequency         = Get-RaProperty -Row $Row -Name 'frequency'
         AlwaysShow        = [bool](Get-RaProperty -Row $Row -Name 'always_show')
+        Region            = Get-RaProperty -Row $Row -Name 'region'
+        Artwork           = Get-RaProperty -Row $Row -Name 'artwork'
         Quiet             = [bool](Get-RaProperty -Row $Row -Name 'quiet')
         LastHeardAt       = ConvertTo-RaTime -Value (Get-RaProperty -Row $Row -Name 'last_heard_at')
         Calls30Days       = if ($null -ne $calls) { [long]$calls } else { $null }
@@ -186,8 +188,59 @@ function ConvertTo-RaLabel {
     $o.SortOrder = [int]$Row.sort_order
     if ($Kind -eq 'Tag') {
         $o.AlwaysShow = [bool](Get-RaProperty -Row $Row -Name 'always_show')
+    } else {
+        $o.Artwork = Get-RaProperty -Row $Row -Name 'artwork'
     }
     [pscustomobject]$o
+}
+
+function ConvertTo-RaRegion {
+    <#
+    .SYNOPSIS
+    An API region as a RadioArchive.Region (ADR 0061).
+    #>
+    [CmdletBinding()]
+    [OutputType('RadioArchive.Region')]
+    param(
+        # The API's row.
+        [Parameter(Mandatory)]
+        [object] $Row,
+
+        # The regions' credit and version.
+        [Parameter(Mandatory)]
+        [object] $State
+    )
+    [pscustomobject]@{
+        PSTypeName = 'RadioArchive.Region'
+        Name       = [string]$Row.name
+        Talkgroups = [long]$Row.talkgroups
+        Credit     = [string]$State.credit
+        Version    = [string]$State.version
+    }
+}
+
+function ConvertTo-RaRegionSuggestion {
+    <#
+    .SYNOPSIS
+    An API region suggestion as a RadioArchive.RegionSuggestion (ADR 0061).
+    #>
+    [CmdletBinding()]
+    [OutputType('RadioArchive.RegionSuggestion')]
+    param(
+        # The API's row.
+        [Parameter(Mandatory)]
+        [object] $Row
+    )
+    [pscustomobject]@{
+        PSTypeName = 'RadioArchive.RegionSuggestion'
+        SystemId   = [long]$Row.system_id
+        Id         = [int]$Row.talkgroup_id
+        Label      = [string]$Row.label
+        Name       = [string]$Row.name
+        State      = ConvertTo-RaTitle -Value $Row.state
+        Region     = [string]$Row.region
+        Why        = [string]$Row.why
+    }
 }
 
 function ConvertTo-RaAttachment {

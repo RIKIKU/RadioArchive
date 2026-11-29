@@ -632,6 +632,9 @@ type ImportSummary struct {
 	Units      ImportCounts `json:"units"`
 	Groups     ImportCounts `json:"groups"`
 	Tags       ImportCounts `json:"tags"`
+	// Regions counts the regions' one row, when the file says anything of
+	// them (ADR 0061).
+	Regions ImportCounts `json:"regions"`
 }
 
 // ImportResult is one row's result, or a thing's the file leaves out
@@ -687,6 +690,8 @@ func (r *ImportReport) add(x ImportResult) {
 		r.Summary.Groups.add(x.Result)
 	case store.AuditTag:
 		r.Summary.Tags.add(x.Result)
+	case store.AuditRegions:
+		r.Summary.Regions.add(x.Result)
 	}
 	r.Results = append(r.Results, x)
 }

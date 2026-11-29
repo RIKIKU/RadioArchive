@@ -15,7 +15,10 @@ function Import-RadioArchiveSetup {
     name, tag, groups, fireground channel number and sort order; a unit
     its alias. With -Update, what exists also takes every other field the
     file gives otherwise: a talkgroup's delay, alert, LED colour, type and
-    frequency, and a system's, group's or tag's own fields. A talkgroup's
+    frequency, its region and picture, and a system's, group's or tag's
+    own fields, and the regions and their credit. The file's pictures are
+    kept for the rows that name them; regions it gives are taken when the
+    radio has none (ADR 0061). A talkgroup's
     state and unreviewed never change through an import, -Update or not,
     so an old file can't make hidden talkgroups public. Nothing missing
     from the file is deleted; it's reported as Kept.
@@ -76,7 +79,7 @@ function Import-RadioArchiveSetup {
             } catch {
                 throw (New-RaErrorRecord -ErrorId 'invalid_json' -Category InvalidData -Message "$file isn't JSON: $($_.Exception.Message)")
             }
-            $kinds = 'system', 'talkgroup', 'unit', 'group', 'tag'
+            $kinds = 'system', 'talkgroup', 'unit', 'group', 'tag', 'regions'
             $preview = Get-RaImportPreview -Setup $setup -Kind $kinds -Update $Update
             $apply = $preview.Changes -gt 0 -and $PSCmdlet.ShouldProcess($file, $preview.Action)
             Complete-RaImport -Preview $preview -Apply $apply -Kind $kinds -IncludeKept $true

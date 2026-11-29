@@ -362,6 +362,28 @@ for (const file of [sharedFile, ...targets]) {
 	else checkCss(file, text, report, name, shared);
 }
 for (const u of uses) if (!defined.has(u.token)) found.push(`${u.name}:${u.line}: unknown token ${u.token} in ${u.where}`);
+// The server draws call artwork (internal/artwork, ADR 0061), a region's
+// map and an initials tile, in Harbour's colours: palette.go lists each
+// token it uses with its light and dark values, which must be ArchiveUx's
+// at the release package.json pins.
+{
+	const goFile = join(web, '..', 'internal', 'artwork', 'palette.go');
+	const go = readFileSync(goFile, 'utf8');
+	const css = readFileSync(sharedFile, 'utf8');
+	const start = css.indexOf(':root {', css.indexOf('/* Harbour'));
+	const harbour = css.slice(start, css.indexOf('\n}', start));
+	const want = new Map();
+	for (const m of harbour.matchAll(/(--[\w-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) want.set(m[1], [m[2].toLowerCase(), m[3].toLowerCase()]);
+	let n = 0;
+	for (const m of go.matchAll(/"(--[\w-]+)":\s*\{"(#[0-9a-f]{6})",\s*"(#[0-9a-f]{6})"\}/gi)) {
+		n++;
+		const w = want.get(m[1]);
+		if (!w) found.push(`internal/artwork/palette.go: ${m[1]} isn't one of Harbour's light-dark tokens`);
+		else if (w[0] !== m[2].toLowerCase() || w[1] !== m[3].toLowerCase())
+			found.push(`internal/artwork/palette.go: ${m[1]} is ${m[2]}, ${m[3]}; ArchiveUx's is ${w[0]}, ${w[1]}`);
+	}
+	if (n === 0) found.push('internal/artwork/palette.go: no tokens found to check');
+}
 if (found.length) {
 	console.error(found.join('\n'));
 	console.error(`\n${found.length} problem(s): use a token from ArchiveUx instead; a colour or size RadioArchive needs is added to ArchiveUx (R80, SPEC.md 11.2).`);

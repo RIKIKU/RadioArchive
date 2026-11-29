@@ -122,6 +122,44 @@
     </Members>
   </Type>
   <Type>
+    <Name>RadioArchive.Region</Name>
+    <Members>
+      <MemberSet>
+        <Name>PSStandardMembers</Name>
+        <Members>
+          <PropertySet>
+            <Name>DefaultDisplayPropertySet</Name>
+            <ReferencedProperties>
+              <Name>Name</Name>
+              <Name>Talkgroups</Name>
+            </ReferencedProperties>
+          </PropertySet>
+        </Members>
+      </MemberSet>
+    </Members>
+  </Type>
+  <Type>
+    <Name>RadioArchive.RegionSuggestion</Name>
+    <Members>
+      <MemberSet>
+        <Name>PSStandardMembers</Name>
+        <Members>
+          <PropertySet>
+            <Name>DefaultDisplayPropertySet</Name>
+            <ReferencedProperties>
+              <Name>SystemId</Name>
+              <Name>Id</Name>
+              <Name>Label</Name>
+              <Name>Name</Name>
+              <Name>Region</Name>
+              <Name>Why</Name>
+            </ReferencedProperties>
+          </PropertySet>
+        </Members>
+      </MemberSet>
+    </Members>
+  </Type>
+  <Type>
     <Name>RadioArchive.Tag</Name>
     <Members>
       <MemberSet>

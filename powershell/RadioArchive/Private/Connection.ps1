@@ -335,6 +335,10 @@ function Invoke-RaApi {
         # A body, sent as JSON.
         [object] $Body,
 
+        # A file sent as the body, as it is: a picture or a GeoJSON file
+        # (ADR 0061).
+        [string] $InFile,
+
         # Statuses that aren't errors, besides 2xx (e.g. 409 for retention's
         # confirmation).
         [int[]] $Accept = @(),
@@ -365,6 +369,9 @@ function Invoke-RaApi {
         if ($PSBoundParameters.ContainsKey('Body')) {
             $request.Body = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 16 -Compress))
             $request.ContentType = 'application/json; charset=utf-8'
+        } elseif ($InFile) {
+            $request.InFile = $InFile
+            $request.ContentType = 'application/octet-stream'
         }
         if ($OutFile) {
             $request.OutFile = $OutFile

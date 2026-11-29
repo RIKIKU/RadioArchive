@@ -31,6 +31,9 @@ export interface TableRow {
 	/** Listeners' lists leave it out (R114): not heard in the quiet window while its system was receiving. */
 	quiet?: boolean;
 	not_heard_days?: number;
+	/** The region it names, and its own picture's ID (R118; ADR 0061). */
+	region?: string | null;
+	artwork?: string | null;
 }
 
 /** GET /api/v1/admin/talkgroups. */
@@ -48,6 +51,8 @@ export interface Label {
 	sort_order: number;
 	/** A tag's only: its talkgroups are never quiet (R115). */
 	always_show?: boolean;
+	/** A group's only: its picture's ID, when it has one (ADR 0061). */
+	artwork?: string;
 }
 
 /** A system (GET /systems). */

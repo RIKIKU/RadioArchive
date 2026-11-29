@@ -296,8 +296,12 @@ function Get-RaImportPreview {
     )
     $dry = Invoke-RaApi -Method POST -Path '/api/v1/admin/import' -Body ([ordered]@{ setup = $Setup; dry_run = $true; update = $Update })
     $counts = @{ new = 0; changed = 0; unchanged = 0; kept = 0; skipped = 0 }
-    $plural = @{ talkgroup = 'talkgroups'; unit = 'units'; system = 'systems'; group = 'groups'; tag = 'tags' }
+    $plural = @{ talkgroup = 'talkgroups'; unit = 'units'; system = 'systems'; group = 'groups'; tag = 'tags'; regions = 'regions' }
     foreach ($k in $Kind) {
+        # A radio older than the regions (ADR 0061) counts none.
+        if (-not $dry.summary.PSObject.Properties[$plural[$k]]) {
+            continue
+        }
         $c = $dry.summary.($plural[$k])
         foreach ($r in @($counts.Keys)) {
             $counts[$r] += [int]$c.$r
