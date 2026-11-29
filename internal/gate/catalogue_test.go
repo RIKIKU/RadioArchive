@@ -53,7 +53,7 @@ func TestCatalogueOf(t *testing.T) {
 			TagSortOrder: new(int32), FiregroundChannel: func() *int32 { n := int32(41); return &n }(), Groups: []byte(`[]`)},
 		{SystemID: 1, SystemLabel: "EX", TalkgroupID: 1006, Groups: []byte(`[]`)},
 	}
-	c, err := catalogueOf(7, rows, "", "")
+	c, err := catalogueOf(7, rows, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCataloguePictures(t *testing.T) {
 			Groups: []byte(`[{"name":"North","sort_order":0,"alert":null,"led_colour":"red","artwork":null},{"name":"Example Fire Service","sort_order":1,"alert":null,"led_colour":null,"artwork":"` + logo + `"}]`)},
 		{SystemID: 1, TalkgroupID: 1006, Name: "Ops", Groups: []byte(`[{"name":"North","sort_order":0,"alert":null,"led_colour":"none","artwork":null}]`)},
 	}
-	c, err := catalogueOf(1, rows, "v1", "Map data: example, CC BY 4.0")
+	c, err := catalogueOf(1, rows, "v1", "Map data: example, CC BY 4.0", []string{"District 8"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +113,12 @@ func TestCataloguePictures(t *testing.T) {
 	}
 	keys := map[string]bool{}
 	for i, tg := range c.Talkgroups {
-		if tg.Picture != want[i] {
+		if !tg.Picture.Equal(want[i]) {
 			t.Errorf("%d: %+v, want %+v", tg.ID, tg.Picture, want[i])
 		}
 		for _, th := range []artwork.Theme{artwork.Light, artwork.Dark} {
 			x, ok := c.pictures[tg.ArtworkKey(th)]
-			if !ok || x.p != tg.Picture || (tg.Picture.Themed() && x.t != th) {
+			if !ok || !x.p.Equal(tg.Picture) || (tg.Picture.Themed() && x.t != th) {
 				t.Errorf("%d's %s key isn't the catalogue's", tg.ID, th)
 			}
 			keys[tg.ArtworkKey(th)] = true

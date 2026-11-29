@@ -174,6 +174,9 @@ type Call struct {
 	EndedAt       *time.Time // nil while in progress
 	RecordingSize *int64     // nil until the recording arrives
 	Transmissions []Transmission
+	// Artwork is the call's own picture, a patch's map (ADR 0063), nil when
+	// it shows its talkgroup's.
+	Artwork *CallArtwork
 }
 
 // ParseCallID reads a call ID as the API shows it (a UUID, R60), giving it
@@ -243,6 +246,7 @@ func (g *Gate) Calls(ctx context.Context, ids []string) ([]Call, error) {
 			continue
 		}
 		cat.nameUnits(r.SystemID, &c)
+		c.Artwork = cat.patchArtwork(r.SystemID, c.Talkgroup.ID, c.Patched)
 		byID[c.ID] = c
 	}
 	out := make([]Call, 0, len(byID))

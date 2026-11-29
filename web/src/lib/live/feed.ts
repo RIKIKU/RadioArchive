@@ -6,6 +6,7 @@
 
 import type { LiveTalkgroup } from './listening-set.ts';
 import type { LedLooks } from '../led.ts';
+import type { Artwork } from '../listening/set.ts';
 import { limitOf } from '../limits.ts';
 
 export const LIVE_PATH = '/api/v1/live';
@@ -38,6 +39,8 @@ export interface CallEvent {
 	duration_ms?: number;
 	delay_minutes?: number;
 	recording?: { url: string; type: string; size: number };
+	/** The call's own picture, a patch's map (ADR 0063); absent for most calls. */
+	artwork?: Artwork;
 }
 
 export interface FeedHandlers {

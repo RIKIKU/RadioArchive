@@ -38,6 +38,9 @@ func (g *Gate) Artwork(ctx context.Context, key string) (string, []byte, error) 
 	}
 	x, ok := c.pictures[key]
 	if !ok {
+		x, ok = c.patchByKey(key) // a patched call's (ADR 0063)
+	}
+	if !ok {
 		return "", nil, ErrArtworkUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)

@@ -175,3 +175,66 @@ test('@live A56, R113: the now-playing display shows the call picture, small, in
 		await admin.close();
 	}
 });
+
+test("@live ADR 0063: a patched call shows one map of its patch's regions, and the next call, unpatched, its talkgroup's own", async ({ page, browser }) => {
+	test.setTimeout(3 * 60_000);
+	const admin = await browser.newContext();
+	const ap = await admin.newPage();
+	await signIn(ap, 'admin');
+	const shots = process.env.RA_SHOTS && test.info().project.name === 'chromium' ? process.env.RA_SHOTS : '';
+	try {
+		expect((await ap.request.put('/api/v1/admin/regions', { data: readFileSync(testdata('regions.geojson')) })).status()).toBe(200);
+		expect((await ap.request.patch('/api/v1/admin/regions', { data: { credit } })).status()).toBe(200);
+		expect((await ap.request.patch('/api/v1/admin/systems/1/talkgroups/1001', { data: { region: 'District 5' } })).status()).toBe(200);
+		expect((await ap.request.patch('/api/v1/admin/systems/1/talkgroups/1002', { data: { region: 'District 8' } })).status()).toBe(200);
+		const own = await artworkOf(page.request, 1001);
+
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await listen(page, 'webcodecs', [{ id: 1001 }]);
+		const sending = sendCalls([{ unit: 7811, talkgroup: 1001, patched: [1002], atMs: 200, pcm: seconds(shots ? 12 : 4) }]);
+		await firstOf(page, 7811, 'live');
+		await expect(display(page).locator('.patched')).toHaveText('Patched with Fireground 41');
+		const img = display(page).locator('.art img');
+		// The call's own picture, not the talkgroup's from the catalogue.
+		await expect(img).toHaveAttribute('alt', 'Map of District 5 and District 8');
+		const light = (await img.getAttribute('src'))!;
+		expect(light).toMatch(/^\/api\/v1\/artwork\/[0-9a-f]{32}$/);
+		expect(light).not.toBe(own.url);
+		await loaded(page, '.now-playing .art img');
+		await expect(display(page).locator('.credit')).toHaveText(credit);
+		await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+		await expect(img).not.toHaveAttribute('src', light);
+		const dark = (await img.getAttribute('src'))!;
+		expect(dark).toMatch(/^\/api\/v1\/artwork\/[0-9a-f]{32}$/);
+		expect(dark).not.toBe(own.dark_url);
+		await loaded(page, '.now-playing .art img');
+		if (shots)
+			for (const width of [1280, 375]) {
+				await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+				for (const theme of ['light', 'dark']) {
+					await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+					await loaded(page, '.now-playing .art img');
+					await display(page).screenshot({ path: `${shots}/patch-map-${theme}-${width}.png` });
+					await page.screenshot({ path: `${shots}/patch-map-page-${theme}-${width}.png` });
+				}
+			}
+		await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
+		await axe(page, 'the display with a patch map');
+		await sending;
+		await playedFrom(page, 7811);
+
+		// Unpatched, the next call shows its talkgroup's own map again.
+		const next = sendCalls([{ unit: 7812, talkgroup: 1001, atMs: 200, pcm: seconds(3) }]);
+		await firstOf(page, 7812, 'live');
+		await expect(display(page).locator('.patched')).toHaveText('');
+		await expect(img).toHaveAttribute('src', own.url);
+		await expect(img).toHaveAttribute('alt', 'Map of District 5');
+		await next;
+		await playedFrom(page, 7812);
+		await waiting(page);
+		await stopListening(page);
+	} finally {
+		await putBack(ap.request);
+		await admin.close();
+	}
+});

@@ -25,7 +25,7 @@
 // keeps only what was chosen.
 
 import { rangeBounds } from 'archiveux/dates.js';
-import { decodeSet, find, keyOf, linkEntries, resolve, type Index, type Span, type Talkgroup } from '#lib/listening/set.ts';
+import { decodeSet, find, keyOf, linkEntries, resolve, type Index, type Span, type Talkgroup, type Artwork } from '#lib/listening/set.ts';
 import type { CallInfo } from '#lib/audio/player.svelte.ts';
 import type { TalkgroupKey } from '#lib/audio/queue.ts';
 import { callNameOf, patchedWithText } from '#lib/call/patch.ts';
@@ -217,6 +217,8 @@ export interface RecentCall {
 	recording: { url: string; type: string; size: number } | null;
 	/** When retention will delete it (ADR 0018); null when the server doesn't say. */
 	deletes_at: string | null;
+	/** The call's own picture, a patch's map (ADR 0063); absent for most calls. */
+	artwork?: Artwork;
 }
 
 export interface RecentPage {
@@ -359,6 +361,7 @@ export function callInfoOf(ix: Index, c: RecentCall, follows: readonly Talkgroup
 		callId: c.id,
 		talkgroup: { id: c.talkgroup.id, label: c.talkgroup.label, name: nameOf(c), tag: c.talkgroup.tag, groups: t?.groups ?? [], led_colour: t?.led_colour ?? null, led: t?.led ?? null, alert: t?.alert ?? null },
 		patched: c.patched_talkgroups,
+		artwork: c.artwork,
 		system: ix.single ? undefined : c.system,
 		unit: unit ? { id: unit.unit, name: unitName(unit.unit, unit.alias) } : null,
 		startedAt: c.started_at,

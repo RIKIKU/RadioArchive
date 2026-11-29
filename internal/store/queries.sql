@@ -1226,8 +1226,12 @@ WHERE region IS NOT NULL AND NOT (region = ANY (sqlc.arg(names)::text[]));
 
 -- name: GateRegionMap :one
 -- The regions' credit and version, held with the catalogue at its
--- generation: the map pictures' URLs carry the version.
-SELECT credit, version FROM region_map;
+-- generation: the map pictures' URLs carry the version. And every
+-- region's name, in the same snapshot, which a patch map's key numbers
+-- its regions by (ADR 0063).
+SELECT credit, version,
+    coalesce((SELECT array_agg(name) FROM regions), '{}')::text[] AS names
+FROM region_map;
 
 -- name: GateRegions :many
 -- Every region's outline, for drawing a map: a public talkgroup's region,

@@ -1685,20 +1685,25 @@ func (q *Queries) GateRecentCallsOldest(ctx context.Context, arg GateRecentCalls
 }
 
 const gateRegionMap = `-- name: GateRegionMap :one
-SELECT credit, version FROM region_map
+SELECT credit, version,
+    coalesce((SELECT array_agg(name) FROM regions), '{}')::text[] AS names
+FROM region_map
 `
 
 type GateRegionMapRow struct {
 	Credit  string
 	Version string
+	Names   []string
 }
 
 // The regions' credit and version, held with the catalogue at its
-// generation: the map pictures' URLs carry the version.
+// generation: the map pictures' URLs carry the version. And every
+// region's name, in the same snapshot, which a patch map's key numbers
+// its regions by (ADR 0063).
 func (q *Queries) GateRegionMap(ctx context.Context) (GateRegionMapRow, error) {
 	row := q.db.QueryRow(ctx, gateRegionMap)
 	var i GateRegionMapRow
-	err := row.Scan(&i.Credit, &i.Version)
+	err := row.Scan(&i.Credit, &i.Version, &i.Names)
 	return i, err
 }
 

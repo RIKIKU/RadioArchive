@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -233,10 +234,18 @@ func (m *Map) neighbours(i int) []int {
 // adjoining district): centred on the region, which fills about 45 %
 // of it, then widened a fifth at a time until it shows some of the land's
 // outer edge or half of a neighbour, or the whole map.
-func (m *Map) frame(i int, nb []int) box {
-	t := m.regions[i]
-	cx, cy := (t.b.x0+t.b.x1)/2, (t.b.y0+t.b.y1)/2
-	s := max(t.b.w(), t.b.h(), m.extent()/40) / 0.45
+func (m *Map) frame(i int, nb []int) box { return m.frameOf([]int{i}, nb) }
+
+// frameOf is frame for several regions drawn together, a patch's (ADR
+// 0063): the same, about the box around them all.
+func (m *Map) frameOf(is []int, nb []int) box {
+	t := m.regions[is[0]].b
+	for _, i := range is[1:] {
+		b := m.regions[i].b
+		t = box{min(t.x0, b.x0), min(t.y0, b.y0), max(t.x1, b.x1), max(t.y1, b.y1)}
+	}
+	cx, cy := (t.x0+t.x1)/2, (t.y0+t.y1)/2
+	s := max(t.w(), t.h(), m.extent()/40) / 0.45
 	whole := m.extent() * 1.1
 	sq := func(s float64) box { return box{cx - s/2, cy - s/2, cx + s/2, cy + s/2} }
 	for s < whole {
@@ -264,12 +273,37 @@ func (m *Map) frame(i int, nb []int) box {
 // neighbours outlined, the other regions' borders faint, and the land's
 // outer edge (a state's border and coast) strong, on the page's colour.
 func (m *Map) Draw(name string, theme Theme, size int) (*image.NRGBA, error) {
-	i, ok := m.byName[name]
-	if !ok {
+	return m.DrawAll([]string{name}, theme, size)
+}
+
+// DrawAll draws several regions on one map, a patch's (ADR 0063): each
+// filled in the accent and outlined, so the borders between them show,
+// framed as one region's map is about the box around them all, their
+// neighbours (those not drawn) outlined.
+func (m *Map) DrawAll(names []string, theme Theme, size int) (*image.NRGBA, error) {
+	if len(names) == 0 {
 		return nil, ErrNoRegion
 	}
-	nb := m.neighbours(i)
-	f := m.frame(i, nb)
+	is := make([]int, 0, len(names))
+	for _, n := range names {
+		i, ok := m.byName[n]
+		if !ok {
+			return nil, ErrNoRegion
+		}
+		if !slices.Contains(is, i) {
+			is = append(is, i)
+		}
+	}
+	var nb []int
+	for _, i := range is {
+		for _, j := range m.neighbours(i) {
+			if !slices.Contains(is, j) && !slices.Contains(nb, j) {
+				nb = append(nb, j)
+			}
+		}
+	}
+	slices.Sort(nb)
+	f := m.frameOf(is, nb)
 	scale := float64(size) / f.w()
 	tf := func(p pt) (float32, float32) {
 		return float32((p.x - f.x0) * scale), float32((p.y - f.y0) * scale)
@@ -289,8 +323,8 @@ func (m *Map) Draw(name string, theme Theme, size int) (*image.NRGBA, error) {
 	pen.fill(m.polys(all), token("--surface", theme))
 	pen.stroke(m.rings(all), 1*u, token("--control-border", theme))
 	pen.stroke(m.rings(nb), 2*u, token("--muted", theme))
-	pen.fill(m.polys([]int{i}), token("--accent", theme))
-	pen.stroke(m.rings([]int{i}), 1.5*u, token("--fg", theme))
+	pen.fill(m.polys(is), token("--accent", theme))
+	pen.stroke(m.rings(is), 1.5*u, token("--fg", theme))
 	return dst, nil
 }
 

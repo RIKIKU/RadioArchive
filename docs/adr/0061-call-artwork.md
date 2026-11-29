@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-29
 
+> **Amended by [ADR 0063](0063-a-patched-calls-map-of-every-region.md) (2026-11-30).** A patched call whose public talkgroups name two or more regions shows one map of them all, which the call carries as its own `artwork`. The rest stands.
+
 Music apps put album art on Android Auto's media card. The owner wants the radio's card, and the web's now-playing display, to carry a picture for the call: an agency's logo, or, for a dispatch channel, a map of its district ([issue #195](https://github.com/RIKIKU/RadioArchive/issues/195)). This ADR settles the issue's "Shape". The server and the web are built here; the Android app sets the picture on its media session in its own repo, afterwards, from what's described under "The API".
 
 ## The owner's decisions (2026-11-29)
