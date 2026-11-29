@@ -23,6 +23,17 @@ async function axe(page: Page, what: string) {
 	}
 }
 
+/** The pull request's screenshots (RA_SHOTS names a folder): the screen as it is, light and dark. */
+async function shots(page: Page, name: string) {
+	if (!process.env.RA_SHOTS || test.info().project.name !== 'chromium') return;
+	await page.mouse.move(0, 0);
+	for (const theme of ['light', 'dark']) {
+		await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+		await page.screenshot({ path: `${process.env.RA_SHOTS}/${name}-${theme}-${page.viewportSize()!.width}.png` });
+	}
+	await page.evaluate(() => delete document.documentElement.dataset.theme);
+}
+
 for (const width of [1280, 375] as const)
 	test(`@live ADR 0060: a patched call is named by the talkgroup in the set that made it play, patched with the other, ${width}px`, async ({ page }) => {
 		test.setTimeout(3 * 60_000);
@@ -48,6 +59,7 @@ for (const width of [1280, 375] as const)
 		await waiting(page);
 		// Between calls the last call stays on the display, named the same way.
 		await expect(display(page).locator('.name')).toHaveText('Fireground 41');
+		await shots(page, 'now-playing');
 		await stopListening(page);
 
 		// Recent calls, following the set: the row is Fireground 41's too.
@@ -60,6 +72,7 @@ for (const width of [1280, 375] as const)
 		const replay = page.locator(`[data-replay="${live.call_id}"]`);
 		await expect(replay.locator('.tg')).toHaveText('Fireground 41');
 		await expect(replay.locator('.patched')).toHaveText('Patched with Dispatch North');
+		await shots(page, 'recent');
 		await replay.getByRole('button', { name: /^Stop/ }).click();
 
 		// Every talkgroup: no set to go by, so its own name.
@@ -72,6 +85,7 @@ for (const width of [1280, 375] as const)
 		const card = page.locator(`article[data-call-id="${live.call_id}"]`);
 		await expect(card.getByRole('heading', { level: 1 })).toHaveText('Dispatch North');
 		await expect(card.locator('.patched')).toHaveText('Patched with Fireground 41');
+		await shots(page, 'call-page');
 		await axe(page, `a patched call's page, ${width} px`);
 	});
 
