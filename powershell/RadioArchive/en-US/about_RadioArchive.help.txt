@@ -92,8 +92,24 @@ IMPORT AND EXPORT
 
     Export-RadioArchiveSetup -Path setup.json and
     Import-RadioArchiveSetup -Path setup.json do the same for the whole
-    setup in one JSON file. Exports hold hidden and ignored talkgroups:
-    keep them as you would the admin pages.
+    setup in one JSON file, its pictures and regions included. Exports
+    hold hidden and ignored talkgroups: keep them as you would the admin
+    pages.
+
+CALL ARTWORK
+    Each call shows a picture on the phone's media card and the Listen
+    page: its talkgroup's own, else its region's map, else its group's
+    picture, else its group's initials.
+
+    Set-RadioArchiveArtwork -GroupId 3 -Path ./logo.svg
+
+    gives group 3 its picture (square, at least 512 x 512 px, is ideal).
+
+    Import-RadioArchiveRegion -Path ./districts.geojson -NameProperty district
+    Get-RadioArchiveRegionSuggestion
+
+    imports the regions and lists the regions talkgroups' names suggest;
+    give each with Set-RadioArchiveTalkgroup -Region after checking it.
 
 ERRORS
     A refusal from the radio is an error whose ErrorId is the radio's

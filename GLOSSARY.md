@@ -80,6 +80,22 @@ _Avoid_: Category, type
 A label for whose or where a talkgroup is, such as an agency or region; a talkgroup can be in several groups.
 _Avoid_: Folder, category
 
+**Region**:
+A named place a talkgroup can name, such as a fire service's district, from a GeoJSON file the admin uploads; its map is the talkgroup's picture when it has none of its own. A region is a place on the map; a group is a label, which may also be named for a place.
+_Avoid_: Area, zone, district (one kind of region), group (that's a label)
+
+**Call artwork**:
+The picture a call shows: on the phone's media card, where Android Auto puts it behind the title as music apps' album art, and small beside the name on the now-playing display. It's the talkgroup's own picture, else its region's map, else its group's picture, else a tile of its group's initials; never blank.
+_Avoid_: Icon, thumbnail, album art (that's music's), avatar
+
+**Region map**:
+A region's picture, drawn by the server in the app's colours, light and dark: the region filled, its neighbouring regions outlined, and zoomed out far enough to show the land's outer edge (a state's border or coast) or half a neighbour, so a listener can place it at a glance.
+_Avoid_: Tile (a map service's), map tile
+
+**Map credit**:
+The map data's licence attribution, such as "Map data © State of Example, CC BY 4.0", which the admin gives with the regions and which shows wherever a region map does.
+_Avoid_: Copyright notice, licence (the credit names it)
+
 **Unit**:
 A radio heard on calls, identified by its radio ID and named by an alias.
 _Avoid_: Radio, user, source
