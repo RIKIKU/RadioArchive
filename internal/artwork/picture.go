@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -23,6 +24,9 @@ const (
 	MapOf Kind = "region"
 	Logo  Kind = "group"
 	Tile  Kind = "initials"
+	// Patch is a patched call's map of every region in its patch (ADR
+	// 0063): a call's picture, never a talkgroup's.
+	Patch Kind = "patch"
 )
 
 // Group is a group as the rule reads it.
@@ -57,12 +61,18 @@ type Picture struct {
 	Image string
 	// Region is the region drawn (MapOf), at RegionVersion.
 	Region, RegionVersion string
+	// Regions are the regions drawn together (Patch), at RegionVersion:
+	// two or more, sorted, each once.
+	Regions []string
+	// names are every region of RegionVersion, sorted (Patch): a key
+	// numbers the regions by their places in them.
+	names []string
 	// Initials and LEDColour are the tile's (Initials).
 	Initials, LEDColour string
 	// Alt is what the picture shows, in words, or "" when the talkgroup's
 	// name beside it already says it: "Map of District 8", "North logo".
 	Alt string
-	// Credit is the map data's licence credit (MapOf), else "".
+	// Credit is the map data's licence credit (MapOf, Patch), else "".
 	Credit string
 }
 
@@ -89,7 +99,14 @@ func Choose(c Choice) Picture {
 
 // Themed says whether the picture is drawn in each theme: a map and a
 // tile are; an upload is the same in both.
-func (p Picture) Themed() bool { return p.Kind == MapOf || p.Kind == Tile }
+func (p Picture) Themed() bool { return p.Kind == MapOf || p.Kind == Tile || p.Kind == Patch }
+
+// Equal says whether two pictures are the same.
+func (p Picture) Equal(o Picture) bool {
+	return p.Kind == o.Kind && p.Image == o.Image && p.Region == o.Region && p.RegionVersion == o.RegionVersion &&
+		slices.Equal(p.Regions, o.Regions) && p.Initials == o.Initials && p.LEDColour == o.LEDColour &&
+		p.Alt == o.Alt && p.Credit == o.Credit
+}
 
 // Key is the picture's opaque name in a theme, a fingerprint of what it's
 // drawn from, so it changes when the picture does (R120): the uploaded
@@ -103,6 +120,8 @@ func (p Picture) Key(t Theme) string {
 		parts = []string{"image", p.Image}
 	case MapOf:
 		parts = []string{"map", RendererVersion, p.RegionVersion, p.Region, t.String()}
+	case Patch:
+		return p.patchKey(t)
 	default:
 		parts = []string{"initials", RendererVersion, p.Initials, p.LEDColour, t.String()}
 	}
@@ -153,7 +172,7 @@ func (r *Renderer) Bytes(ctx context.Context, p Picture, t Theme) (string, []byt
 	}
 	var b []byte
 	var err error
-	if p.Kind == MapOf {
+	if p.Kind == MapOf || p.Kind == Patch {
 		b, err = r.drawMap(ctx, p, t)
 	} else {
 		img, derr := DrawInitials(p.Initials, p.LEDColour, t, DrawnSide)
@@ -187,7 +206,11 @@ func (r *Renderer) drawMap(ctx context.Context, p Picture, t Theme) ([]byte, err
 		// can't be drawn any more.
 		return nil, ErrNoRegion
 	}
-	img, err := r.m.Draw(p.Region, t, DrawnSide)
+	names := p.Regions
+	if p.Kind == MapOf {
+		names = []string{p.Region}
+	}
+	img, err := r.m.DrawAll(names, t, DrawnSide)
 	if err != nil {
 		return nil, err
 	}

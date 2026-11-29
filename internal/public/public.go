@@ -202,6 +202,10 @@ type Call struct {
 	// the browser can count down to it without knowing the setting. Low
 	// disk may delete it sooner.
 	DeletesAt *string `json:"deletes_at"`
+	// Artwork is the call's own picture (ADR 0063): a patch's map, when
+	// the talkgroups of its patch name two or more regions. Left out
+	// otherwise, and the call shows its talkgroup's, from the catalogue.
+	Artwork *Artwork `json:"artwork,omitempty"`
 }
 
 // CallsRequest is the body of a call list request.
@@ -276,6 +280,13 @@ func callOf(c gate.Call, del gate.Deletion) Call {
 	}
 	if c.RecordingSize != nil {
 		out.Recording = &Recording{URL: RecordingURL(c.ID), Type: "audio/ogg", Size: *c.RecordingSize}
+	}
+	if a := c.Artwork; a != nil {
+		out.Artwork = &Artwork{URL: ArtworkURL(a.Light), DarkURL: ArtworkURL(a.Dark), Alt: a.Alt}
+		if a.Credit != "" {
+			cr := a.Credit
+			out.Artwork.Credit = &cr
+		}
 	}
 	if t := del(c.StartedAt); t != nil {
 		s := t.Format(timeFormat)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -351,6 +352,23 @@ func TestSamples(t *testing.T) {
 			}
 		}
 	}
+	// ARTWORK_PATCHES draws patches' maps too (ADR 0063): sets of region
+	// names, the names split by commas, the sets by semicolons.
+	for i, set := range strings.Split(os.Getenv("ARTWORK_PATCHES"), ";") {
+		if set == "" {
+			continue
+		}
+		for _, th := range []Theme{Light, Dark} {
+			img, err := m.DrawAll(strings.Split(set, ","), th, DrawnSide)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := encodePNG(img)
+			if err := os.WriteFile(fmt.Sprintf("%s/patch-%d-%s.png", dir, i+1, th), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for _, th := range []Theme{Light, Dark} {
 		img, _ := DrawInitials("EFS", "red", th, DrawnSide)
 		b, _ := encodePNG(img)
@@ -428,7 +446,7 @@ func TestChoose(t *testing.T) {
 		{"its first group's initials", Choice{Groups: groups[:1]}, Picture{Kind: Tile, Initials: "NO", LEDColour: "blue"}},
 		{"no group", Choice{Name: "Dispatch North", LEDColour: "green"}, Picture{Kind: Tile, Initials: "DN", LEDColour: "green"}},
 	} {
-		if got := Choose(c.in); got != c.want {
+		if got := Choose(c.in); !got.Equal(c.want) {
 			t.Errorf("%s: %+v, want %+v", c.why, got, c.want)
 		}
 	}

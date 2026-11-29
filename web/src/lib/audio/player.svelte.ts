@@ -48,6 +48,7 @@ import { heardBy, heldThrough, keyIn, nextIndex, type TalkgroupKey } from './que
 import { playAlert } from './alerts.ts';
 import { Replay, type MoreCalls, type ReplayItem } from './replay.svelte.ts';
 import { LIVE_WITHIN } from 'archiveux/live.js';
+import type { Artwork } from '#lib/listening/set.ts';
 
 export type Source = 'live' | 'recording';
 
@@ -71,6 +72,12 @@ export interface CallInfo {
 	 * a call link. A live call has none, and is named by the listening set.
 	 */
 	follows?: readonly TalkgroupKey[];
+	/**
+	 * The call's own picture (ADR 0063): a patch's map of every region its
+	 * talkgroups name, when they name two or more. Without it, the call
+	 * shows its talkgroup's picture, from the catalogue.
+	 */
+	artwork?: Artwork;
 }
 
 interface Call {
@@ -623,6 +630,7 @@ export class Player {
 			callId: e.call_id,
 			talkgroup: e.talkgroup,
 			patched: e.patched_talkgroups,
+			artwork: e.artwork,
 			system: e.system,
 			unit: e.unit,
 			startedAt: e.started_at,
@@ -670,7 +678,7 @@ export class Player {
 			case 'transmission':
 				if (!c) return;
 				c.info.unit = e.unit;
-				c.info.patched = e.patched_talkgroups ?? c.info.patched;
+				if (e.patched_talkgroups) [c.info.patched, c.info.artwork] = [e.patched_talkgroups, e.artwork];
 				if (c === this.#current) this.playing = { ...c.info };
 				return;
 			case 'call_end':
@@ -681,7 +689,7 @@ export class Player {
 				}
 				c.ended = true;
 				c.info.durationMs = e.duration_ms;
-				c.info.patched = e.patched_talkgroups ?? c.info.patched;
+				if (e.patched_talkgroups) [c.info.patched, c.info.artwork] = [e.patched_talkgroups, e.artwork];
 				if (c === this.#current) {
 					this.playing = { ...c.info };
 					this.#finish(c);
@@ -702,7 +710,7 @@ export class Player {
 		if (e.type !== 'call_end') return;
 		h.ended = true;
 		h.info.durationMs = e.duration_ms;
-		h.info.patched = e.patched_talkgroups ?? h.info.patched;
+		if (e.patched_talkgroups) [h.info.patched, h.info.artwork] = [e.patched_talkgroups, e.artwork];
 		this.#onAir.delete(e.call_id);
 	}
 

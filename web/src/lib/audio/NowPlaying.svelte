@@ -122,13 +122,15 @@
 
 	const others = $derived(player.recent.filter((h) => h.info.callId !== playing?.callId).slice(0, RECENT_SHOWN));
 
-	// The picture of the talkgroup it's named by, from the catalogue.
+	// The call's own picture, a patch's map (ADR 0063), else the picture of
+	// the talkgroup it's named by, from the catalogue.
 	const theme = pageTheme();
 	const catalogue = sharedCatalogue();
 	$effect(() => {
 		if (c && variant === 'full') catalogue.need();
 	});
 	const art = $derived.by(() => {
+		if (c?.artwork) return c.artwork;
 		if (!c || !tg || !catalogue.ix) return undefined;
 		return find(catalogue.ix, { system: c.system?.id, id: tg.id })?.artwork;
 	});

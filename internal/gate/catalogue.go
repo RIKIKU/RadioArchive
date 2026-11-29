@@ -53,6 +53,9 @@ type CatalogueTalkgroup struct {
 	AlwaysShow bool
 	// Picture is its call artwork (R119; ADR 0061).
 	Picture artwork.Picture
+	// region is the region it names, "" for none: a patched call's map
+	// draws its patch's (ADR 0063).
+	region string
 }
 
 // ArtworkKey is a talkgroup's picture's key in a theme: the artwork
@@ -76,12 +79,16 @@ type Catalogue struct {
 	Groups     []string
 	Talkgroups []CatalogueTalkgroup
 
-	fireground map[int32]int        // number → index in Talkgroups
-	byID       map[talkgroupKey]int // system and talkgroup → index in Talkgroups
-	keys       [][]string           // per talkgroup: name, label, tag, ID, lower case
-	delayed    bool                 // some talkgroup has a delay
-	units      unitBook             // every unit's alias (ADR 0019), never listed
-	pictures   map[string]themed    // key → the picture a talkgroup here has (ADR 0061)
+	fireground  map[int32]int        // number → index in Talkgroups
+	byID        map[talkgroupKey]int // system and talkgroup → index in Talkgroups
+	keys        [][]string           // per talkgroup: name, label, tag, ID, lower case
+	delayed     bool                 // some talkgroup has a delay
+	units       unitBook             // every unit's alias (ADR 0019), never listed
+	pictures    map[string]themed    // key → the picture a talkgroup here has (ADR 0061)
+	regions     map[string]bool      // the regions its talkgroups name (ADR 0063)
+	version     string               // the regions' version and credit
+	credit      string
+	regionNames []string // every region's, sorted: a patch map's key numbers them
 }
 
 type talkgroupKey struct {
@@ -145,7 +152,7 @@ func (g *Gate) Catalogue(ctx context.Context) (*Catalogue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("region map: %s", store.SafeError(err))
 	}
-	c, err := catalogueOf(gen, rows, rm.Version, rm.Credit)
+	c, err := catalogueOf(gen, rows, rm.Version, rm.Credit, rm.Names)
 	if err != nil {
 		return nil, err
 	}
@@ -173,11 +180,12 @@ type ordered struct {
 	sort int32
 }
 
-func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit string) (*Catalogue, error) {
+func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit string, regionNames []string) (*Catalogue, error) {
 	c := &Catalogue{Generation: gen, Systems: []System{}, Tags: []string{}, Groups: []string{},
 		Talkgroups: make([]CatalogueTalkgroup, 0, len(rows)), fireground: map[int32]int{},
 		byID: make(map[talkgroupKey]int, len(rows)), keys: make([][]string, 0, len(rows)),
-		pictures: map[string]themed{}}
+		pictures: map[string]themed{}, regions: map[string]bool{}, version: regionVersion, credit: credit,
+		regionNames: slices.Sorted(slices.Values(regionNames))}
 	seenSystem := map[int64]bool{}
 	tags, groups := map[string]int32{}, map[string]int32{}
 	for _, r := range rows {
@@ -213,6 +221,10 @@ func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit st
 			LEDColour: t.LEDColour, RegionVersion: regionVersion, Credit: credit})
 		for _, th := range []artwork.Theme{artwork.Light, artwork.Dark} {
 			c.pictures[t.Picture.Key(th)] = themed{t.Picture, th}
+		}
+		if r.Region != nil {
+			t.region = *r.Region
+			c.regions[t.region] = true
 		}
 		if t.Fireground != nil {
 			c.fireground[*t.Fireground] = len(c.Talkgroups)

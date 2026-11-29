@@ -467,6 +467,7 @@ func (l *Live) refresh(c *liveCall, lk look) bool {
 		Patched:   patched,
 		StartedAt: r.StartedAt.Time.UTC().Format(timeFormat),
 		started:   r.StartedAt.Time.UTC(),
+		Artwork:   liveArtworkOf(lk.cat.patchArtwork(r.SystemID, r.Talkgroup, patched)),
 	}
 	if len(lk.cat.Systems) > 1 {
 		c.info.System = &liveSystem{ID: r.SystemID, Label: r.SystemLabel, Name: r.SystemName}
@@ -961,7 +962,10 @@ type callInfo struct {
 	System    *liveSystem   `json:"system,omitempty"` // only when there are several (R15)
 	Talkgroup liveTalkgroup `json:"talkgroup"`
 	Patched   []int32       `json:"patched_talkgroups"`
-	StartedAt string        `json:"started_at"`
+	// Artwork is the call's own picture, a patch's map (ADR 0063): only
+	// for a patch whose talkgroups name two or more regions.
+	Artwork   *liveArtwork `json:"artwork,omitempty"`
+	StartedAt string       `json:"started_at"`
 	started   time.Time
 }
 
@@ -1009,4 +1013,25 @@ func nonEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// liveArtwork is a call's own picture, as the catalogue gives a
+// talkgroup's (ADR 0061, 0063).
+type liveArtwork struct {
+	URL     string  `json:"url"`
+	DarkURL string  `json:"dark_url"`
+	Alt     string  `json:"alt"`
+	Credit  *string `json:"credit"`
+}
+
+func liveArtworkOf(a *CallArtwork) *liveArtwork {
+	if a == nil {
+		return nil
+	}
+	out := &liveArtwork{URL: "/api/v1/artwork/" + a.Light, DarkURL: "/api/v1/artwork/" + a.Dark, Alt: a.Alt}
+	if a.Credit != "" {
+		c := a.Credit
+		out.Credit = &c
+	}
+	return out
 }

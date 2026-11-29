@@ -45,7 +45,8 @@ type liveMsg struct {
 		Tag    string   `json:"tag"`
 		Groups []string `json:"groups"`
 	} `json:"talkgroup"`
-	Patched []int32 `json:"patched_talkgroups"`
+	Patched []int32         `json:"patched_talkgroups"`
+	Artwork *public.Artwork `json:"artwork"`
 	Unit    *struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`

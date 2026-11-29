@@ -229,6 +229,7 @@ func (g *Gate) recentCalls(ctx context.Context, s Search, from, to time.Time, li
 				continue
 			}
 			cat.nameUnits(r.SystemID, &c)
+			c.Artwork = cat.patchArtwork(r.SystemID, c.Talkgroup.ID, c.Patched)
 			if len(out.Calls) == limit {
 				// There's at least one more: the next page starts after
 				// the last one given.
