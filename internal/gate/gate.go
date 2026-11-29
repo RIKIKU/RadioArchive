@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/recordings"
 	"github.com/RIKIKU/RadioArchive/internal/store"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
@@ -64,6 +65,8 @@ type Gate struct {
 
 	catMu sync.Mutex
 	cat   *Catalogue // the last built, at its generation
+
+	art *artwork.Renderer // the public's pictures (artwork.go)
 
 	quietMu    sync.Mutex
 	quiet      *Quiet // the last read (quiet.go)
@@ -112,6 +115,7 @@ func New(st *store.Store, recordingsDir string, log *slog.Logger, opts ...Option
 		o(g)
 	}
 	g.live = newLive(g)
+	g.art = artwork.NewRenderer(gateArt{g})
 	return g
 }
 

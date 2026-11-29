@@ -119,6 +119,13 @@ var a10Probes = map[string][]a10Probe{
 		{"assetlinks.json", func(f *a10World, id string) *http.Request { return f.req("GET", web.AssetLinksPath, "") }},
 		{"HEAD", func(f *a10World, id string) *http.Request { return f.req("HEAD", web.AssetLinksPath, "") }},
 	},
+	// A call's picture (ADR 0061), by the key the catalogue gives its
+	// talkgroup: 1001's is served; hidden 1003's own picture and ignored
+	// 1005's answer as a key no picture has.
+	"GET " + public.ArtworkPath: {
+		{"the picture", func(f *a10World, id string) *http.Request { return f.req("GET", f.pictureOf(id), "") }},
+		{"HEAD", func(f *a10World, id string) *http.Request { return f.req("HEAD", f.pictureOf(id), "") }},
+	},
 	// The catalogue and search name no call: their probes ignore the ID,
 	// so every answer must be the same, and none may name 1003 or 1005.
 	"GET " + public.CataloguePath: {
@@ -449,6 +456,10 @@ type a10World struct {
 	// ("Fleet PP", unitSpan), heard on that call alone too.
 	alias map[string]string
 	fleet map[string]string
+	// For the artwork route's probes: the picture path a probe for a call
+	// asks for, by the talkgroup it names (names): 1001's picture, hidden
+	// 1003's own and ignored 1005's own, else a key no picture has.
+	artwork map[string]string
 }
 
 // unitSpan is the range alias's radio IDs for a call's unit: its ten.
@@ -586,7 +597,12 @@ func newA10World(t *testing.T) *a10World {
 		e.mustAdmin(t, "PUT", fmt.Sprintf("/systems/%d/units/%s", e.sys, unitSpan(u)), map[string]any{"alias": alias[1]}, 201)
 	}
 
+	// Hidden 1003 and ignored 1005 have pictures of their own, and their
+	// group has one (ADR 0061): none may be served, or named, publicly.
+	art := artworkProbes(t, f)
+
 	f.secrets = []string{"1003", "1005", "Admin", "ADMIN", `"admin"`, "Covert ops", "SECRET 5", "Covert group"}
+	f.secrets = append(f.secrets, art...)
 	f.callName = map[string]string{}
 	for k, id := range f.unavailable {
 		f.callName[id] = k

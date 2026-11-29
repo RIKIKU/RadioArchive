@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/RIKIKU/RadioArchive/internal/account"
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/backup"
 	"github.com/RIKIKU/RadioArchive/internal/recordings"
 	"github.com/RIKIKU/RadioArchive/internal/retention"
@@ -128,6 +129,8 @@ type Admin struct {
 	// quiet says which talkgroups are quiet (ADR 0054); nil serves no
 	// window and marks none.
 	quiet QuietSource
+	// art draws the admin's previews of pictures (ADR 0061).
+	art *artwork.Renderer
 }
 
 // WithClock gives the admin API its clock, for the talkgroup table's 30
@@ -188,7 +191,8 @@ func NewAdmin(st *store.Store, log *slog.Logger, auth AdminAuthenticator, record
 	if auth == nil {
 		return nil, errors.New("the admin API needs an admin authenticator")
 	}
-	return &Admin{st: st, log: log, auth: auth, dir: recordingsDir, now: time.Now, cop: http.NewCrossOriginProtection()}, nil
+	return &Admin{st: st, log: log, auth: auth, dir: recordingsDir, now: time.Now, cop: http.NewCrossOriginProtection(),
+		art: artwork.NewRenderer(storeArt{st})}, nil
 }
 
 // WithAdmin serves the admin API.
@@ -197,6 +201,10 @@ func WithAdmin(a *Admin) Option {
 		api.handle(AdminRoute, "GET "+AdminPath+"/calls/{call}/recording", a.signedIn(a.recording))
 		// The setup's export and import (ADR 0030).
 		api.handle(AdminRoute, "GET "+AdminPath+"/setup", a.signedIn(a.exportSetup))
+		// Call artwork's previews (ADR 0061): pictures, not JSON.
+		api.handle(AdminRoute, "GET "+AdminPath+"/systems/{system}/talkgroups/{talkgroup}/picture/{theme}", a.signedIn(a.talkgroupPictureImage))
+		api.handle(AdminRoute, "GET "+AdminPath+"/groups/{group}/artwork", a.signedIn(a.getGroupArtwork))
+		api.handle(AdminRoute, "GET "+AdminPath+"/regions/{region}/map/{theme}", a.signedIn(a.regionMapImage))
 		for _, r := range []struct {
 			pattern string
 			h       func(*http.Request, string) (int, any, error)
@@ -227,6 +235,16 @@ func WithAdmin(a *Admin) Option {
 			{"PATCH /groups/{group}", a.patchGroup},
 			{"GET /tags", a.listTags},
 			{"PATCH /tags/{tag}", a.patchTag},
+			{"GET /systems/{system}/talkgroups/{talkgroup}/picture", a.talkgroupPicture},
+			{"PUT /systems/{system}/talkgroups/{talkgroup}/artwork", a.putTalkgroupArtwork},
+			{"DELETE /systems/{system}/talkgroups/{talkgroup}/artwork", a.deleteTalkgroupArtwork},
+			{"PUT /groups/{group}/artwork", a.putGroupArtwork},
+			{"DELETE /groups/{group}/artwork", a.deleteGroupArtwork},
+			{"GET /regions", a.getRegions},
+			{"PUT /regions", a.putRegions},
+			{"PATCH /regions", a.patchRegions},
+			{"DELETE /regions", a.deleteRegions},
+			{"GET /regions/suggestions", a.regionSuggestions},
 			{"GET /audit", a.auditLog},
 			{"POST /import", a.importSetup},
 			{"GET /audit/admins", a.auditAdmins},
@@ -666,9 +684,14 @@ type Talkgroup struct {
 	Frequency *int64 `json:"frequency"`
 	// AlwaysShow keeps it from ever being quiet (R115; ADR 0054), as its
 	// tag's does.
-	AlwaysShow bool       `json:"always_show"`
-	CreatedAt  *time.Time `json:"created_at,omitempty"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	AlwaysShow bool `json:"always_show"`
+	// Region is the region it names, whose map is its picture when it has
+	// none of its own; Artwork is its own picture's ID (R118, R119; ADR
+	// 0061). Null for none.
+	Region    *string    `json:"region"`
+	Artwork   *string    `json:"artwork"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 func talkgroupOf(t db.GetTalkgroupRow) Talkgroup {
@@ -679,7 +702,8 @@ func talkgroupOf(t db.GetTalkgroupRow) Talkgroup {
 	return Talkgroup{SystemID: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name, Tag: t.Tag,
 		Groups: groups, State: string(t.State), Unreviewed: t.Unreviewed, DelayMinutes: t.DelayMinutes,
 		Alert: t.Alert, LEDColour: t.LedColour, SortOrder: t.SortOrder, FiregroundChannel: t.FiregroundChannel,
-		Type: t.Type, Frequency: t.Frequency, AlwaysShow: t.AlwaysShow, CreatedAt: ts(t.CreatedAt), UpdatedAt: ts(t.UpdatedAt)}
+		Type: t.Type, Frequency: t.Frequency, AlwaysShow: t.AlwaysShow, Region: t.Region, Artwork: t.Artwork,
+		CreatedAt: ts(t.CreatedAt), UpdatedAt: ts(t.UpdatedAt)}
 }
 
 func (a *Admin) listTalkgroups(r *http.Request, _ string) (int, any, error) {
@@ -761,7 +785,27 @@ type talkgroupFields struct {
 	Type              *string                    `json:"type"`
 	Frequency         optional[int64]            `json:"frequency"`
 	AlwaysShow        *bool                      `json:"always_show"`
+	// Region names a region (ADR 0061); Artwork is an uploaded picture's
+	// ID, one a talkgroup or group has, or an import brings. Null clears
+	// either. A picture is uploaded at .../artwork.
+	Region  optional[string] `json:"region"`
+	Artwork optional[string] `json:"artwork"`
 	settingsFields
+}
+
+// checkArtworkID checks a picture's ID: a SHA-256 in hex.
+func checkArtworkID(id *string) error {
+	if id == nil {
+		return nil
+	}
+	ok := len(*id) == 64
+	for _, c := range *id {
+		ok = ok && (c >= '0' && c <= '9' || c >= 'a' && c <= 'f')
+	}
+	if !ok {
+		return refuseAdmin(http.StatusBadRequest, "invalid_artwork", "artwork is a picture's ID (64 hex digits), or null.")
+	}
+	return nil
 }
 
 // MaxTalkgroupType is the longest type, in bytes; MaxFrequency the highest
@@ -819,6 +863,14 @@ func (f *talkgroupFields) check() (*db.TalkgroupState, error) {
 			"delay_minutes must be a whole number of minutes from 0 to %d.", store.MaxDelayMinutes)
 	}
 	if err := f.settingsFields.check(); err != nil {
+		return nil, err
+	}
+	if f.Region.Value != nil {
+		if err := text("region", *f.Region.Value, 1, 100); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkArtworkID(f.Artwork.Value); err != nil {
 		return nil, err
 	}
 	if f.State == nil {
@@ -896,7 +948,7 @@ func (a *Admin) writeTalkgroup(r *http.Request, who string, full bool) (int, any
 			}
 			p := db.PutTalkgroupParams{SystemID: sys, TalkgroupID: tg, TagID: tagID, State: store.Public,
 				Alert: in.Alert.Value, LedColour: in.LEDColour.Value, FiregroundChannel: fg,
-				Frequency: in.Frequency.Value}
+				Frequency: in.Frequency.Value, Artwork: in.Artwork.Value, Region: in.Region.Value}
 			if in.Type != nil {
 				p.Type = *in.Type
 			}
@@ -931,7 +983,8 @@ func (a *Admin) writeTalkgroup(r *http.Request, who string, full bool) (int, any
 				SetAlert: in.Alert.Set, Alert: in.Alert.Value,
 				SetLedColour: in.LEDColour.Set, LedColour: in.LEDColour.Value,
 				SetFiregroundChannel: in.FiregroundChannel.Set, FiregroundChannel: fg,
-				Type: in.Type, SetFrequency: in.Frequency.Set, Frequency: in.Frequency.Value, AlwaysShow: in.AlwaysShow})
+				Type: in.Type, SetFrequency: in.Frequency.Set, Frequency: in.Frequency.Value, AlwaysShow: in.AlwaysShow,
+				SetArtwork: in.Artwork.Set, Artwork: in.Artwork.Value, SetRegion: in.Region.Set, Region: in.Region.Value})
 			if err != nil {
 				return talkgroupErr(err)
 			}
@@ -949,6 +1002,11 @@ func (a *Admin) writeTalkgroup(r *http.Request, who string, full bool) (int, any
 			return dbErr("talkgroup", err)
 		}
 		t = talkgroupOf(now)
+		if b, ok := before.(Talkgroup); ok && !equalPtr(b.Artwork, t.Artwork) {
+			if _, err := q.DeleteUnusedArtwork(ctx); err != nil {
+				return dbErr("artwork", err)
+			}
+		}
 		label := fmt.Sprintf("%s %d", system.Label, tg)
 		if t.Label != "" {
 			label += " " + t.Label
@@ -1026,6 +1084,12 @@ func talkgroupErr(err error) error {
 	}
 	if code, constraint := pgCode(err); code == "23505" && constraint == "talkgroups_fireground_channel" {
 		return err // writeTalkgroup names the talkgroup that has it
+	}
+	if code, constraint := pgCode(err); code == "23503" && constraint == "talkgroups_region_fkey" {
+		return refuseAdmin(http.StatusBadRequest, "unknown_region", "No region has that name. Upload the regions first, on the Artwork page.")
+	}
+	if code, constraint := pgCode(err); code == "23503" && constraint == "talkgroups_artwork_fkey" {
+		return refuseAdmin(http.StatusBadRequest, "unknown_artwork", "No picture has that ID. Upload one with PUT …/artwork.")
 	}
 	if err != nil {
 		return dbErr("talkgroup", err)

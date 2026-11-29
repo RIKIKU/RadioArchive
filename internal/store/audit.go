@@ -38,11 +38,14 @@ const SystemSubject = "system"
 
 // The kinds of thing an admin changes.
 const (
-	AuditSystem     = "system"
-	AuditTalkgroup  = "talkgroup"
-	AuditUnit       = "unit"
-	AuditGroup      = "group"
-	AuditTag        = "tag"
+	AuditSystem    = "system"
+	AuditTalkgroup = "talkgroup"
+	AuditUnit      = "unit"
+	AuditGroup     = "group"
+	AuditTag       = "tag"
+	// AuditRegions is the regions' upload and credit (ADR 0061): one
+	// thing, "regions".
+	AuditRegions    = "regions"
 	AuditAttachment = "attachment"
 	AuditRecorder   = "recorder"
 	AuditRetention  = "retention"
@@ -53,7 +56,7 @@ const (
 )
 
 // AuditKinds are the kinds, in the order the Audit log page lists them.
-var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditGroup, AuditTag, AuditAttachment,
+var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditGroup, AuditTag, AuditRegions, AuditAttachment,
 	AuditRecorder, AuditRetention, AuditAccount, AuditAudit}
 
 // AuditRetentionThing is the audit log's own retention setting's thing,

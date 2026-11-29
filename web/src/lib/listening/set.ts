@@ -32,6 +32,22 @@ export interface Talkgroup {
 	quiet?: boolean;
 	/** Whole days it hasn't been heard, when it's quiet. */
 	not_heard_days?: number;
+	/** Its call picture (R118-R121; ADR 0061). */
+	artwork?: Artwork;
+}
+
+/**
+ * A talkgroup's picture: a square PNG or JPEG at a URL versioned by its
+ * content (cached for good), in the light theme and the dark (the same
+ * URL for an uploaded picture). alt is what it shows in words, "" when the
+ * talkgroup's name beside it says it; credit is a region map's data
+ * credit, shown where the picture is (R121).
+ */
+export interface Artwork {
+	url: string;
+	dark_url: string;
+	alt: string;
+	credit: string | null;
 }
 
 /** GET /api/v1/catalogue: every public talkgroup, in the catalogue's order. */

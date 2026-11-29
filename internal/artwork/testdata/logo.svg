@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up agency's logo, for tests and screenshots: no real agency's. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <script>alert('never run')</script>
+  <path d="M100 12 L176 40 L168 120 Q150 168 100 190 Q50 168 32 120 L24 40 Z" fill="#2e4a7d" stroke="#f2c14e" stroke-width="8"/>
+  <path d="M100 48 L111 82 L147 82 L118 103 L129 137 L100 116 L71 137 L82 103 L53 82 L89 82 Z" fill="#f2c14e"/>
+  <rect x="58" y="146" width="84" height="14" rx="7" fill="#f2c14e"/>
+  <a href="https://example.com/"><circle cx="100" cy="100" r="1" fill="none"/></a>
+</svg>

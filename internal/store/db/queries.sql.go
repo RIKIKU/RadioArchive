@@ -217,7 +217,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show,
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region,
        l.last_heard_at, COALESCE(n.calls, 0)::bigint AS calls_since
 FROM talkgroups t
 LEFT JOIN tags g ON g.id = t.tag_id
@@ -250,6 +250,8 @@ type AdminTalkgroupTableRow struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 	LastHeardAt       pgtype.Timestamptz
 	CallsSince        int64
 }
@@ -288,6 +290,8 @@ func (q *Queries) AdminTalkgroupTable(ctx context.Context, arg AdminTalkgroupTab
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AlwaysShow,
+			&i.Artwork,
+			&i.Region,
 			&i.LastHeardAt,
 			&i.CallsSince,
 		); err != nil {
@@ -549,9 +553,9 @@ func (q *Queries) CountRecordingsBefore(ctx context.Context, cutoff pgtype.Times
 }
 
 const createGroup = `-- name: CreateGroup :one
-INSERT INTO groups (name, alert, led_colour, sort_order)
-VALUES ($1, $2, $3, $4)
-RETURNING id, name, alert, led_colour, sort_order
+INSERT INTO groups (name, alert, led_colour, sort_order, artwork)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, name, alert, led_colour, sort_order, artwork
 `
 
 type CreateGroupParams struct {
@@ -559,6 +563,7 @@ type CreateGroupParams struct {
 	Alert     *string
 	LedColour *string
 	SortOrder int32
+	Artwork   *string
 }
 
 func (q *Queries) CreateGroup(ctx context.Context, arg CreateGroupParams) (Group, error) {
@@ -567,6 +572,7 @@ func (q *Queries) CreateGroup(ctx context.Context, arg CreateGroupParams) (Group
 		arg.Alert,
 		arg.LedColour,
 		arg.SortOrder,
+		arg.Artwork,
 	)
 	var i Group
 	err := row.Scan(
@@ -575,6 +581,7 @@ func (q *Queries) CreateGroup(ctx context.Context, arg CreateGroupParams) (Group
 		&i.Alert,
 		&i.LedColour,
 		&i.SortOrder,
+		&i.Artwork,
 	)
 	return i, err
 }
@@ -847,6 +854,19 @@ func (q *Queries) DeleteOldestCall(ctx context.Context, cutoff pgtype.Timestampt
 	return i, err
 }
 
+const deleteRegionsNotIn = `-- name: DeleteRegionsNotIn :execrows
+DELETE FROM regions WHERE NOT (name = ANY ($1::text[]))
+`
+
+// The regions a new upload leaves out. Their talkgroups are left with none.
+func (q *Queries) DeleteRegionsNotIn(ctx context.Context, names []string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRegionsNotIn, names)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSystem = `-- name: DeleteSystem :execrows
 DELETE FROM systems WHERE id = $1
 `
@@ -896,6 +916,21 @@ DELETE FROM calls WHERE id = $1 AND recording_path IS NULL
 func (q *Queries) DeleteUnrecordedCall(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteUnrecordedCall, id)
 	return err
+}
+
+const deleteUnusedArtwork = `-- name: DeleteUnusedArtwork :execrows
+DELETE FROM artwork a
+WHERE NOT EXISTS (SELECT 1 FROM talkgroups t WHERE t.artwork = a.id)
+  AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.artwork = a.id)
+`
+
+// Images no talkgroup or group has any more, after a change.
+func (q *Queries) DeleteUnusedArtwork(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnusedArtwork)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const detach = `-- name: Detach :execrows
@@ -963,13 +998,53 @@ func (q *Queries) EnsureTag(ctx context.Context, name string) (int64, error) {
 	return id, err
 }
 
+const exportArtwork = `-- name: ExportArtwork :many
+SELECT a.id, a.content_type, a.size, a.data FROM artwork a
+WHERE EXISTS (SELECT 1 FROM talkgroups t WHERE t.artwork = a.id)
+   OR EXISTS (SELECT 1 FROM groups g WHERE g.artwork = a.id)
+ORDER BY a.id
+`
+
+type ExportArtworkRow struct {
+	ID          string
+	ContentType string
+	Size        int32
+	Data        []byte
+}
+
+// Every image a talkgroup or a group has, by ID, for the setup's export.
+func (q *Queries) ExportArtwork(ctx context.Context) ([]ExportArtworkRow, error) {
+	rows, err := q.db.Query(ctx, exportArtwork)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportArtworkRow
+	for rows.Next() {
+		var i ExportArtworkRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ContentType,
+			&i.Size,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const exportTalkgroups = `-- name: ExportTalkgroups :many
 SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.unreviewed,
        ARRAY(SELECT x.name FROM talkgroup_groups m JOIN groups x ON x.id = m.group_id
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 ORDER BY t.system_id, t.talkgroup_id
 `
@@ -993,6 +1068,8 @@ type ExportTalkgroupsRow struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 // Every talkgroup of every system, by system and ID, as GetTalkgroup reads
@@ -1025,6 +1102,8 @@ func (q *Queries) ExportTalkgroups(ctx context.Context) ([]ExportTalkgroupsRow, 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AlwaysShow,
+			&i.Artwork,
+			&i.Region,
 		); err != nil {
 			return nil, err
 		}
@@ -1160,14 +1239,34 @@ func (q *Queries) FiregroundHolder(ctx context.Context, arg FiregroundHolderPara
 	return i, err
 }
 
+const gateArtwork = `-- name: GateArtwork :one
+SELECT content_type, data FROM artwork WHERE id = $1
+`
+
+type GateArtworkRow struct {
+	ContentType string
+	Data        []byte
+}
+
+// An uploaded image, which the gate reads only for a picture a public
+// talkgroup has (ADR 0061).
+func (q *Queries) GateArtwork(ctx context.Context, id string) (GateArtworkRow, error) {
+	row := q.db.QueryRow(ctx, gateArtwork, id)
+	var i GateArtworkRow
+	err := row.Scan(&i.ContentType, &i.Data)
+	return i, err
+}
+
 const gateCatalogue = `-- name: GateCatalogue :many
 SELECT p.system_id, s.label AS system_label, s.name AS system_name,
        s.alert AS system_alert, s.led_colour AS system_led_colour,
        p.talkgroup_id, p.label, p.name, p.delay_minutes, p.alert, p.led_colour, p.fireground_channel,
        g.name AS tag, g.sort_order AS tag_sort_order, g.alert AS tag_alert, g.led_colour AS tag_led_colour,
        (p.always_show OR COALESCE(g.always_show, false))::bool AS always_show,
+       p.artwork, p.region,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('name', x.name, 'sort_order', x.sort_order,
-                                                     'alert', x.alert, 'led_colour', x.led_colour)
+                                                     'alert', x.alert, 'led_colour', x.led_colour,
+                                                     'artwork', x.artwork)
                                   ORDER BY x.sort_order, x.name)
                  FROM talkgroup_groups m JOIN groups x ON x.id = m.group_id
                  WHERE m.system_id = p.system_id AND m.talkgroup_id = p.talkgroup_id),
@@ -1196,6 +1295,8 @@ type GateCatalogueRow struct {
 	TagAlert          *string
 	TagLedColour      *string
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 	Groups            []byte
 }
 
@@ -1228,6 +1329,8 @@ func (q *Queries) GateCatalogue(ctx context.Context) ([]GateCatalogueRow, error)
 			&i.TagAlert,
 			&i.TagLedColour,
 			&i.AlwaysShow,
+			&i.Artwork,
+			&i.Region,
 			&i.Groups,
 		); err != nil {
 			return nil, err
@@ -1581,6 +1684,50 @@ func (q *Queries) GateRecentCallsOldest(ctx context.Context, arg GateRecentCalls
 	return items, nil
 }
 
+const gateRegionMap = `-- name: GateRegionMap :one
+SELECT credit, version FROM region_map
+`
+
+type GateRegionMapRow struct {
+	Credit  string
+	Version string
+}
+
+// The regions' credit and version, held with the catalogue at its
+// generation: the map pictures' URLs carry the version.
+func (q *Queries) GateRegionMap(ctx context.Context) (GateRegionMapRow, error) {
+	row := q.db.QueryRow(ctx, gateRegionMap)
+	var i GateRegionMapRow
+	err := row.Scan(&i.Credit, &i.Version)
+	return i, err
+}
+
+const gateRegions = `-- name: GateRegions :many
+SELECT name, geometry FROM regions ORDER BY name
+`
+
+// Every region's outline, for drawing a map: a public talkgroup's region,
+// its neighbours and the land around it.
+func (q *Queries) GateRegions(ctx context.Context) ([]Region, error) {
+	rows, err := q.db.Query(ctx, gateRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Region
+	for rows.Next() {
+		var i Region
+		if err := rows.Scan(&i.Name, &i.Geometry); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const gateUnitCalls = `-- name: GateUnitCalls :many
 SELECT call_id FROM transmissions
 WHERE unit >= $1::bigint AND unit <= $2::bigint
@@ -1814,6 +1961,29 @@ func (q *Queries) GetAccountForUpdate(ctx context.Context, arg GetAccountForUpda
 	return i, err
 }
 
+const getArtwork = `-- name: GetArtwork :one
+SELECT id, content_type, size, data FROM artwork WHERE id = $1
+`
+
+type GetArtworkRow struct {
+	ID          string
+	ContentType string
+	Size        int32
+	Data        []byte
+}
+
+func (q *Queries) GetArtwork(ctx context.Context, id string) (GetArtworkRow, error) {
+	row := q.db.QueryRow(ctx, getArtwork, id)
+	var i GetArtworkRow
+	err := row.Scan(
+		&i.ID,
+		&i.ContentType,
+		&i.Size,
+		&i.Data,
+	)
+	return i, err
+}
+
 const getAttachment = `-- name: GetAttachment :one
 SELECT a.system_id, s.label AS system_label
 FROM attachments a JOIN systems s ON s.id = a.system_id
@@ -1839,7 +2009,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 
 const getGroup = `-- name: GetGroup :one
 
-SELECT id, name, alert, led_colour, sort_order FROM groups WHERE id = $1
+SELECT id, name, alert, led_colour, sort_order, artwork FROM groups WHERE id = $1
 `
 
 // Reads for the audit log's "before" (issue #112, ADR 0029).
@@ -1852,6 +2022,7 @@ func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
 		&i.Alert,
 		&i.LedColour,
 		&i.SortOrder,
+		&i.Artwork,
 	)
 	return i, err
 }
@@ -1936,6 +2107,34 @@ func (q *Queries) GetListenerSession(ctx context.Context, arg GetListenerSession
 	return i, err
 }
 
+const getRegion = `-- name: GetRegion :one
+SELECT name, geometry FROM regions WHERE name = $1
+`
+
+func (q *Queries) GetRegion(ctx context.Context, name string) (Region, error) {
+	row := q.db.QueryRow(ctx, getRegion, name)
+	var i Region
+	err := row.Scan(&i.Name, &i.Geometry)
+	return i, err
+}
+
+const getRegionMap = `-- name: GetRegionMap :one
+SELECT credit, version, updated_at FROM region_map
+`
+
+type GetRegionMapRow struct {
+	Credit    string
+	Version   string
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetRegionMap(ctx context.Context) (GetRegionMapRow, error) {
+	row := q.db.QueryRow(ctx, getRegionMap)
+	var i GetRegionMapRow
+	err := row.Scan(&i.Credit, &i.Version, &i.UpdatedAt)
+	return i, err
+}
+
 const getSetting = `-- name: GetSetting :one
 
 SELECT value FROM settings WHERE key = $1
@@ -2007,7 +2206,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 WHERE t.system_id = $1 AND t.talkgroup_id = $2
 `
@@ -2036,6 +2235,8 @@ type GetTalkgroupRow struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 func (q *Queries) GetTalkgroup(ctx context.Context, arg GetTalkgroupParams) (GetTalkgroupRow, error) {
@@ -2060,6 +2261,8 @@ func (q *Queries) GetTalkgroup(ctx context.Context, arg GetTalkgroupParams) (Get
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AlwaysShow,
+		&i.Artwork,
+		&i.Region,
 	)
 	return i, err
 }
@@ -2116,11 +2319,11 @@ const importTalkgroup = `-- name: ImportTalkgroup :exec
 
 INSERT INTO talkgroups (system_id, talkgroup_id, label, name, tag_id, state, unreviewed,
                         delay_minutes, alert, led_colour, sort_order, fireground_channel, type, frequency,
-                        always_show)
+                        always_show, artwork, region)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7, $8, $9,
         $10, $11, $12,
-        $13, $14, $15)
+        $13, $14, $15, $16, $17)
 `
 
 type ImportTalkgroupParams struct {
@@ -2139,6 +2342,8 @@ type ImportTalkgroupParams struct {
 	Type              string
 	Frequency         *int64
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 // The setup's import and export (R52, R53; issue #115, ADR 0030).
@@ -2161,6 +2366,8 @@ func (q *Queries) ImportTalkgroup(ctx context.Context, arg ImportTalkgroupParams
 		arg.Type,
 		arg.Frequency,
 		arg.AlwaysShow,
+		arg.Artwork,
+		arg.Region,
 	)
 	return err
 }
@@ -2202,8 +2409,10 @@ SET label = $1,
     type = $9,
     frequency = $10,
     always_show = $11,
+    artwork = $12,
+    region = $13,
     updated_at = now()
-WHERE system_id = $12 AND talkgroup_id = $13
+WHERE system_id = $14 AND talkgroup_id = $15
 `
 
 type ImportUpdateTalkgroupParams struct {
@@ -2218,6 +2427,8 @@ type ImportUpdateTalkgroupParams struct {
 	Type              string
 	Frequency         *int64
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 	SystemID          int64
 	TalkgroupID       int32
 }
@@ -2225,7 +2436,8 @@ type ImportUpdateTalkgroupParams struct {
 // A talkgroup the import changes: R52's fields (label, name, tag,
 // fireground channel number, and sort order when given; groups apart),
 // and with the import's update option its delay, alert, LED colour, type,
-// frequency and always show too; the caller passes what it has for those
+// frequency, always show, picture and region too (ADR 0061); the caller
+// passes what it has for those
 // it keeps. Never state or unreviewed (owner, 2026-11-25; ADR 0035).
 func (q *Queries) ImportUpdateTalkgroup(ctx context.Context, arg ImportUpdateTalkgroupParams) error {
 	_, err := q.db.Exec(ctx, importUpdateTalkgroup,
@@ -2240,6 +2452,8 @@ func (q *Queries) ImportUpdateTalkgroup(ctx context.Context, arg ImportUpdateTal
 		arg.Type,
 		arg.Frequency,
 		arg.AlwaysShow,
+		arg.Artwork,
+		arg.Region,
 		arg.SystemID,
 		arg.TalkgroupID,
 	)
@@ -2604,7 +2818,7 @@ func (q *Queries) ListAuditEntriesOldest(ctx context.Context, arg ListAuditEntri
 }
 
 const listGroups = `-- name: ListGroups :many
-SELECT id, name, alert, led_colour, sort_order FROM groups ORDER BY sort_order, name
+SELECT id, name, alert, led_colour, sort_order, artwork FROM groups ORDER BY sort_order, name
 `
 
 func (q *Queries) ListGroups(ctx context.Context) ([]Group, error) {
@@ -2622,6 +2836,7 @@ func (q *Queries) ListGroups(ctx context.Context) ([]Group, error) {
 			&i.Alert,
 			&i.LedColour,
 			&i.SortOrder,
+			&i.Artwork,
 		); err != nil {
 			return nil, err
 		}
@@ -2728,6 +2943,30 @@ func (q *Queries) ListRecorders(ctx context.Context) ([]ListRecordersRow, error)
 	return items, nil
 }
 
+const listRegions = `-- name: ListRegions :many
+SELECT name, geometry FROM regions ORDER BY name
+`
+
+func (q *Queries) ListRegions(ctx context.Context) ([]Region, error) {
+	rows, err := q.db.Query(ctx, listRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Region
+	for rows.Next() {
+		var i Region
+		if err := rows.Scan(&i.Name, &i.Geometry); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSystems = `-- name: ListSystems :many
 SELECT id, label, name, auto_create, alert, led_colour, sort_order, created_at, updated_at
 FROM systems ORDER BY id
@@ -2813,7 +3052,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 WHERE t.system_id = $1
 ORDER BY t.talkgroup_id
@@ -2838,6 +3077,8 @@ type ListTalkgroupsRow struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 // Talkgroups (R21, R22).
@@ -2869,6 +3110,8 @@ func (q *Queries) ListTalkgroups(ctx context.Context, systemID int64) ([]ListTal
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AlwaysShow,
+			&i.Artwork,
+			&i.Region,
 		); err != nil {
 			return nil, err
 		}
@@ -3083,9 +3326,11 @@ SET label = COALESCE($1, label),
     type = COALESCE($13, type),
     frequency = CASE WHEN $14::bool THEN $15::bigint ELSE frequency END,
     always_show = COALESCE($16::bool, always_show),
+    artwork = CASE WHEN $17::bool THEN $18::text ELSE artwork END,
+    region = CASE WHEN $19::bool THEN $20::text ELSE region END,
     unreviewed = false,
     updated_at = now()
-WHERE system_id = $17 AND talkgroup_id = $18
+WHERE system_id = $21 AND talkgroup_id = $22
 `
 
 type PatchTalkgroupParams struct {
@@ -3105,6 +3350,10 @@ type PatchTalkgroupParams struct {
 	SetFrequency         bool
 	Frequency            *int64
 	AlwaysShow           *bool
+	SetArtwork           bool
+	Artwork              *string
+	SetRegion            bool
+	Region               *string
 	SystemID             int64
 	TalkgroupID          int32
 }
@@ -3131,6 +3380,10 @@ func (q *Queries) PatchTalkgroup(ctx context.Context, arg PatchTalkgroupParams) 
 		arg.SetFrequency,
 		arg.Frequency,
 		arg.AlwaysShow,
+		arg.SetArtwork,
+		arg.Artwork,
+		arg.SetRegion,
+		arg.Region,
 		arg.SystemID,
 		arg.TalkgroupID,
 	)
@@ -3197,19 +3450,62 @@ func (q *Queries) PruneRejectedCalls(ctx context.Context, cutoff pgtype.Timestam
 	return result.RowsAffected(), nil
 }
 
+const putArtwork = `-- name: PutArtwork :exec
+
+INSERT INTO artwork (id, content_type, size, data)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO NOTHING
+`
+
+type PutArtworkParams struct {
+	ID          string
+	ContentType string
+	Size        int32
+	Data        []byte
+}
+
+// Call artwork (R118-R123; issue #195, ADR 0061).
+// An image, by the SHA-256 of its bytes: the same picture is kept once.
+func (q *Queries) PutArtwork(ctx context.Context, arg PutArtworkParams) error {
+	_, err := q.db.Exec(ctx, putArtwork,
+		arg.ID,
+		arg.ContentType,
+		arg.Size,
+		arg.Data,
+	)
+	return err
+}
+
+const putRegion = `-- name: PutRegion :exec
+INSERT INTO regions (name, geometry) VALUES ($1, $2)
+ON CONFLICT (name) DO UPDATE SET geometry = EXCLUDED.geometry
+WHERE regions.geometry IS DISTINCT FROM EXCLUDED.geometry
+`
+
+type PutRegionParams struct {
+	Name     string
+	Geometry []byte
+}
+
+func (q *Queries) PutRegion(ctx context.Context, arg PutRegionParams) error {
+	_, err := q.db.Exec(ctx, putRegion, arg.Name, arg.Geometry)
+	return err
+}
+
 const putTalkgroup = `-- name: PutTalkgroup :exec
 INSERT INTO talkgroups (system_id, talkgroup_id, label, name, tag_id, state,
                         delay_minutes, alert, led_colour, sort_order, fireground_channel, type, frequency,
-                        always_show)
+                        always_show, artwork, region)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7, $8,
         $9, $10, $11,
-        $12, $13, $14)
+        $12, $13, $14, $15, $16)
 ON CONFLICT (system_id, talkgroup_id) DO UPDATE
 SET label = EXCLUDED.label, name = EXCLUDED.name, tag_id = EXCLUDED.tag_id, state = EXCLUDED.state,
     delay_minutes = EXCLUDED.delay_minutes, alert = EXCLUDED.alert, led_colour = EXCLUDED.led_colour,
     sort_order = EXCLUDED.sort_order, fireground_channel = EXCLUDED.fireground_channel,
     type = EXCLUDED.type, frequency = EXCLUDED.frequency, always_show = EXCLUDED.always_show,
+    artwork = EXCLUDED.artwork, region = EXCLUDED.region,
     unreviewed = false, updated_at = now()
 `
 
@@ -3228,6 +3524,8 @@ type PutTalkgroupParams struct {
 	Type              string
 	Frequency         *int64
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 // An admin's add or full edit. It marks the talkgroup reviewed. Its groups
@@ -3248,6 +3546,8 @@ func (q *Queries) PutTalkgroup(ctx context.Context, arg PutTalkgroupParams) erro
 		arg.Type,
 		arg.Frequency,
 		arg.AlwaysShow,
+		arg.Artwork,
+		arg.Region,
 	)
 	return err
 }
@@ -3523,6 +3823,38 @@ func (q *Queries) RecorderQuiet(ctx context.Context, name string) (*int32, error
 	return quiet_after_minutes, err
 }
 
+const regionTalkgroups = `-- name: RegionTalkgroups :many
+SELECT r.name, count(t.talkgroup_id)::bigint AS talkgroups
+FROM regions r LEFT JOIN talkgroups t ON t.region = r.name
+GROUP BY r.name ORDER BY r.name
+`
+
+type RegionTalkgroupsRow struct {
+	Name       string
+	Talkgroups int64
+}
+
+// Each region, and how many talkgroups name it.
+func (q *Queries) RegionTalkgroups(ctx context.Context) ([]RegionTalkgroupsRow, error) {
+	rows, err := q.db.Query(ctx, regionTalkgroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RegionTalkgroupsRow
+	for rows.Next() {
+		var i RegionTalkgroupsRow
+		if err := rows.Scan(&i.Name, &i.Talkgroups); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rejectionFor = `-- name: RejectionFor :one
 
 SELECT reason FROM rejected_calls
@@ -3667,6 +3999,30 @@ func (q *Queries) SetCallRecording(ctx context.Context, arg SetCallRecordingPara
 	return err
 }
 
+const setGroupArtwork = `-- name: SetGroupArtwork :one
+UPDATE groups SET artwork = $1 WHERE id = $2
+RETURNING id, name, alert, led_colour, sort_order, artwork
+`
+
+type SetGroupArtworkParams struct {
+	Artwork *string
+	ID      int64
+}
+
+func (q *Queries) SetGroupArtwork(ctx context.Context, arg SetGroupArtworkParams) (Group, error) {
+	row := q.db.QueryRow(ctx, setGroupArtwork, arg.Artwork, arg.ID)
+	var i Group
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Alert,
+		&i.LedColour,
+		&i.SortOrder,
+		&i.Artwork,
+	)
+	return i, err
+}
+
 const setRecorderClient = `-- name: SetRecorderClient :exec
 
 UPDATE recorders
@@ -3730,6 +4086,20 @@ func (q *Queries) SetRecorderQuiet(ctx context.Context, arg SetRecorderQuietPara
 	return id, err
 }
 
+const setRegionMap = `-- name: SetRegionMap :exec
+UPDATE region_map SET credit = $1, version = $2, updated_at = now()
+`
+
+type SetRegionMapParams struct {
+	Credit  string
+	Version string
+}
+
+func (q *Queries) SetRegionMap(ctx context.Context, arg SetRegionMapParams) error {
+	_, err := q.db.Exec(ctx, setRegionMap, arg.Credit, arg.Version)
+	return err
+}
+
 const setSetting = `-- name: SetSetting :exec
 INSERT INTO settings (key, value) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
@@ -3743,6 +4113,26 @@ type SetSettingParams struct {
 func (q *Queries) SetSetting(ctx context.Context, arg SetSettingParams) error {
 	_, err := q.db.Exec(ctx, setSetting, arg.Key, arg.Value)
 	return err
+}
+
+const setTalkgroupArtwork = `-- name: SetTalkgroupArtwork :execrows
+UPDATE talkgroups SET artwork = $1, updated_at = now()
+WHERE system_id = $2 AND talkgroup_id = $3
+`
+
+type SetTalkgroupArtworkParams struct {
+	Artwork     *string
+	SystemID    int64
+	TalkgroupID int32
+}
+
+// A talkgroup's own picture, or none. It doesn't review the talkgroup.
+func (q *Queries) SetTalkgroupArtwork(ctx context.Context, arg SetTalkgroupArtworkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTalkgroupArtwork, arg.Artwork, arg.SystemID, arg.TalkgroupID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const storedRecordingPaths = `-- name: StoredRecordingPaths :many
@@ -3850,6 +4240,19 @@ func (q *Queries) TalkgroupRejections(ctx context.Context, systemID *int64) ([]T
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkgroupsLosingRegion = `-- name: TalkgroupsLosingRegion :one
+SELECT count(*)::bigint FROM talkgroups
+WHERE region IS NOT NULL AND NOT (region = ANY ($1::text[]))
+`
+
+// How many talkgroups name a region a new upload leaves out.
+func (q *Queries) TalkgroupsLosingRegion(ctx context.Context, names []string) (int64, error) {
+	row := q.db.QueryRow(ctx, talkgroupsLosingRegion, names)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const touchListenerSession = `-- name: TouchListenerSession :exec
@@ -4035,9 +4438,10 @@ UPDATE groups
 SET name = COALESCE($1, name),
     sort_order = COALESCE($2::integer, sort_order),
     alert = CASE WHEN $3::bool THEN $4::text ELSE alert END,
-    led_colour = CASE WHEN $5::bool THEN $6::text ELSE led_colour END
-WHERE id = $7
-RETURNING id, name, alert, led_colour, sort_order
+    led_colour = CASE WHEN $5::bool THEN $6::text ELSE led_colour END,
+    artwork = CASE WHEN $7::bool THEN $8::text ELSE artwork END
+WHERE id = $9
+RETURNING id, name, alert, led_colour, sort_order, artwork
 `
 
 type UpdateGroupParams struct {
@@ -4047,6 +4451,8 @@ type UpdateGroupParams struct {
 	Alert        *string
 	SetLedColour bool
 	LedColour    *string
+	SetArtwork   bool
+	Artwork      *string
 	ID           int64
 }
 
@@ -4058,6 +4464,8 @@ func (q *Queries) UpdateGroup(ctx context.Context, arg UpdateGroupParams) (Group
 		arg.Alert,
 		arg.SetLedColour,
 		arg.LedColour,
+		arg.SetArtwork,
+		arg.Artwork,
 		arg.ID,
 	)
 	var i Group
@@ -4067,6 +4475,7 @@ func (q *Queries) UpdateGroup(ctx context.Context, arg UpdateGroupParams) (Group
 		&i.Alert,
 		&i.LedColour,
 		&i.SortOrder,
+		&i.Artwork,
 	)
 	return i, err
 }

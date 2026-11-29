@@ -112,7 +112,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 WHERE t.system_id = sqlc.arg(system_id)
 ORDER BY t.talkgroup_id;
@@ -123,7 +123,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 WHERE t.system_id = sqlc.arg(system_id) AND t.talkgroup_id = sqlc.arg(talkgroup_id);
 
@@ -137,16 +137,17 @@ RETURNING id;
 -- are set apart (ClearTalkgroupGroups, AddTalkgroupGroups).
 INSERT INTO talkgroups (system_id, talkgroup_id, label, name, tag_id, state,
                         delay_minutes, alert, led_colour, sort_order, fireground_channel, type, frequency,
-                        always_show)
+                        always_show, artwork, region)
 VALUES (sqlc.arg(system_id), sqlc.arg(talkgroup_id), sqlc.arg(label), sqlc.arg(name),
         sqlc.arg(tag_id), sqlc.arg(state), sqlc.arg(delay_minutes), sqlc.narg(alert),
         sqlc.narg(led_colour), sqlc.arg(sort_order), sqlc.narg(fireground_channel),
-        sqlc.arg(type), sqlc.narg(frequency), sqlc.arg(always_show))
+        sqlc.arg(type), sqlc.narg(frequency), sqlc.arg(always_show), sqlc.narg(artwork), sqlc.narg(region))
 ON CONFLICT (system_id, talkgroup_id) DO UPDATE
 SET label = EXCLUDED.label, name = EXCLUDED.name, tag_id = EXCLUDED.tag_id, state = EXCLUDED.state,
     delay_minutes = EXCLUDED.delay_minutes, alert = EXCLUDED.alert, led_colour = EXCLUDED.led_colour,
     sort_order = EXCLUDED.sort_order, fireground_channel = EXCLUDED.fireground_channel,
     type = EXCLUDED.type, frequency = EXCLUDED.frequency, always_show = EXCLUDED.always_show,
+    artwork = EXCLUDED.artwork, region = EXCLUDED.region,
     unreviewed = false, updated_at = now();
 
 -- name: PatchTalkgroup :execrows
@@ -168,6 +169,8 @@ SET label = COALESCE(sqlc.narg(label), label),
     type = COALESCE(sqlc.narg(type), type),
     frequency = CASE WHEN sqlc.arg(set_frequency)::bool THEN sqlc.narg(frequency)::bigint ELSE frequency END,
     always_show = COALESCE(sqlc.narg(always_show)::bool, always_show),
+    artwork = CASE WHEN sqlc.arg(set_artwork)::bool THEN sqlc.narg(artwork)::text ELSE artwork END,
+    region = CASE WHEN sqlc.arg(set_region)::bool THEN sqlc.narg(region)::text ELSE region END,
     unreviewed = false,
     updated_at = now()
 WHERE system_id = sqlc.arg(system_id) AND talkgroup_id = sqlc.arg(talkgroup_id);
@@ -179,17 +182,18 @@ WHERE system_id = sqlc.arg(system_id) AND talkgroup_id = sqlc.arg(talkgroup_id);
 -- unreviewed included (owner, 2026-11-25). Its groups are set apart.
 INSERT INTO talkgroups (system_id, talkgroup_id, label, name, tag_id, state, unreviewed,
                         delay_minutes, alert, led_colour, sort_order, fireground_channel, type, frequency,
-                        always_show)
+                        always_show, artwork, region)
 VALUES (sqlc.arg(system_id), sqlc.arg(talkgroup_id), sqlc.arg(label), sqlc.arg(name),
         sqlc.narg(tag_id), sqlc.arg(state), sqlc.arg(unreviewed), sqlc.arg(delay_minutes), sqlc.narg(alert),
         sqlc.narg(led_colour), sqlc.arg(sort_order), sqlc.narg(fireground_channel),
-        sqlc.arg(type), sqlc.narg(frequency), sqlc.arg(always_show));
+        sqlc.arg(type), sqlc.narg(frequency), sqlc.arg(always_show), sqlc.narg(artwork), sqlc.narg(region));
 
 -- name: ImportUpdateTalkgroup :exec
 -- A talkgroup the import changes: R52's fields (label, name, tag,
 -- fireground channel number, and sort order when given; groups apart),
 -- and with the import's update option its delay, alert, LED colour, type,
--- frequency and always show too; the caller passes what it has for those
+-- frequency, always show, picture and region too (ADR 0061); the caller
+-- passes what it has for those
 -- it keeps. Never state or unreviewed (owner, 2026-11-25; ADR 0035).
 UPDATE talkgroups
 SET label = sqlc.arg(label),
@@ -203,6 +207,8 @@ SET label = sqlc.arg(label),
     type = sqlc.arg(type),
     frequency = sqlc.narg(frequency),
     always_show = sqlc.arg(always_show),
+    artwork = sqlc.narg(artwork),
+    region = sqlc.narg(region),
     updated_at = now()
 WHERE system_id = sqlc.arg(system_id) AND talkgroup_id = sqlc.arg(talkgroup_id);
 
@@ -220,7 +226,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region
 FROM talkgroups t LEFT JOIN tags g ON g.id = t.tag_id
 ORDER BY t.system_id, t.talkgroup_id;
 
@@ -271,21 +277,22 @@ ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
 RETURNING id;
 
 -- name: CreateGroup :one
-INSERT INTO groups (name, alert, led_colour, sort_order)
-VALUES (sqlc.arg(name), sqlc.narg(alert), sqlc.narg(led_colour), sqlc.arg(sort_order))
-RETURNING id, name, alert, led_colour, sort_order;
+INSERT INTO groups (name, alert, led_colour, sort_order, artwork)
+VALUES (sqlc.arg(name), sqlc.narg(alert), sqlc.narg(led_colour), sqlc.arg(sort_order), sqlc.narg(artwork))
+RETURNING id, name, alert, led_colour, sort_order, artwork;
 
 -- name: ListGroups :many
-SELECT id, name, alert, led_colour, sort_order FROM groups ORDER BY sort_order, name;
+SELECT id, name, alert, led_colour, sort_order, artwork FROM groups ORDER BY sort_order, name;
 
 -- name: UpdateGroup :one
 UPDATE groups
 SET name = COALESCE(sqlc.narg(name), name),
     sort_order = COALESCE(sqlc.narg(sort_order)::integer, sort_order),
     alert = CASE WHEN sqlc.arg(set_alert)::bool THEN sqlc.narg(alert)::text ELSE alert END,
-    led_colour = CASE WHEN sqlc.arg(set_led_colour)::bool THEN sqlc.narg(led_colour)::text ELSE led_colour END
+    led_colour = CASE WHEN sqlc.arg(set_led_colour)::bool THEN sqlc.narg(led_colour)::text ELSE led_colour END,
+    artwork = CASE WHEN sqlc.arg(set_artwork)::bool THEN sqlc.narg(artwork)::text ELSE artwork END
 WHERE id = sqlc.arg(id)
-RETURNING id, name, alert, led_colour, sort_order;
+RETURNING id, name, alert, led_colour, sort_order, artwork;
 
 -- name: ListTags :many
 SELECT id, name, alert, led_colour, sort_order, always_show FROM tags ORDER BY sort_order, name;
@@ -694,8 +701,10 @@ SELECT p.system_id, s.label AS system_label, s.name AS system_name,
        p.talkgroup_id, p.label, p.name, p.delay_minutes, p.alert, p.led_colour, p.fireground_channel,
        g.name AS tag, g.sort_order AS tag_sort_order, g.alert AS tag_alert, g.led_colour AS tag_led_colour,
        (p.always_show OR COALESCE(g.always_show, false))::bool AS always_show,
+       p.artwork, p.region,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('name', x.name, 'sort_order', x.sort_order,
-                                                     'alert', x.alert, 'led_colour', x.led_colour)
+                                                     'alert', x.alert, 'led_colour', x.led_colour,
+                                                     'artwork', x.artwork)
                                   ORDER BY x.sort_order, x.name)
                  FROM talkgroup_groups m JOIN groups x ON x.id = m.group_id
                  WHERE m.system_id = p.system_id AND m.talkgroup_id = p.talkgroup_id),
@@ -843,7 +852,7 @@ SELECT t.system_id, t.talkgroup_id, t.label, t.name, g.name AS tag, t.state, t.u
              WHERE m.system_id = t.system_id AND m.talkgroup_id = t.talkgroup_id
              ORDER BY x.sort_order, x.name)::text[] AS groups,
        t.delay_minutes, t.alert, t.led_colour, t.sort_order, t.fireground_channel, t.type, t.frequency,
-       t.created_at, t.updated_at, t.always_show,
+       t.created_at, t.updated_at, t.always_show, t.artwork, t.region,
        l.last_heard_at, COALESCE(n.calls, 0)::bigint AS calls_since
 FROM talkgroups t
 LEFT JOIN tags g ON g.id = t.tag_id
@@ -1065,7 +1074,7 @@ DELETE FROM listener_profiles WHERE issuer = sqlc.arg(issuer) AND subject = sqlc
 -- Reads for the audit log's "before" (issue #112, ADR 0029).
 
 -- name: GetGroup :one
-SELECT id, name, alert, led_colour, sort_order FROM groups WHERE id = sqlc.arg(id);
+SELECT id, name, alert, led_colour, sort_order, artwork FROM groups WHERE id = sqlc.arg(id);
 
 -- name: GetTag :one
 SELECT id, name, alert, led_colour, sort_order, always_show FROM tags WHERE id = sqlc.arg(id);
@@ -1149,3 +1158,83 @@ SELECT count(*) AS entries, min(at)::timestamptz AS oldest FROM audit_log;
 -- trigger lets through.
 SELECT p.deleted::bigint AS deleted, p.cutoff::timestamptz AS cutoff, p.days::integer AS days
 FROM audit_log_prune() p;
+
+-- Call artwork (R118-R123; issue #195, ADR 0061).
+
+-- name: PutArtwork :exec
+-- An image, by the SHA-256 of its bytes: the same picture is kept once.
+INSERT INTO artwork (id, content_type, size, data)
+VALUES (sqlc.arg(id), sqlc.arg(content_type), sqlc.arg(size), sqlc.arg(data))
+ON CONFLICT (id) DO NOTHING;
+
+-- name: GetArtwork :one
+SELECT id, content_type, size, data FROM artwork WHERE id = sqlc.arg(id);
+
+-- name: ExportArtwork :many
+-- Every image a talkgroup or a group has, by ID, for the setup's export.
+SELECT a.id, a.content_type, a.size, a.data FROM artwork a
+WHERE EXISTS (SELECT 1 FROM talkgroups t WHERE t.artwork = a.id)
+   OR EXISTS (SELECT 1 FROM groups g WHERE g.artwork = a.id)
+ORDER BY a.id;
+
+-- name: DeleteUnusedArtwork :execrows
+-- Images no talkgroup or group has any more, after a change.
+DELETE FROM artwork a
+WHERE NOT EXISTS (SELECT 1 FROM talkgroups t WHERE t.artwork = a.id)
+  AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.artwork = a.id);
+
+-- name: SetTalkgroupArtwork :execrows
+-- A talkgroup's own picture, or none. It doesn't review the talkgroup.
+UPDATE talkgroups SET artwork = sqlc.narg(artwork), updated_at = now()
+WHERE system_id = sqlc.arg(system_id) AND talkgroup_id = sqlc.arg(talkgroup_id);
+
+-- name: SetGroupArtwork :one
+UPDATE groups SET artwork = sqlc.narg(artwork) WHERE id = sqlc.arg(id)
+RETURNING id, name, alert, led_colour, sort_order, artwork;
+
+-- name: GetRegionMap :one
+SELECT credit, version, updated_at FROM region_map;
+
+-- name: SetRegionMap :exec
+UPDATE region_map SET credit = sqlc.arg(credit), version = sqlc.arg(version), updated_at = now();
+
+-- name: ListRegions :many
+SELECT name, geometry FROM regions ORDER BY name;
+
+-- name: RegionTalkgroups :many
+-- Each region, and how many talkgroups name it.
+SELECT r.name, count(t.talkgroup_id)::bigint AS talkgroups
+FROM regions r LEFT JOIN talkgroups t ON t.region = r.name
+GROUP BY r.name ORDER BY r.name;
+
+-- name: GetRegion :one
+SELECT name, geometry FROM regions WHERE name = sqlc.arg(name);
+
+-- name: PutRegion :exec
+INSERT INTO regions (name, geometry) VALUES (sqlc.arg(name), sqlc.arg(geometry))
+ON CONFLICT (name) DO UPDATE SET geometry = EXCLUDED.geometry
+WHERE regions.geometry IS DISTINCT FROM EXCLUDED.geometry;
+
+-- name: DeleteRegionsNotIn :execrows
+-- The regions a new upload leaves out. Their talkgroups are left with none.
+DELETE FROM regions WHERE NOT (name = ANY (sqlc.arg(names)::text[]));
+
+-- name: TalkgroupsLosingRegion :one
+-- How many talkgroups name a region a new upload leaves out.
+SELECT count(*)::bigint FROM talkgroups
+WHERE region IS NOT NULL AND NOT (region = ANY (sqlc.arg(names)::text[]));
+
+-- name: GateRegionMap :one
+-- The regions' credit and version, held with the catalogue at its
+-- generation: the map pictures' URLs carry the version.
+SELECT credit, version FROM region_map;
+
+-- name: GateRegions :many
+-- Every region's outline, for drawing a map: a public talkgroup's region,
+-- its neighbours and the land around it.
+SELECT name, geometry FROM regions ORDER BY name;
+
+-- name: GateArtwork :one
+-- An uploaded image, which the gate reads only for a picture a public
+-- talkgroup has (ADR 0061).
+SELECT content_type, data FROM artwork WHERE id = sqlc.arg(id);

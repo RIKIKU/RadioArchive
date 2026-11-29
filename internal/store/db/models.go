@@ -109,6 +109,14 @@ type Account struct {
 	AuthentikPending bool
 }
 
+type Artwork struct {
+	ID          string
+	ContentType string
+	Size        int32
+	Data        []byte
+	CreatedAt   pgtype.Timestamptz
+}
+
 type Attachment struct {
 	RecorderID int64
 	ShortName  string
@@ -162,6 +170,7 @@ type Group struct {
 	Alert     *string
 	LedColour *string
 	SortOrder int32
+	Artwork   *string
 }
 
 type Job struct {
@@ -217,6 +226,8 @@ type PublicTalkgroup struct {
 	SortOrder         int32
 	FiregroundChannel *int32
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 type Recorder struct {
@@ -231,6 +242,18 @@ type Recorder struct {
 	ClientSeenAt      pgtype.Timestamptz
 	LastCallAt        pgtype.Timestamptz
 	QuietAfterMinutes *int32
+}
+
+type Region struct {
+	Name     string
+	Geometry []byte
+}
+
+type RegionMap struct {
+	One       bool
+	Credit    string
+	Version   string
+	UpdatedAt pgtype.Timestamptz
 }
 
 type RejectedCall struct {
@@ -296,6 +319,8 @@ type Talkgroup struct {
 	Type              string
 	Frequency         *int64
 	AlwaysShow        bool
+	Artwork           *string
+	Region            *string
 }
 
 type TalkgroupGroup struct {

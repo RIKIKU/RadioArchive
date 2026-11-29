@@ -80,6 +80,32 @@ type CatalogueTalkgroup struct {
 	// window itself when it's never been heard.
 	Quiet        bool `json:"quiet"`
 	NotHeardDays int  `json:"not_heard_days,omitempty"`
+	// Artwork is the talkgroup's call picture (R118-R121; ADR 0061).
+	Artwork Artwork `json:"artwork"`
+}
+
+// Artwork is a talkgroup's picture: a square PNG or JPEG, at a URL
+// versioned by its content, so it's cached for good (R120). URL is the
+// picture in the light theme, DarkURL in the dark: the same URL for an
+// uploaded picture, which is one image in both. Alt says what it shows in
+// words, "" when the talkgroup's name beside it says it. Credit is the
+// map data's licence credit when the picture is a region's map, to show
+// where the picture is shown (R121), else null.
+type Artwork struct {
+	URL     string  `json:"url"`
+	DarkURL string  `json:"dark_url"`
+	Alt     string  `json:"alt"`
+	Credit  *string `json:"credit"`
+}
+
+func artworkOf(t gate.CatalogueTalkgroup) Artwork {
+	light, dark := t.ArtworkKeys()
+	out := Artwork{URL: ArtworkURL(light), DarkURL: ArtworkURL(dark), Alt: t.Picture.Alt}
+	if t.Picture.Credit != "" {
+		c := t.Picture.Credit
+		out.Credit = &c
+	}
+	return out
 }
 
 // Catalogue is GET /api/v1/catalogue: every public talkgroup in the
@@ -155,7 +181,7 @@ func systemsOf(c *gate.Catalogue) []CatalogueSystem {
 
 func talkgroupOf(c *gate.Catalogue, q *gate.Quiet, t gate.CatalogueTalkgroup) CatalogueTalkgroup {
 	out := CatalogueTalkgroup{ID: t.ID, Label: t.Label, Name: t.Name, Tag: t.Tag, Groups: t.Groups,
-		DelayMinutes: t.DelayMinutes, FiregroundChannel: t.Fireground}
+		DelayMinutes: t.DelayMinutes, FiregroundChannel: t.Fireground, Artwork: artworkOf(t)}
 	out.Quiet, out.NotHeardDays = q.Of(t)
 	if len(c.Systems) > 1 {
 		id := t.System.ID

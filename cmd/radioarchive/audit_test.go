@@ -1,16 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/oidcclient/oidctest"
 	"github.com/RIKIKU/RadioArchive/internal/server"
 )
@@ -57,6 +62,33 @@ func (w *auditWorld) importSetup(setup, plan string) (int, string) {
 	}
 	return w.do("POST", "/import", `{"plan":"`+plan+`","setup":`+setup+`}`)
 }
+
+// The artwork probes' picture, a made-up 64 px square PNG, with the ID
+// the server keeps it by, and the made-up regions' fixture with its
+// names (ADR 0061).
+var (
+	probePicture, probePictureID = func() (string, string) {
+		m := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+		for i := 3; i < len(m.Pix); i += 4 {
+			m.Pix[i-3], m.Pix[i] = 0x80, 0x80
+		}
+		var b bytes.Buffer
+		_ = png.Encode(&b, m)
+		im, err := artwork.Normalize(b.Bytes())
+		if err != nil {
+			panic(err)
+		}
+		return b.String(), im.ID
+	}()
+	probeRegions = func() string {
+		b, err := os.ReadFile("../../internal/artwork/testdata/regions.geojson")
+		if err != nil {
+			panic(err)
+		}
+		return string(b)
+	}()
+	probeRegionNames = `["District 1","District 2","District 3","District 4","District 5","District 6","District 7","District 8","District 9"]`
+)
 
 // importRename is an import renaming 1001.
 const importRename = `{"format":"radioarchive-setup","version":1,"systems":[{"id":1,"talkgroups":[{"id":1001,"name":"Dispatch Imported","state":"public"}]}]}`
@@ -158,6 +190,44 @@ var auditProbes = []auditProbe{
 		},
 		want:    auditWant{"group", "", "changed", "name", `"Northern brigades"`, `"Northern stations"`},
 		refused: func(w *auditWorld) (int, string) { return w.do("PATCH", "/groups/999999", `{"name":"Nobody"}`) }},
+	// Call artwork (ADR 0061): a talkgroup's and a group's picture, the
+	// regions and their credit.
+	{pattern: "PUT /api/v1/admin/systems/{system}/talkgroups/{talkgroup}/artwork",
+		change: func(w *auditWorld) (int, string) {
+			return w.do("PUT", "/systems/1/talkgroups/1001/artwork", probePicture)
+		},
+		want: auditWant{"talkgroup", "1/1001", "changed", "artwork", `null`, `"` + probePictureID + `"`},
+		refused: func(w *auditWorld) (int, string) {
+			return w.do("PUT", "/systems/1/talkgroups/1001/artwork", "not a picture")
+		}},
+	{pattern: "DELETE /api/v1/admin/systems/{system}/talkgroups/{talkgroup}/artwork",
+		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/systems/1/talkgroups/1001/artwork", "") },
+		want:    auditWant{"talkgroup", "1/1001", "changed", "artwork", `"` + probePictureID + `"`, `null`},
+		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/systems/1/talkgroups/1001/artwork", "") }}, // none left
+	{pattern: "PUT /api/v1/admin/groups/{group}/artwork",
+		change:  func(w *auditWorld) (int, string) { return w.do("PUT", "/groups/"+w.group+"/artwork", probePicture) },
+		want:    auditWant{"group", "", "changed", "artwork", `null`, `"` + probePictureID + `"`},
+		refused: func(w *auditWorld) (int, string) { return w.do("PUT", "/groups/999999/artwork", probePicture) }},
+	{pattern: "DELETE /api/v1/admin/groups/{group}/artwork",
+		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/groups/"+w.group+"/artwork", "") },
+		want:    auditWant{"group", "", "changed", "artwork", `"` + probePictureID + `"`, `null`},
+		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/groups/"+w.group+"/artwork", "") }},
+	{pattern: "PUT /api/v1/admin/regions",
+		change:  func(w *auditWorld) (int, string) { return w.do("PUT", "/regions", probeRegions) },
+		want:    auditWant{"regions", "regions", "changed", "regions", `[]`, probeRegionNames},
+		refused: func(w *auditWorld) (int, string) { return w.do("PUT", "/regions", `{"type":"Feature"}`) }},
+	{pattern: "PATCH /api/v1/admin/regions",
+		change: func(w *auditWorld) (int, string) {
+			return w.do("PATCH", "/regions", `{"credit":"Map data: made up, CC BY 4.0"}`)
+		},
+		want: auditWant{"regions", "regions", "changed", "credit", `""`, `"Map data: made up, CC BY 4.0"`},
+		refused: func(w *auditWorld) (int, string) {
+			return w.do("PATCH", "/regions", `{"credit":"`+strings.Repeat("x", 301)+`"}`)
+		}},
+	{pattern: "DELETE /api/v1/admin/regions",
+		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/regions", "") },
+		want:    auditWant{"regions", "regions", "changed", "regions", probeRegionNames, `[]`},
+		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/regions", "") }}, // none left
 	{pattern: "PATCH /api/v1/admin/tags/{tag}",
 		change: func(w *auditWorld) (int, string) {
 			return w.do("PATCH", "/tags/"+w.tagID("dispatch"), `{"led_colour":"blue"}`)

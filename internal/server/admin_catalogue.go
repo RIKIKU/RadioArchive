@@ -96,13 +96,28 @@ type Label struct {
 	// AlwaysShow is a tag's only: its talkgroups are never quiet (R115;
 	// ADR 0054). Absent for a group.
 	AlwaysShow *bool `json:"always_show,omitempty"`
+	// Artwork is a group's only: its picture's ID, an agency's logo, which
+	// its talkgroups with no picture or region of their own show (ADR
+	// 0061). Absent for none, and for a tag.
+	Artwork *string `json:"artwork,omitempty"`
 }
 
 func labelOf(id int64, name string, alert, led *string, sort int32) Label {
 	return Label{ID: id, Name: name, Alert: alert, LEDColour: led, SortOrder: sort}
 }
 
-func groupLabel(g db.Group) Label { return labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder) }
+func groupLabel(g db.Group) Label {
+	l := labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder)
+	l.Artwork = g.Artwork
+	return l
+}
+
+// groupFields are a group's editable fields: a label's, and its picture,
+// as an uploaded picture's ID, or null for none.
+type groupFields struct {
+	labelFields
+	Artwork optional[string] `json:"artwork"`
+}
 
 // tagLabel is a tag, always show included.
 func tagLabel(t db.Tag) Label {
@@ -150,20 +165,31 @@ func (a *Admin) listGroups(r *http.Request, _ string) (int, any, error) {
 	}
 	out := make([]Label, 0, len(rows))
 	for _, g := range rows {
-		out = append(out, labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder))
+		out = append(out, groupLabel(g))
 	}
 	return http.StatusOK, out, nil
 }
 
+// groupErr explains a group's picture that isn't one, else as nameTaken.
+func groupErr(err error, name *string) error {
+	if code, constraint := pgCode(err); code == "23503" && constraint == "groups_artwork_fkey" {
+		return refuseAdmin(http.StatusBadRequest, "unknown_artwork", "No picture has that ID. Upload one with PUT …/artwork.")
+	}
+	return nameTaken(err, "group", name)
+}
+
 func (a *Admin) createGroup(r *http.Request, who string) (int, any, error) {
-	var in labelFields
+	var in groupFields
 	if err := decode(r, &in); err != nil {
 		return 0, nil, err
 	}
 	if err := in.check("group", true); err != nil {
 		return 0, nil, err
 	}
-	p := db.CreateGroupParams{Name: *in.Name, Alert: in.Alert.Value, LedColour: in.LEDColour.Value}
+	if err := checkArtworkID(in.Artwork.Value); err != nil {
+		return 0, nil, err
+	}
+	p := db.CreateGroupParams{Name: *in.Name, Alert: in.Alert.Value, LedColour: in.LEDColour.Value, Artwork: in.Artwork.Value}
 	if in.SortOrder != nil {
 		p.SortOrder = *in.SortOrder
 	}
@@ -171,9 +197,9 @@ func (a *Admin) createGroup(r *http.Request, who string) (int, any, error) {
 	err := a.audited(r, func(q *db.Queries, au *store.Audit) error {
 		g, err := q.CreateGroup(r.Context(), p)
 		if err != nil {
-			return nameTaken(err, "group", in.Name)
+			return groupErr(err, in.Name)
 		}
-		out = labelOf(g.ID, g.Name, g.Alert, g.LedColour, g.SortOrder)
+		out = groupLabel(g)
 		return au.Record(store.Change{Kind: store.AuditGroup, Thing: strconv.FormatInt(g.ID, 10), Label: g.Name, After: out})
 	})
 	if err != nil {
@@ -205,8 +231,16 @@ func (a *Admin) patchLabel(r *http.Request, kind string, id int64, get func(*db.
 		if errors.Is(err, pgx.ErrNoRows) {
 			return notFound
 		}
+		if err != nil && kind == store.AuditGroup {
+			return groupErr(err, name)
+		}
 		if err != nil {
 			return nameTaken(err, kind, name)
+		}
+		if !equalPtr(was.Artwork, out.Artwork) {
+			if _, err := q.DeleteUnusedArtwork(r.Context()); err != nil {
+				return dbErr("artwork", err)
+			}
 		}
 		return au.Record(store.Change{Kind: kind, Thing: thing, Label: out.Name, Before: was, After: out})
 	})
@@ -218,11 +252,14 @@ func (a *Admin) patchGroup(r *http.Request, who string) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	var in labelFields
+	var in groupFields
 	if err := decode(r, &in); err != nil {
 		return 0, nil, err
 	}
 	if err := in.check("group", false); err != nil {
+		return 0, nil, err
+	}
+	if err := checkArtworkID(in.Artwork.Value); err != nil {
 		return 0, nil, err
 	}
 	ctx := r.Context()
@@ -233,7 +270,8 @@ func (a *Admin) patchGroup(r *http.Request, who string) (int, any, error) {
 		},
 		func(q *db.Queries) (Label, error) {
 			g, err := q.UpdateGroup(ctx, db.UpdateGroupParams{ID: id, Name: in.Name, SortOrder: in.SortOrder,
-				SetAlert: in.Alert.Set, Alert: in.Alert.Value, SetLedColour: in.LEDColour.Set, LedColour: in.LEDColour.Value})
+				SetAlert: in.Alert.Set, Alert: in.Alert.Value, SetLedColour: in.LEDColour.Set, LedColour: in.LEDColour.Value,
+				SetArtwork: in.Artwork.Set, Artwork: in.Artwork.Value})
 			return groupLabel(g), err
 		}, in.Name)
 	if err != nil {
