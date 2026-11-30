@@ -200,6 +200,13 @@ var a10Probes = map[string][]a10Probe{
 			return r
 		}},
 	},
+	// The live fireground list (R124) names no call: every probe gets the
+	// same list, which TestIntegrationA10 checks holds 41 alone, never
+	// hidden 1003's 43 or ignored 1005's 45.
+	"GET " + public.FiregroundAvailablePath: {
+		{"the list", func(f *a10World, _ string) *http.Request { return f.req("GET", public.FiregroundAvailablePath, "") }},
+		{"HEAD", func(f *a10World, _ string) *http.Request { return f.req("HEAD", public.FiregroundAvailablePath, "") }},
+	},
 }
 
 // firegrounds asks the several-number fireground lookup for ns.
@@ -769,6 +776,13 @@ func TestIntegrationA10(t *testing.T) {
 				}
 			})
 		}
+	}
+
+	// The live fireground list holds public 1002's 41 alone: hidden 1003's
+	// 43 and ignored 1005's 45 aren't there (R124).
+	if a := do(t, f.req("GET", public.FiregroundAvailablePath, "")); a.status != 200 ||
+		!slices.Equal(decodeJSON[public.FiregroundAvailable](t, a.body).Channels, []int32{41}) {
+		t.Errorf("the live fireground list: %s", a)
 	}
 
 	// Nothing was deleted to hide them: the admin API still plays every

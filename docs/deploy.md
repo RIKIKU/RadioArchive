@@ -123,6 +123,7 @@ To keep the radio private for a while, for example behind Authentik's forward au
 - `/api/v1/recorder/`, which recorder clients reach with their client key and no browser;
 - `/healthz`, if anything checks it from outside;
 - `/.well-known/assetlinks.json`, if `ANDROID_APP_LINKS` is set ([Android App Links](#android-app-links)). Android fetches it with no sign-in and refuses a redirect, so a gate's redirect to its sign-in page breaks the app's links.
+- `/api/v1/fireground/available`, only if PagerArchive reaches the radio through the gated proxy. It's better to give PagerArchive the radio's internal address instead ([PagerArchive's Listen links](#pagerarchives-listen-links)).
 
 Everything else, the live socket and zips included, can sit behind the gate. A gate that signs people in to the same Authentik as the radio means one sign-in: the radio's own **Sign in** then completes without a second password. A recorder host on your network can skip the proxy and reach the API directly, through a port that serves only `/api/v1/recorder/`.
 
@@ -342,6 +343,18 @@ For example, for `radio.example.org` (its `APP_URL`) beside `pager.example.org`:
 PAGERARCHIVE_URL=https://pager.example.org
 LOOK_COOKIE_DOMAIN=example.org
 ```
+
+### PagerArchive's Listen links
+
+PagerArchive's **Listen** button links only to fireground channels the radio has live now. Its server reads them from the radio's `GET /api/v1/fireground/available` (`SPEC.md` R124):
+
+```json
+{"channels":[41,508],"as_of":"2026-12-01T09:30:00Z"}
+```
+
+`channels` is the fireground channel numbers of public talkgroups that aren't quiet, ascending; `as_of` is when quiet was worked out, in UTC. A hidden, ignored or unknown number is never there. The path needs no sign-in or token and is publicly cacheable for a minute (`Cache-Control: public, max-age=60`).
+
+PagerArchive asks from its server, never the browser, at the address its `RADIOARCHIVE_INTERNAL_URL` names: the radio's API on a Docker network both apps' containers join, such as `http://radioarchive:8080` on the network your reverse proxy shares with them, if the API is on it under that name. That request never passes a sign-in gate in front of the radio, so nothing here changes for it. If PagerArchive must use the radio's public address instead, let `/api/v1/fireground/available` through the gate ([Behind a sign-in gate](#behind-a-sign-in-gate)). Its requests count against the public API's limits as one client; PagerArchive caches the list for a few minutes, far below them.
 
 ### Only PagerArchive's users
 

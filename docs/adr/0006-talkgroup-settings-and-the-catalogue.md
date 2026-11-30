@@ -76,6 +76,8 @@ The public package keeps the encoded catalogue for the catalogue it was built fr
 
 **Amended by [ADR 0057](0057-several-fireground-channels-in-one-link.md) (2026-11-28):** a link may name several channels, `?fireground=508&fireground=540`, of which the first 10 values are read. The page looks them all up in one request, `GET /api/v1/fireground?n=508&n=540`, which reads each number as above, answers `200` with the public talkgroups among them in the order asked, each once, and leaves the rest out without a trace, so a hidden number's presence changes nothing in the answer. The page now uses it for a single number too; the single-number endpoint is unchanged.
 
+**Added by [issue #217](https://github.com/RIKIKU/RadioArchive/issues/217) (2026-12-01; SPEC R124):** `GET /api/v1/fireground/available` lists every number a public talkgroup that isn't quiet has, `{"channels":[...],"as_of":"..."}`, for PagerArchive's Listen links. It reads the same catalogue and the same quiet read (`Catalogue.FiregroundsAvailable`), and is the one public answer cached over HTTP, `public, max-age=60`.
+
 A duplicate number is refused in the admin API with `409 fireground_channel_taken`, naming the talkgroup that has it: `Fireground channel 41 is already talkgroup 1002 "Fireground 41" in system EX.` The check runs in the edit's transaction; a race between two edits is caught by the unique index and answered the same way.
 
 ## What a listener sees of systems (R15)

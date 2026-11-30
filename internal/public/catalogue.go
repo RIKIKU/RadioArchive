@@ -15,7 +15,8 @@ import (
 // R22, R24, R42, R74, R77, R101; ADR 0006). Each reads the gate's
 // catalogue, which holds public talkgroups only, and each answer is
 // Cache-Control: no-store, so hiding a talkgroup takes effect at the next
-// request.
+// request. The one exception is the live fireground list (R124), cacheable
+// for a minute.
 
 // Paths of the catalogue.
 const (
@@ -30,7 +31,18 @@ const (
 	// FiregroundsPath finds the talkgroups with several fireground channel
 	// numbers at once: ?n=508&n=540 (ADR 0057).
 	FiregroundsPath = "/api/v1/fireground"
+	// FiregroundAvailablePath lists the fireground channel numbers live
+	// now (R124), for PagerArchive's Listen links. Its literal last segment
+	// is more specific than FiregroundPath's {number}, so it's never read
+	// as a number.
+	FiregroundAvailablePath = "/api/v1/fireground/available"
 )
+
+// FiregroundAvailableCache is how long the live fireground list may be
+// cached (R124): unlike the catalogue's answers, it's publicly cacheable
+// for a minute, as the owner decided, since it holds only numbers of
+// talkgroups listeners can already see.
+const FiregroundAvailableCache = "public, max-age=60"
 
 // FiregroundURL is the path that looks up a fireground channel number.
 func FiregroundURL(number string) string { return "/api/v1/fireground/" + number }
@@ -155,6 +167,28 @@ type FiregroundResponse struct {
 type FiregroundsResponse struct {
 	Systems    []CatalogueSystem    `json:"systems,omitempty"`
 	Talkgroups []CatalogueTalkgroup `json:"talkgroups"`
+}
+
+// FiregroundAvailable is GET /api/v1/fireground/available (R124): the
+// fireground channel numbers of public talkgroups that aren't quiet, in
+// ascending order, and when quiet was worked out (RFC 3339, UTC). A hidden,
+// ignored or unknown number is simply not there, so the answer with one is
+// byte for byte the answer without it (R33).
+type FiregroundAvailable struct {
+	Channels []int32 `json:"channels"`
+	AsOf     string  `json:"as_of"`
+}
+
+// availableBody keeps the live fireground list's encoded answer for the
+// catalogue and quiet read it was made from: each request then costs the
+// catalogue's generation check and nothing more, until a talkgroup changes
+// or quiet is read again (at most every 30 s, or at once when a quiet
+// talkgroup is heard).
+type availableBody struct {
+	mu    sync.Mutex
+	of    *gate.Catalogue
+	quiet *gate.Quiet
+	body  []byte
 }
 
 // zoneName is a time zone's IANA name. Go names the zone TZ set "Local", so
@@ -297,6 +331,28 @@ func (a *API) fireground(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, FiregroundResponse{Systems: systemsOf(c), Talkgroup: talkgroupOf(c, q, t)})
+}
+
+// firegroundAvailable lists the fireground channels live now (R124). It's
+// public, needs no sign-in or token, and may be cached for a minute.
+func (a *API) firegroundAvailable(w http.ResponseWriter, r *http.Request) {
+	c, q, err := a.catalogueAndQuiet(r)
+	if err != nil {
+		a.failed(w, r, err)
+		return
+	}
+	a.avail.mu.Lock()
+	defer a.avail.mu.Unlock()
+	if a.avail.of != c || a.avail.quiet != q {
+		b, err := json.Marshal(FiregroundAvailable{Channels: c.FiregroundsAvailable(q),
+			AsOf: q.At.UTC().Format(time.RFC3339)})
+		if err != nil {
+			a.failed(w, r, err)
+			return
+		}
+		a.avail.of, a.avail.quiet, a.avail.body = c, q, append(b, '\n')
+	}
+	writeBodyCached(w, http.StatusOK, a.avail.body, FiregroundAvailableCache)
 }
 
 // firegrounds looks up the first MaxFiregrounds values of ?n=, each read

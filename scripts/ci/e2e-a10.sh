@@ -254,6 +254,13 @@ but 99 answers
 $unknown"
 done
 
+# The live fireground list (R124): 41 alone, never hidden 1003's 43, and
+# publicly cacheable for a minute, with no sign-in.
+live=$(answer GET /api/v1/fireground/available)
+echo "$live" | grep -q '^HTTP/1.1 200' || fail "the live fireground list: $live"
+echo "$live" | grep -q '"channels":\[41\],"as_of":"20[0-9-]*T[0-9:]*Z"' || fail "the live fireground list isn't 41 alone: $live"
+grep -iq '^cache-control: public, max-age=60' "$media/h" || fail "the live fireground list's Cache-Control"
+
 # Recent calls and search (R46, ADR 0013) over the fixture's calls: the
 # public call is listed and none of 1003's, and a filter naming 1003
 # answers byte for byte as one naming a talkgroup that doesn't exist. (The

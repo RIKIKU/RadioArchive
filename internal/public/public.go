@@ -72,6 +72,7 @@ type API struct {
 	routes []Route
 	pages  []Page
 	cat    catalogueBody
+	avail  availableBody
 	loc    *time.Location
 }
 
@@ -101,6 +102,7 @@ func New(g *gate.Gate, log *slog.Logger, opts ...Option) *API {
 	a.handle("GET "+SearchPath, LimitRequests, a.search)
 	a.handle("GET "+FiregroundPath, LimitRequests, a.fireground)
 	a.handle("GET "+FiregroundsPath, LimitRequests, a.firegrounds)
+	a.handle("GET "+FiregroundAvailablePath, LimitRequests, a.firegroundAvailable)
 	a.handle("GET "+UnitSearchPath, LimitRequests, a.unitSearch)
 	a.handle("GET "+ArtworkPath, LimitRequests, a.artwork)
 	a.handle("GET "+LivePath, LimitLive, a.live)
@@ -138,9 +140,15 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 // writeBody answers with an encoded JSON body, never cached (R74).
 func writeBody(w http.ResponseWriter, code int, b []byte) {
+	writeBodyCached(w, code, b, "no-store")
+}
+
+// writeBodyCached answers with an encoded JSON body and cacheControl. Only
+// the live fireground list is cacheable (R124).
+func writeBodyCached(w http.ResponseWriter, code int, b []byte, cacheControl string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
-	h.Set("Cache-Control", "no-store")
+	h.Set("Cache-Control", cacheControl)
 	h.Set("Content-Length", fmt.Sprint(len(b)))
 	w.WriteHeader(code)
 	_, _ = w.Write(b)
