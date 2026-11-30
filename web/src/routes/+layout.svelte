@@ -26,6 +26,7 @@
 	import { compareSets, indexOf, type Catalogue, type Index } from '#lib/listening/set.ts';
 	import SetDifferences from '#lib/listening/SetDifferences.svelte';
 	import { Account } from '#lib/account/account.svelte.ts';
+	import { hopURL, mark, mayCheck } from '#lib/account/silent.ts';
 	import { basketState } from '#lib/basket/state.svelte.ts';
 	import { dockIcons } from '#lib/audio/icons.ts';
 	import type { Profile } from '#lib/account/profile.ts';
@@ -138,9 +139,32 @@
 	});
 	const compared = $derived(offerIx && acct.offer ? compareSets(offerIx, acct.offer.talkgroups, listening.saved) : undefined);
 
+	// The silent sign-in check (R103; ADR 0066): beside PagerArchive, at a
+	// browser session's first page, once the account says nobody's signed
+	// in, one prompt=none hop to Authentik and back to this address. The
+	// page under the frame waits for the account's answer, so a link's
+	// parameters (a fireground link's, a share or a call link's) are read
+	// once, after the hop, never before it as well. Listening is never held
+	// up longer: an account slow to answer, or listening already started,
+	// means no hop.
+	let checking = $state(
+		mayCheck({ combined: !!document.documentElement.dataset.pagerarchiveUrl, cookie: document.cookie, pathname: location.pathname, search: location.search }) &&
+			mark(document, location.protocol === 'https:')
+	);
+
 	onMount(() => {
 		readNotice();
-		void acct.load();
+		const loaded = acct.load();
+		if (!checking) return;
+		const giveUp = setTimeout(() => (checking = false), 3000);
+		void loaded.then(() => {
+			clearTimeout(giveUp);
+			if (checking && acct.mode === 'signed-out' && acct.signin && player.phase === 'stopped') {
+				location.replace(hopURL(location.pathname, location.search, location.hash));
+				return;
+			}
+			checking = false;
+		});
 	});
 
 	const n = (x: number) => x.toLocaleString('en-AU');
@@ -282,7 +306,7 @@
 		<p class="alert" role="alert">Couldn't clear your account just now. Try again in a minute.</p>
 	{/if}
 
-	{@render children()}
+	{#if !checking}{@render children()}{/if}
 	<!-- Room at the page's foot for the feed's notices while one is shown,
 	     so the end of the page can always be scrolled out from under it. -->
 	{#if noticeRoom}<div class="notice-room" aria-hidden="true" style:height="{noticeRoom}px"></div>{/if}

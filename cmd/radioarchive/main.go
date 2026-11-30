@@ -81,6 +81,7 @@
 // Beside PagerArchive (SPEC.md R102, R104; ADR 0056), each unset standalone:
 //
 //	PAGERARCHIVE_URL        PagerArchive's public URL: the app switcher in the top bar
+//	                        and the silent sign-in check, once a browser session (R103)
 //	PAGERARCHIVE_NAME       the switcher's name for it (default Pager)
 //	LOOK_COOKIE_DOMAIN      the parent domain the apps share the look cookie on, such
 //	                        as example.org for radio.example.org; APP_URL must be in it
@@ -294,6 +295,7 @@ func serve(log *slog.Logger) error {
 // The metrics (ADR 0040) are at /metrics, for the bearer of metricsToken;
 // with none, /metrics answers 404.
 func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate.Gate, job *retention.Job, sc signInConfig, lc limits.Config, ops operations) (*server.API, *account.Service, *server.Admin, error) {
+	sc.silent = ops.combined.PagerArchiveURL != ""
 	acc, err := sc.service(g, st, log)
 	if err != nil {
 		return nil, nil, nil, err

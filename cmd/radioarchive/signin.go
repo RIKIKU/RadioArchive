@@ -36,6 +36,10 @@ type signInConfig struct {
 	// switching users off and on and deleting them. "" for none. Sent only
 	// to Authentik, never logged.
 	apiToken string
+	// silent is PAGERARCHIVE_URL being set: the page's silent prompt=none
+	// check at each browser session's first visit is honoured (R103; ADR
+	// 0066). Standalone, a silent=1 asks for an ordinary sign-in.
+	silent bool
 }
 
 func (c signInConfig) on() bool { return c.authentikURL != nil }
@@ -184,5 +188,6 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 		// deleting an account deletes its user there too. (The combined
 		// deployment, M7, leaves PagerArchive's users.)
 		DeleteAuthentikUsers: true,
+		SilentSignIn:         c.silent,
 	})
 }
