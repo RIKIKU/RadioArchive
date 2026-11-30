@@ -8,7 +8,7 @@
 // scripts/ci/e2e-web.sh runs these on their own, one at a time (they share
 // the one recorder). Their titles carry @live, which picks them out.
 import { test, expect } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { audible, bursts, display, dock, heard, listen, playedFrom, seconds, sendCalls, tone, waiting } from './live.ts';
 
 const paths = ['webcodecs', 'wasm'] as const;
@@ -133,7 +133,7 @@ test('@live the dock while a call plays and another waits: axe at phone and desk
 		]);
 		await expect(display(page).locator('.name')).toHaveText('Dispatch North', { timeout: 15_000 });
 		await expect(display(page).locator('.queued')).toHaveText('1 queued', { timeout: 10_000 });
-		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		const results = await analyze(page);
 		expect(results.violations).toEqual([]);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		await sending;

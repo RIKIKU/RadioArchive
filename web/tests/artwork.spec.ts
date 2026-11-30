@@ -8,7 +8,7 @@
 // scripts/ci/e2e-web.sh runs them one at a time. Each puts back what it
 // changed.
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { signIn } from './admin.ts';
@@ -32,7 +32,7 @@ async function artworkOf(request: APIRequestContext, id: number): Promise<Catalo
 async function axe(page: Page, what: string) {
 	for (const theme of ['light', 'dark']) {
 		await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		const results = await analyze(page);
 		expect(results.violations, `${what}, ${theme}`).toEqual([]);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth), `${what}: no sideways scroll`).toBeLessThanOrEqual(page.viewportSize()!.width);
 	}

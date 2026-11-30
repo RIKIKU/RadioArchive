@@ -8,7 +8,7 @@
 // hidden since it was added, Add to basket in now playing and Play all are
 // basket-live.spec.ts's (@live).
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { readFileSync } from 'node:fs';
 import { zipEntry, zipNames } from './zip.ts';
 
@@ -264,7 +264,7 @@ test('axe: the basket with conversations, countdowns, an unavailable call and a 
 					[look, theme]
 				);
 				await expect(page.locator('.countdown').first()).toHaveText(/^deleted in \d+ days$/);
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+				const results = await analyze(page);
 				expect(results.violations, `${look} ${theme}, ${width} px`).toEqual([]);
 				expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 				if (shots) {
@@ -282,6 +282,6 @@ test('axe: the basket with conversations, countdowns, an unavailable call and a 
 	await page.evaluate((k) => localStorage.removeItem(k), KEY);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'Your basket is empty' })).toBeVisible();
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const results = await analyze(page);
 	expect(results.violations).toEqual([]);
 });

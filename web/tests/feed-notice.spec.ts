@@ -10,7 +10,7 @@
 // welcome, the notice if it's on, then "listening" once the set comes.
 // No recorder has to go deaf, so these aren't @live.
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const NOTICE = "Some talkgroups aren't being received right now.";
 const KEY = 'radioarchive.recorder-notice-dismissed';
@@ -224,7 +224,7 @@ test('axe: the recorder notice in both looks and both themes at 375 px and 1,280
 					},
 					[look, theme]
 				);
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+				const results = await analyze(page, { tags: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'], hold: true });
 				expect(results.violations, `${look} ${theme}, ${width} px`).toEqual([]);
 				// Above the dock and the bottom bar, inside the screen, no sideways scroll.
 				const box = (await page.locator('.notice-place').boundingBox())!;

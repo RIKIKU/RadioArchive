@@ -4,7 +4,7 @@
 // page, and axe-core on the Listen page and its picker in both looks and
 // both themes at phone and desktop widths (A36 for this page).
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const looks = ['harbour', 'console'] as const;
 const themes = ['light', 'dark'] as const;
@@ -104,7 +104,7 @@ test('R74: robots.txt keeps crawlers out, and nothing is indexed', async ({ requ
 async function axe(page: Page, width: number) {
 	// Nothing wider than the screen.
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const results = await analyze(page);
 	expect(results.violations).toEqual([]);
 }
 

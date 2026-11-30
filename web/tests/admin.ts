@@ -5,7 +5,7 @@
 // the fixture's admin or as a listener; the looks; axe; and the pull
 // request's screenshots.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 export const looks = ['harbour', 'console'] as const;
 export const themes = ['light', 'dark'] as const;
@@ -114,7 +114,7 @@ export async function inLook(page: Page, look: string, theme: string) {
 export async function axe(page: Page, width: number) {
 	// Nothing wider than the screen.
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const results = await analyze(page);
 	expect(results.violations).toEqual([]);
 }
 

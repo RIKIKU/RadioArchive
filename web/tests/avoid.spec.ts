@@ -5,7 +5,7 @@
 //
 // scripts/ci/e2e-web.sh runs these with the playback tests, one at a time.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { display, dock, firstOf, heard, listen, playedFrom, seconds, sendCalls, tone } from './live.ts';
 
 const SAVED = 'radioarchive.listening-set';
@@ -158,7 +158,7 @@ test('@live A48: Avoid turns the talkgroup playing off, skips its call and takes
 		}
 		for (const theme of ['light', 'dark']) {
 			await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-			const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+			const results = await analyze(page, { hold: true });
 			expect(results.violations, theme).toEqual([]);
 		}
 		const undo = toast(page).getByRole('button', { name: 'Undo: turn Dispatch North back on' });

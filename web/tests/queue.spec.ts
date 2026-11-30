@@ -9,7 +9,7 @@
 //
 // scripts/ci/e2e-web.sh runs these with the playback tests, one at a time.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { display, dock, firstOf, heard, listen, playedFrom, recorderDeaf, seconds, sendCalls, setTalkgroup, stopListening, tone } from './live.ts';
 
 const NOTICE = "Some talkgroups aren't being received right now.";
@@ -313,7 +313,7 @@ test('@live the dock playing, with a queue, with hold on and with the recorder n
 							[look, theme]
 						);
 						if (state === 'playing') await expect(display(page).locator('.led')).toHaveCSS('background-color', navy[`${look}-${theme}`]);
-						const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+						const results = await analyze(page);
 						expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 						expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 						if (shots) {

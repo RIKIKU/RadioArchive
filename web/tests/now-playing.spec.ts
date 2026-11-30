@@ -8,7 +8,7 @@
 //
 // scripts/ci/e2e-web.sh runs these with the playback tests, one at a time.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { display, dock, firstOf, heard, listen, playedFrom, seconds, sendCalls, stopListening, tone, waiting } from './live.ts';
 
 const height = async (page: Page, what = display(page)) => (await what.boundingBox())!.height;
@@ -45,7 +45,7 @@ async function startedOf(page: Page, callId: string) {
 async function axe(page: Page, what: string) {
 	for (const theme of ['light', 'dark']) {
 		await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		const results = await analyze(page);
 		expect(results.violations, `${what}, ${theme}`).toEqual([]);
 		const width = page.viewportSize()!.width;
 		expect(await page.evaluate(() => document.documentElement.scrollWidth), `${what}: no sideways scroll`).toBeLessThanOrEqual(width);

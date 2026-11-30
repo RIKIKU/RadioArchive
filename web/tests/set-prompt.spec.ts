@@ -8,7 +8,7 @@
 // account are served in place of the API's, so no sign-in is needed: the
 // account's real round trip is web/signin-tests/a33.spec.ts's.
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const SAVED = 'radioarchive.listening-set';
 const LINKED = 'radioarchive.account';
@@ -86,7 +86,7 @@ async function inViewUnscrolled(page: Page, control: Locator) {
 async function axe(page: Page, what: string) {
 	for (const theme of ['light', 'dark']) {
 		await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		const results = await analyze(page);
 		expect(results.violations, `${what}, ${theme}`).toEqual([]);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth), `${what}: no sideways scroll`).toBeLessThanOrEqual(page.viewportSize()!.width);
 	}

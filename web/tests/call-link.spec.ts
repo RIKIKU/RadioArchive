@@ -8,7 +8,7 @@
 // UTC. A16 itself, which follows a call through its life, and Share from
 // now playing, are call-link-live.spec.ts's (@live).
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const ZONE = 'Australia/Melbourne';
 const NEVER = '6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f';
@@ -172,7 +172,7 @@ test('axe: an ended, an in-progress and an unavailable call, in both looks and b
 						[look, theme]
 					);
 					await ready();
-					const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+					const results = await analyze(page);
 					expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 					expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state} at ${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 					if (shots) {

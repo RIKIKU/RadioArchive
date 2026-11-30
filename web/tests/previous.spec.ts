@@ -6,7 +6,7 @@
 //
 // scripts/ci/e2e-web.sh runs these with the playback tests, one at a time.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { display, dock, firstOf, heard, listen, playedFrom, seconds, sendCalls, tone } from './live.ts';
 
 const previous = (page: Page) => dock(page).getByRole('button', { name: 'Previous' });
@@ -178,7 +178,7 @@ async function barChecks(page: Page, shots: string) {
 					},
 					[look, theme]
 				);
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+				const results = await analyze(page);
 				expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 				if (shots) {
