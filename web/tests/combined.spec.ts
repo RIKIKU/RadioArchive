@@ -129,6 +129,15 @@ test.describe('beside PagerArchive @combined', () => {
 					await expect(sw).toHaveText('Pager');
 					await expect(sw).toHaveAttribute('href', PAGER);
 					await expect(sw).not.toHaveAttribute('target', /./);
+					// PagerArchive's icon, a pager, in place of the exchange icon
+					// (ArchiveUx 0.8.0), its name the tooltip. Phones: the icon
+					// alone, in a square; desktops: the icon and the name.
+					await expect(sw).toHaveAttribute('title', 'Pager');
+					await expect(sw.locator('svg')).toBeVisible();
+					await expect(sw.locator('svg path').first()).toHaveAttribute('d', /^M3 7a2 2 0 0 1 2 -2h14/);
+					const box = (await sw.boundingBox())!;
+					if (width < 768) expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1);
+					else expect(box.width).toBeGreaterThan(box.height * 1.5);
 					// In the top bar, before the account menu, on desktops and phones.
 					const top = page.locator('header.top');
 					await expect(top.getByRole('link', { name: 'Switch to Pager' })).toBeVisible();
