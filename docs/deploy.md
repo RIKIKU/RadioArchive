@@ -372,7 +372,7 @@ The steps, in this order. **PagerArchive's files are its operator's.** Steps 2 a
    docker network create archive
    ```
 
-2. **PagerArchive's Authentik joins `archive` and gets the radio's settings.** In PagerArchive's `compose.override.yaml`:
+2. **PagerArchive's Authentik joins `archive` and gets the radio's settings.** In PagerArchive's `compose.override.yaml` (merge it with what's there):
 
    ```yaml
    x-radioarchive: &radioarchive
@@ -401,11 +401,10 @@ The steps, in this order. **PagerArchive's files are its operator's.** Steps 2 a
 
    Its `radioarchive-pagerarchive-user` mapping puts the `pagerarchive_user` claim in tokens. **Apply it before the radio runs a release that checks the claim** ([Only PagerArchive's users](#only-pagerarchives-users)): until then, everyone but radio admins is refused. Re-apply it when a radio release changes it: copy it again and recreate both.
 
-4. **The radio's `.env`**: the overlay, the switch, and only these settings. The Authentik-only ones (`AUTHENTIK_SECRET_KEY`, `AUTHENTIK_DB_PASSWORD`, `AUTHENTIK_ADMIN_*`, `SMTP_*`) can be left out:
+4. **The radio's `.env`**, from `env.example` as for a standalone install, with the overlay named and these settings:
 
    ```sh
    COMPOSE_FILE=compose.yaml:deploy/release/compose.combined.yaml:compose.override.yaml
-   OWN_AUTHENTIK=0
    APP_URL=https://radio.example.org
    AUTHENTIK_URL=https://auth.example.org        # PagerArchive's Authentik
    OIDC_CLIENT_SECRET=...                        # as RA_OIDC_CLIENT_SECRET in step 2
@@ -415,7 +414,18 @@ The steps, in this order. **PagerArchive's files are its operator's.** Steps 2 a
    INITIAL_ADMIN_EMAIL=you@example.org           # one of PagerArchive's users
    ```
 
-   Leave `compose.override.yaml` out of `COMPOSE_FILE` if you have none. With `COMPOSE_FILE` set, Compose reads only the files it names, so name the override there when you have one. Every `docker compose` in the folder then reads all of them, and so does the [automatic upgrade](#automatic-upgrades). `OWN_AUTHENTIK=0` runs no `authentik-*` even without the overlay; never set it standalone. `AUTHENTIK_API_TOKEN` is optional, as in step 2. The override keeps only your site's own changes, such as the [monitoring network](#monitoring) or the recordings' disk.
+   - **The override in `COMPOSE_FILE`:** leave `compose.override.yaml` out if you have none. With `COMPOSE_FILE` set, Compose reads only the files it names, so name the override there when you have one. Every `docker compose` in the folder then reads all of them, and so does the [automatic upgrade](#automatic-upgrades).
+   - **The Authentik-only settings** (`AUTHENTIK_SECRET_KEY`, `AUTHENTIK_DB_PASSWORD`, `AUTHENTIK_ADMIN_*`, `SMTP_HOST`, `SMTP_FROM`) are unused, because the radio's own Authentik is off. `compose.yaml` still asks for them: Compose checks each file's required settings before an overlay applies. Give them random values like the other secrets, so a mistake never starts an Authentik with a known password.
+   - **`AUTHENTIK_API_TOKEN`:** the accounts service account's token, if you set `RA_AUTHENTIK_API_TOKEN` in step 2. Otherwise give it a random value too, and in `compose.override.yaml` give the API none:
+
+     ```yaml
+     services:
+       api:
+         environment:
+           AUTHENTIK_API_TOKEN: ""
+     ```
+
+   - **The override** otherwise keeps only your site's own changes, such as the [monitoring network](#monitoring) or the recordings' disk.
 
 5. **Start it**, or recreate it if it was running:
 
@@ -435,7 +445,7 @@ The steps, in this order. **PagerArchive's files are its operator's.** Steps 2 a
 
    It prints `HTTP Error 400: Bad Request`: the radio refused a token that isn't one. A name error means Authentik isn't on `archive`. Then sign in to PagerArchive and to the radio, and sign out of PagerArchive: the radio's page is signed out on its next load.
 
-**Restoring** works as standalone ([Restoring](#restoring)): the radio's backup has only its own database. **Undo:** remove `COMPOSE_FILE` and `OWN_AUTHENTIK` from `.env` to run standalone again, with its own Authentik's settings filled in.
+**Restoring** works as standalone ([Restoring](#restoring)): the radio's backup has only its own database. **Undo:** remove `COMPOSE_FILE` from `.env` to run standalone again, with its own Authentik's settings filled in for real.
 
 ## Android App Links
 

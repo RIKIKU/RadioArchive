@@ -1,11 +1,9 @@
 # RadioArchive beside PagerArchive, on PagerArchive's host (SPEC.md R105,
 # ADR 0066; docs/deploy.md, "Beside PagerArchive: on its host"). An overlay
 # on the release's compose.yaml, in the release's configuration archive, so
-# an upgrade updates it. Name it in .env, with the switch that turns the
-# release's own Authentik off:
+# an upgrade updates it. Name it in .env:
 #
 #   COMPOSE_FILE=compose.yaml:deploy/release/compose.combined.yaml:compose.override.yaml
-#   OWN_AUTHENTIK=0
 #
 # (leave out compose.override.yaml if you have none). Every `docker compose`
 # in this folder, and the automatic upgrade's, then reads all three.
@@ -14,7 +12,9 @@
 # - The release's own Authentik is off: PagerArchive's signs people in. The
 #   API reaches it by its public address, AUTHENTIK_URL, as browsers do.
 #   Nothing in the release depends on authentik-*, so no depends_on needs
-#   resetting.
+#   resetting. compose.yaml still asks for its Authentik-only settings in
+#   .env (Compose checks each file's ${X:?} before an overlay applies, and
+#   for services that are off too), so give them random values, unused.
 # - The radio keeps its own database and its own backups (ADR 0066: the
 #   databases stay separate, always). Its backup leaves out the empty
 #   `authentik` database: PagerArchive's backup covers its own Authentik.
@@ -45,7 +45,7 @@ services:
     environment:
       # The first start's empty `authentik` role gets no password, so nothing
       # can sign in as it.
-      AUTHENTIK_DB_PASSWORD: ${AUTHENTIK_DB_PASSWORD:-}
+      AUTHENTIK_DB_PASSWORD: ""
 
   backup:
     environment:

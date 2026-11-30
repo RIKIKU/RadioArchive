@@ -51,15 +51,26 @@ var standaloneEnv = map[string]string{
 	"SMTP_FROM":                "radio@example.test",
 }
 
-// Only what the radio needs beside PagerArchive (docs/deploy.md, "Beside
-// PagerArchive: on its host").
+// What the radio's .env has beside PagerArchive (docs/deploy.md, "Beside
+// PagerArchive: on its host"): its own settings, PagerArchive's Authentik,
+// and the release's own Authentik's settings as unused values. compose.yaml
+// asks for those whatever an overlay says: Compose interpolates each file,
+// its required ${X:?} included, before merging, and for services that are
+// off too.
 var combinedEnv = map[string]string{
-	"APP_URL":            "https://radio.example.test",
-	"AUTHENTIK_URL":      "https://auth.example.test",
-	"POSTGRES_PASSWORD":  "pg-secret",
-	"OIDC_CLIENT_SECRET": "oidc-secret",
-	"PAGERARCHIVE_URL":   "https://pager.example.test",
-	"OWN_AUTHENTIK":      "0",
+	"COMPOSE_FILE":             "compose.yaml:compose.combined.yaml",
+	"APP_URL":                  "https://radio.example.test",
+	"AUTHENTIK_URL":            "https://auth.example.test",
+	"POSTGRES_PASSWORD":        "pg-secret",
+	"OIDC_CLIENT_SECRET":       "oidc-secret",
+	"PAGERARCHIVE_URL":         "https://pager.example.test",
+	"AUTHENTIK_DB_PASSWORD":    "unused-1",
+	"AUTHENTIK_SECRET_KEY":     "unused-2",
+	"AUTHENTIK_ADMIN_EMAIL":    "unused@example.test",
+	"AUTHENTIK_ADMIN_PASSWORD": "unused-3",
+	"AUTHENTIK_API_TOKEN":      "unused-4",
+	"SMTP_HOST":                "unused.example.test",
+	"SMTP_FROM":                "unused@example.test",
 }
 
 // composeConfigOf runs `docker compose config` in deploy/release with only
@@ -130,9 +141,10 @@ func envOf(svc configService, key string) (string, bool) {
 var authentiksNames = []string{"api", "db", "backup", "authentik-server", "authentik-worker"}
 
 func TestCombinedOverlay(t *testing.T) {
-	c, stderr, err := composeConfigOf(t, combinedEnv, "compose.yaml", "compose.combined.yaml")
+	// By COMPOSE_FILE, as the host's .env names it.
+	c, stderr, err := composeConfigOf(t, combinedEnv)
 	if err != nil {
-		t.Fatalf("compose.yaml with compose.combined.yaml and only the combined settings doesn't load: %v\n%s", err, stderr)
+		t.Fatalf("compose.yaml with compose.combined.yaml and the combined settings doesn't load: %v\n%s", err, stderr)
 	}
 
 	for name := range c.Services {
@@ -193,23 +205,8 @@ func TestCombinedOverlay(t *testing.T) {
 	}
 }
 
-// Beside PagerArchive's Authentik, the overlay still needs the switch: the
-// release's compose.yaml asks for its own Authentik's settings without it.
-func TestCombinedOverlayNeedsTheSwitch(t *testing.T) {
-	env := map[string]string{}
-	for k, v := range combinedEnv {
-		if k != "OWN_AUTHENTIK" {
-			env[k] = v
-		}
-	}
-	_, stderr, err := composeConfigOf(t, env, "compose.yaml", "compose.combined.yaml")
-	if err == nil || !strings.Contains(stderr, "set AUTHENTIK_SECRET_KEY in .env") {
-		t.Errorf("without OWN_AUTHENTIK=0, want the error naming AUTHENTIK_SECRET_KEY; got %v: %s", err, stderr)
-	}
-}
-
-// Standalone is as before: its own Authentik, one of each, and every one of
-// its settings needed; nothing on archive.
+// Standalone is as before: its own Authentik, every one of its settings
+// needed, and nothing on archive.
 func TestStandaloneUnchanged(t *testing.T) {
 	c, stderr, err := composeConfigOf(t, standaloneEnv, "compose.yaml")
 	if err != nil {
@@ -225,8 +222,8 @@ func TestStandaloneUnchanged(t *testing.T) {
 	}
 	for _, name := range []string{"authentik-server", "authentik-worker"} {
 		s := c.Services[name]
-		if s.Scale == nil || *s.Scale != 1 || len(s.Profiles) != 0 {
-			t.Errorf("%s: scale %v, profiles %v; want one, always", name, s.Scale, s.Profiles)
+		if s.Scale != nil || len(s.Profiles) != 0 {
+			t.Errorf("%s: scale set %v, profiles %v; want neither", name, s.Scale != nil, s.Profiles)
 		}
 		if v, _ := envOf(s, "AUTHENTIK_SECRET_KEY"); v != standaloneEnv["AUTHENTIK_SECRET_KEY"] {
 			t.Errorf("%s's AUTHENTIK_SECRET_KEY is %q", name, v)
