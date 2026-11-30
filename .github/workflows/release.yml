@@ -324,6 +324,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           {
+            # A release that needs hand steps starts with them: while
+            # release-notes/next.md is on main, every release's notes open
+            # with it (it starts "### Upgrade steps", which stops automatic
+            # upgrades; deploy/auto-upgrade/auto-upgrade.sh). Delete it once
+            # a release has carried it.
+            if [ -s release-notes/next.md ]; then
+              cat release-notes/next.md
+              echo
+            fi
             echo "Server: \`ghcr.io/rikiku/radioarchive:$VERSION\` (amd64). Recorder host: \`ghcr.io/rikiku/radioarchive-recorder:$VERSION\` and \`ghcr.io/rikiku/radioarchive-client:$VERSION\` (amd64 and arm64)."
             echo
             echo "Every file and image is attested by this release's run: \`gh attestation verify <file> --repo RIKIKU/RadioArchive\`, or \`oci://<image>\` in place of the file (docs/deploy.md)."
