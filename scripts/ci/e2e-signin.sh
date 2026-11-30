@@ -3,7 +3,8 @@
 # compose stack: the API's image built from this checkout, its database
 # with the test fixture's setup, Authentik with the blueprints, and Mailpit
 # catching the sign-up codes. Authentik's own pages are used, as a person
-# would.
+# would. Then the silent sign-in check (R103; ADR 0066): the API again,
+# with PAGERARCHIVE_URL set, and web/silent-tests (RA_SILENT=0 skips it).
 #
 #   sh scripts/ci/e2e-signin.sh [playwright arguments]
 #
@@ -71,19 +72,46 @@ print('e2e-signin.sh: the accounts service account is as the blueprint says; the
 # a user it disabled.
 export RA_URL="$APP_URL" RA_AUTHENTIK_URL="$AUTHENTIK_URL" RA_MAILPIT_URL="http://localhost:$MAILPIT_PORT" \
 	RA_INITIAL_ADMIN_EMAIL="${INITIAL_ADMIN_EMAIL:-}" RA_AUTHENTIK_API_TOKEN="$AUTHENTIK_API_TOKEN"
+# pw <config> [playwright arguments]: Playwright with web/'s dependencies,
+# or in RA_PLAYWRIGHT_IMAGE (CI), which installs them once.
+pw() {
+	cfg=$1
+	shift
+	if [ -n "${RA_PLAYWRIGHT_IMAGE:-}" ]; then
+		docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN \
+			-e RA_SHOTS -e CI -e HOME=/root -v "$PWD/..:/w" -w /w/web "$RA_PLAYWRIGHT_IMAGE" \
+			sh -c '[ -f node_modules/.package-lock.json ] || npm ci --no-fund --no-audit; cfg=$1; shift; npx playwright test -c "$cfg" "$@"' sh "$cfg" "$@"
+	else
+		npx playwright test -c "$cfg" "$@"
+	fi
+}
+
+# api_token_unlogged: the token is in no line the API logged (ADR 0033).
+api_token_unlogged() {
+	if docker compose logs api 2>&1 | grep -qF "$AUTHENTIK_API_TOKEN"; then
+		echo "e2e-signin.sh: the API's log holds the Authentik API token" >&2
+		exit 1
+	fi
+}
+
 cd web
 rc=0
-if [ -n "${RA_PLAYWRIGHT_IMAGE:-}" ]; then
-	docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN \
-		-e RA_SHOTS -e CI -e HOME=/root -v "$PWD/..:/w" -w /w/web "$RA_PLAYWRIGHT_IMAGE" \
-		sh -c 'npm ci --no-fund --no-audit && npx playwright test -c playwright.signin.config.ts "$@"' sh "$@" || rc=$?
-else
-	npx playwright test -c playwright.signin.config.ts "$@" || rc=$?
-fi
+pw playwright.signin.config.ts "$@" || rc=$?
 cd ..
-# The token is in no line the API logged (ADR 0033).
-if docker compose logs api 2>&1 | grep -qF "$AUTHENTIK_API_TOKEN"; then
-	echo "e2e-signin.sh: the API's log holds the Authentik API token" >&2
-	exit 1
+api_token_unlogged
+
+# The silent sign-in check (R103; ADR 0066) beside PagerArchive: the API
+# again, with PAGERARCHIVE_URL set (a made-up address: the check needs
+# only the setting), against the same Authentik. Then back as it was, for
+# the steps after this. RA_SILENT=0 skips it.
+if [ "${RA_SILENT:-1}" != 0 ]; then
+	PAGERARCHIVE_URL=http://pager.example.test docker compose up -d --wait --wait-timeout 120 api
+	wait_for 120 "the API, beside PagerArchive" curl -fsS "$APP_URL/healthz"
+	cd web
+	pw playwright.silent.config.ts || rc=$?
+	cd ..
+	api_token_unlogged
+	PAGERARCHIVE_URL= docker compose up -d --wait --wait-timeout 120 api
+	wait_for 120 "the API, standalone again" curl -fsS "$APP_URL/healthz"
 fi
 exit "$rc"

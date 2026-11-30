@@ -37,6 +37,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/oidcclient"
 	"github.com/RIKIKU/RadioArchive/internal/store"
+	"golang.org/x/oauth2"
 )
 
 // Paths. AuthPath is the browser's top-level sign-in and sign-out hops;
@@ -170,6 +171,11 @@ type Config struct {
 	// combined deployment's (M7) is PagerArchive's, whose users the radio
 	// doesn't delete.
 	DeleteAuthentikUsers bool
+	// SilentSignIn honours the page's silent check (R103; ADR 0066): with
+	// PAGERARCHIVE_URL set, /auth/signin?silent=1 asks Authentik with
+	// prompt=none, and any failure returns quietly to the return path,
+	// signed out. Off (standalone), silent=1 is an ordinary sign-in.
+	SilentSignIn bool
 	// Secret is what the sign-in cookie's key is derived from: the OIDC
 	// client secret.
 	Secret []byte
@@ -251,6 +257,9 @@ type session struct {
 type attempt struct {
 	oidcclient.Attempt
 	Return string `json:"r"`
+	// Silent is the page's prompt=none check (R103; ADR 0066): whatever
+	// goes wrong returns quietly to Return, signed out.
+	Silent bool `json:"s,omitempty"`
 }
 
 func (s *Service) secure() bool { return s.cfg.AppURL != nil && s.cfg.AppURL.Scheme == "https" }
@@ -482,24 +491,42 @@ const (
 
 func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	q := r.URL.Query()
+	a := attempt{Attempt: oidcclient.NewAttempt(), Return: localPath(q.Get("return")),
+		// Only the page's own check, beside PagerArchive, is silent; a
+		// sign-in the listener starts never is (ADR 0066).
+		Silent: s.cfg.SilentSignIn && q.Get("silent") == "1"}
 	if !s.On() {
-		http.Redirect(w, r, signInUnavailable, http.StatusSeeOther)
+		s.failed(w, r, a, signInUnavailable)
 		return
 	}
-	a := attempt{Attempt: oidcclient.NewAttempt(), Return: localPath(r.URL.Query().Get("return"))}
-	to, err := s.cfg.OIDC.AuthURL(a.Attempt)
+	var extra []oauth2.AuthCodeOption
+	if a.Silent {
+		extra = append(extra, oauth2.SetAuthURLParam("prompt", "none"))
+	}
+	to, err := s.cfg.OIDC.AuthURL(a.Attempt, extra...)
 	if err != nil {
 		s.cfg.Log.Warn("sign-in: Authentik couldn't be reached", "error", err.Error())
-		http.Redirect(w, r, signInUnavailable, http.StatusSeeOther)
+		s.failed(w, r, a, signInUnavailable)
 		return
 	}
 	v, err := s.seal.seal(signInCookie, a)
 	if err != nil {
-		http.Redirect(w, r, signInFailed, http.StatusSeeOther)
+		s.failed(w, r, a, signInFailed)
 		return
 	}
 	s.setCookie(w, signInCookie, v, AuthPath+"/", signInFor)
 	http.Redirect(w, r, to, http.StatusFound)
+}
+
+// failed ends a sign-in that can't go on: at the Listen page's notice to,
+// or, for the page's silent check, quietly back where the page was, with
+// its parameters, signed out (R103; ADR 0066).
+func (s *Service) failed(w http.ResponseWriter, r *http.Request, a attempt, to string) {
+	if a.Silent {
+		to = localPath(a.Return)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
@@ -518,14 +545,20 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	s.clear(w, signInCookie, AuthPath+"/")
 	if q.Get("error") != "" {
 		// The query is the browser's to write, so none of it is logged.
-		s.cfg.Log.Info("sign-in refused by Authentik")
-		http.Redirect(w, r, signInFailed, http.StatusSeeOther)
+		// A silent check's login_required is the usual answer for
+		// someone with no Authentik session: not news.
+		if a.Silent {
+			s.cfg.Log.Debug("silent sign-in: no Authentik session, so signed out")
+		} else {
+			s.cfg.Log.Info("sign-in refused by Authentik")
+		}
+		s.failed(w, r, a, signInFailed)
 		return
 	}
 	id, err := s.cfg.OIDC.Finish(r.Context(), a.Attempt, q.Get("code"))
 	if err != nil {
-		s.cfg.Log.Warn("sign-in failed", "error", err.Error())
-		http.Redirect(w, r, signInFailed, http.StatusSeeOther)
+		s.cfg.Log.Warn("sign-in failed", "error", err.Error(), "silent", a.Silent)
+		s.failed(w, r, a, signInFailed)
 		return
 	}
 	// Every finished sign-in has its account's row (ADR 0025), which may
@@ -534,13 +567,13 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		Name: id.Name, Email: id.Email, EmailVerified: id.EmailVerified, InitialAdmin: s.cfg.InitialAdmin, At: s.cfg.Now()})
 	if err != nil {
 		s.cfg.Log.Warn("sign-in: couldn't record the account", "error", err.Error())
-		http.Redirect(w, r, signInFailed, http.StatusSeeOther)
+		s.failed(w, r, a, signInFailed)
 		return
 	}
 	if acc.Status != store.StatusActive {
 		// The log names the account by its ID, never its name or email.
-		s.cfg.Log.Info("sign-in refused: the account is disabled", "account", acc.Subject)
-		http.Redirect(w, r, signInDisabled, http.StatusSeeOther)
+		s.cfg.Log.Info("sign-in refused: the account is disabled", "account", acc.Subject, "silent", a.Silent)
+		s.failed(w, r, a, signInDisabled)
 		return
 	}
 	if promoted {
@@ -548,7 +581,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.startSession(r.Context(), w, session{Issuer: s.cfg.OIDC.Issuer, Subject: id.Subject, Name: id.Name, Email: id.Email}, id.IDToken); err != nil {
 		s.cfg.Log.Warn("sign-in: couldn't keep the session", "error", err.Error())
-		http.Redirect(w, r, signInFailed, http.StatusSeeOther)
+		s.failed(w, r, a, signInFailed)
 		return
 	}
 	http.Redirect(w, r, localPath(a.Return), http.StatusSeeOther)
