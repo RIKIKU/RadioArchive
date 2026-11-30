@@ -1,0 +1,56 @@
+name: Combined stack
+
+# The radio beside a real PagerArchive release (SPEC.md A34, A35; ADR 0066):
+# scripts/ci/e2e-combined.sh. Two Authentik-backed apps take a while to
+# start, so it runs only on pull requests that touch what it checks (the
+# deployment files and the radio's accounts), nightly, and by hand, not on
+# every pull request.
+
+on:
+  pull_request:
+    paths:
+      - deploy/**
+      - internal/account/**
+      - scripts/ci/e2e-combined.sh
+      - web/tests/*.combined.spec.ts
+      - web/playwright.combined.config.ts
+      - .github/workflows/combined.yml
+  schedule:
+    - cron: "41 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: combined-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  combined:
+    name: A34 and A35 beside PagerArchive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: The combined stack, its checks, A34 and A35
+        timeout-minutes: 25
+        env:
+          RA_PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          # Only spares GitHub's anonymous rate limit for the attestations.
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci/e2e-combined.sh
+      - name: Keep the logs and the report
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: combined-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .e2e-combined/logs/
+            web/playwright-report/
+            web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

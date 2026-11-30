@@ -7,6 +7,8 @@ const baseURL = process.env.RA_URL ?? 'http://127.0.0.1:18090';
 
 export default defineConfig({
 	testDir: 'tests',
+	// The combined test stack's (playwright.combined.config.ts).
+	testIgnore: '*.combined.spec.ts',
 	fullyParallel: true,
 	// In CI a failed test is tried once more, and reported flaky if it then
 	// passes. By hand, no retries.
