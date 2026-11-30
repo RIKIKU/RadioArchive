@@ -203,7 +203,7 @@ _Avoid_: Unreviewed talkgroup (that's a talkgroup the radio made itself)
 ## Deployment
 
 **Combined deployment**:
-RadioArchive and PagerArchive deployed together so a user moves between them as if they were one app, while each remains deployable on its own.
+RadioArchive and PagerArchive deployed together so a user moves between them as if they were one app, while each remains deployable on its own. They share one Authentik; each keeps its own database and backups ([ADR 0066](docs/adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)).
 _Avoid_: Suite, merged app
 
 **System**:

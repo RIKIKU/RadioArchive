@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted (2026-11-30, by the implementer; built, shipped and live on production)
 ---
 
 # 58. Android App Links
