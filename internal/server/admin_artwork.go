@@ -764,12 +764,16 @@ func (a *Admin) regionSuggestions(r *http.Request, _ string) (int, any, error) {
 	}
 	by := map[key]db.ExportTalkgroupsRow{}
 	var named []artwork.Named
+	// Every talkgroup: those that name a region teach its family their
+	// groups (ADR 0065); the rest are the ones suggested for.
 	for _, t := range tgs {
+		n := artwork.Named{System: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name, Groups: t.Groups}
 		if t.Region != nil {
-			continue
+			n.Region = *t.Region
+		} else {
+			by[key{t.SystemID, t.TalkgroupID}] = t
 		}
-		by[key{t.SystemID, t.TalkgroupID}] = t
-		named = append(named, artwork.Named{System: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name})
+		named = append(named, n)
 	}
 	out := []RegionSuggestion{}
 	if len(names) == 0 {

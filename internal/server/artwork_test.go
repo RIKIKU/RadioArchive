@@ -383,6 +383,65 @@ func TestIntegrationRegionsAndSuggestions(t *testing.T) {
 	}
 }
 
+// TestIntegrationRegionSuggestionsByFamily: two agencies' region sets
+// ("ABC District N" and "XYZ ..."); once each is set on some of its
+// agency's talkgroups, its regions are suggested only for talkgroups in
+// those groups, and an agency with no maps gets none (ADR 0065).
+func TestIntegrationRegionSuggestionsByFamily(t *testing.T) {
+	e := newEnv(t)
+	e.recorder(t)
+	regions, err := os.ReadFile("../artwork/testdata/regions.geojson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fc map[string]any
+	_ = json.Unmarshal(regions, &fc)
+	names := []string{"ABC District 1", "ABC District 2", "ABC District 3", "ABC District 4", "ABC District 5",
+		"ABC District 6", "XYZ Central", "XYZ Northern", "XYZ Southern"}
+	for i, f := range fc["features"].([]any) {
+		f.(map[string]any)["properties"].(map[string]any)["district"] = names[i]
+	}
+	regions, _ = json.Marshal(fc)
+	if code, b, _ := e.raw(t, "PUT", "/regions", regions); code != 200 {
+		t.Fatalf("regions: %d %s", code, b)
+	}
+	for _, tg := range []struct {
+		id          int
+		label, name string
+		group       string
+	}{
+		{1201, "D01 Disp", "D01 Dispatch", "Alpha Brigades"},
+		{1202, "Central", "Central Command", "Metro Fire Service"},
+		{1203, "D05 Command", "D05 Command", "Alpha Brigades"},
+		{1204, "ICC CMD 03", "ICC CMD 03 - Seaport", "Forest Crews"},
+		{1205, "Bay 02", "Sandy Bay - Rock Point 02 (INCIDENT)", "Beach Rescue"},
+		{1206, "XYZ North Ops", "XYZ Northern Ops", "Metro Fire Service"},
+	} {
+		e.mustAdmin(t, "PUT", fmt.Sprintf("/systems/%d/talkgroups/%d", e.sys, tg.id),
+			map[string]any{"label": tg.label, "name": tg.name, "tag": "dispatch", "groups": []string{tg.group}}, 201)
+	}
+	suggested := func() []string {
+		t.Helper()
+		var sug []server.RegionSuggestion
+		_ = json.Unmarshal(e.mustAdmin(t, "GET", "/regions/suggestions", nil, 200), &sug)
+		var got []string
+		for _, s := range sug {
+			got = append(got, fmt.Sprintf("%d %s", s.TalkgroupID, s.Region))
+		}
+		return got
+	}
+	// Nothing set yet: every family is suggested for any talkgroup.
+	if got, want := suggested(), []string{"1201 ABC District 1", "1203 ABC District 5", "1204 ABC District 3",
+		"1205 ABC District 2", "1206 XYZ Northern"}; !slices.Equal(got, want) {
+		t.Errorf("before any is set: %q, want %q", got, want)
+	}
+	e.mustAdmin(t, "PATCH", fmt.Sprintf("/systems/%d/talkgroups/1201", e.sys), map[string]any{"region": "ABC District 1"}, 200)
+	e.mustAdmin(t, "PATCH", fmt.Sprintf("/systems/%d/talkgroups/1202", e.sys), map[string]any{"region": "XYZ Central"}, 200)
+	if got, want := suggested(), []string{"1203 ABC District 5", "1206 XYZ Northern"}; !slices.Equal(got, want) {
+		t.Errorf("by family: %q, want %q", got, want)
+	}
+}
+
 // TestIntegrationArtworkSetupRoundTrip is A54: the setup's export carries
 // the pictures, regions and credit, and an import of it into an empty
 // deployment exports the same bytes.

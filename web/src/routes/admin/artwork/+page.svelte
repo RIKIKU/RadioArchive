@@ -512,7 +512,7 @@
 
 	<h2>Suggested regions</h2>
 	{#if suggestions.length}
-		<p class="section-hint">From talkgroups' labels and names, for talkgroups that name no region. None is used until you say.</p>
+		<p class="section-hint">From talkgroups' labels and names, for talkgroups that name no region. Once a region is set on some talkgroups, regions sharing its first word are suggested only for talkgroups in their groups, so an agency with no maps gets none. None is used until you say.</p>
 		<ul class="suggestions">
 			{#each suggestions as s (`${s.system_id}.${s.talkgroup_id}`)}
 				<li>
