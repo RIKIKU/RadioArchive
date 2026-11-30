@@ -12,6 +12,7 @@
 // on, are recent-live.spec.ts's (@live, one at a time).
 import { test, expect, type Page } from '@playwright/test';
 import { analyze } from './axe.ts';
+import { lastMonths15th, pickFromMonths } from './calendar.ts';
 import { readFileSync } from 'node:fs';
 
 const ZONE = 'Australia/Melbourne';
@@ -169,6 +170,19 @@ test('a date and time range, picked in the calendar on the deployment clock', as
 	// A minute of the listening set: A17's call alone.
 	await expect(rows(page)).toHaveCount(1);
 	expect(await ids(page)).toEqual([c.id]);
+});
+
+test('the calendar\'s month grid: last month can be picked, then a day in it (issue #203)', async ({ page }) => {
+	await withSet(page);
+	await page.goto('/recent');
+	await expect(page.getByRole('heading', { name: 'Recent calls' })).toBeVisible();
+	const day = lastMonths15th(ZONE);
+	await openFilters(page);
+	await page.getByRole('button', { name: 'Dates' }).click();
+	await pickFromMonths(page, day);
+	await page.getByRole('button', { name: 'Show calls' }).click();
+	await expect(page).toHaveURL(new RegExp(`[?&]from=${day}(&|$)`));
+	await expect(page.locator('#dates-error')).toHaveCount(0);
 });
 
 test('a tap on a time opens the browser\'s time picker; the keyboard still types it', async ({ page }) => {

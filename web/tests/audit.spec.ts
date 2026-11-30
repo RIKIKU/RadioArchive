@@ -12,6 +12,7 @@
 // admin-live.spec.ts's.
 import { test, expect, type Page } from '@playwright/test';
 import { axe, inLook, looks, ownLook, saveLook, shot, signIn, themes, widths } from './admin.ts';
+import { lastMonths15th, pickFromMonths } from './calendar.ts';
 
 const table = (page: Page) => page.getByRole('table', { name: 'Audit log' });
 const body = (page: Page) => table(page).getByRole('rowgroup').last().getByRole('row');
@@ -145,6 +146,18 @@ test('the days: a range on the deployment\'s clock, linked from the URL, and Any
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('the calendar\'s month grid: last month can be picked, then a day in it (issue #203)', async ({ page }) => {
+	await signIn(page, 'admin');
+	const zone = ((await (await page.request.get('/api/v1/catalogue')).json()) as { time_zone: string }).time_zone;
+	await page.goto('/admin/audit');
+	await expect(page.getByRole('main')).toContainText('Entries are kept for 730 days');
+	const day = lastMonths15th(zone);
+	await page.getByRole('button', { name: 'Dates', exact: true }).click();
+	await pickFromMonths(page, day);
+	await expect(page).toHaveURL(new RegExp(`[?&]from=${day}(&|$)`));
+	await expect(page.getByRole('button', { name: /^Dates: / })).toBeVisible();
 });
 
 /** The admin API's answer to a shorter audit period, as if it deleted 3 entries. */

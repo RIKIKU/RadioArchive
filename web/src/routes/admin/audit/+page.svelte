@@ -7,7 +7,9 @@
 	//
 	// - Filters: who (GET /audit/admins: everyone with an entry, the
 	//   system's nightly prune included), the kind of thing, and the days
-	//   (ArchiveUx's DateRange, on the deployment's clock). A row's History
+	//   (ArchiveUx's DateRange, on the deployment's clock; its month and
+	//   year grids offer today back to the oldest day the audit log's
+	//   retention keeps, issue #203). A row's History
 	//   shows only that thing's changes. The filters are the page's URL, so
 	//   a filtered view can be linked (audit.ts).
 	// - Each change in words: "Label DISP N → DISP North", "State public →
@@ -18,6 +20,7 @@
 	import { replaceState } from '$app/navigation';
 	import { Banner, DataTable, DateRange } from 'archiveux/components';
 	import AdminPage from '#lib/admin/AdminPage.svelte';
+	import { keptPages } from '#lib/kept.ts';
 	import { admin, deploymentZone, whenOf, type Access } from '#lib/admin/api.ts';
 	import {
 		kindOf,
@@ -127,6 +130,8 @@
 		void readKept();
 	});
 
+	// The days the calendar's month and year grids offer (issue #203).
+	const pages = $derived(keptPages(keptDays, timeZone));
 	const filtered = $derived(!!(filters.who || filters.kind || filters.from));
 	const whoChoices = $derived(filters.who && !admins.some((w) => w.id === filters.who) ? [...admins, { id: filters.who, name: '', email: '' }] : admins);
 	const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-AU')} ${n === 1 ? one : many}`;
@@ -177,6 +182,8 @@
 					from={filters.from}
 					to={filters.to}
 					{timeZone}
+					firstPage={pages.firstPage}
+					lastPage={pages.lastPage}
 					onchange={(from, to) => {
 						filters.from = from;
 						filters.to = to;
