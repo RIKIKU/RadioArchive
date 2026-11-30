@@ -191,9 +191,15 @@
 	// The app switcher (R102; ArchiveUx ADR 0002, decision 9; ADR 0056): with
 	// PAGERARCHIVE_URL set the server names PagerArchive on the page, and the
 	// top bar links to it, in the same tab, for everyone who can reach the
-	// radio. Standalone, none.
+	// radio. Standalone, none. It shows PagerArchive's icon, a pager
+	// (ArchiveUx 0.8.0): on phones the icon alone, named "Switch to Pager"
+	// with the name as its tooltip; on desktops the icon and the name. The
+	// pager is the inner markup of a 24 x 24 outline drawn with
+	// currentColor, as the frame's own icons are: a rounded body, its screen
+	// and two buttons.
+	const pagerIcon = '<path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -10" /><path d="M7 9h10v3h-10l0 -3" /><path d="M8 15.5h.01" /><path d="M12 15.5h.01" />';
 	const root = document.documentElement.dataset;
-	const otherApp = root.pagerarchiveUrl ? { name: root.pagerarchiveName || 'Pager', href: root.pagerarchiveUrl } : null;
+	const otherApp = root.pagerarchiveUrl ? { name: root.pagerarchiveName || 'Pager', href: root.pagerarchiveUrl, svg: pagerIcon } : null;
 
 	// R84's Admin section (ADR 0027), for an admin only: a group of the side
 	// menu, and on phones a group of the bottom bar's More. It opens
