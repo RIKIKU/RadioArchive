@@ -328,6 +328,23 @@ func ParseFireground(s string) (int32, bool) {
 	return int32(n), true
 }
 
+// FiregroundsAvailable is the fireground channel numbers live now, in
+// ascending order (R124): each a public talkgroup's that q doesn't hold
+// quiet. The catalogue holds public talkgroups only (R32), so a hidden or
+// ignored talkgroup's number is never here, just as a number no talkgroup
+// has isn't. Quiet is q.Of, the rule the listener's lists and the
+// catalogue's quiet mark use (R114, R115), so the two never disagree.
+func (c *Catalogue) FiregroundsAvailable(q *Quiet) []int32 {
+	out := make([]int32, 0, len(c.fireground))
+	for n, i := range c.fireground {
+		if quiet, _ := q.Of(c.Talkgroups[i]); !quiet {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Fireground finds the public talkgroup with a fireground channel number
 // (R101), or answers ErrChannelUnavailable, whatever the reason.
 func (c *Catalogue) Fireground(number string) (CatalogueTalkgroup, error) {
