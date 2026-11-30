@@ -18,6 +18,9 @@
 #   RA_OIDC_CLIENT_SECRET   the radio's OIDC client secret
 #   RA_AUTHENTIK_API_TOKEN  the key of the accounts service account's token,
 #                           the API's AUTHENTIK_API_TOKEN (ADR 0033)
+#   RA_BACKCHANNEL_LOGOUT_URL  where Authentik posts the radio's logout tokens
+#                           (ADR 0066); default http://api:8080/auth/backchannel-logout,
+#                           the standalone deployment's api service
 #
 # Their names start RA_ so that they can sit beside PagerArchive's PA_ ones
 # in one Authentik.
@@ -102,7 +105,16 @@ entries:
       grant_types: [authorization_code]
       include_claims_in_id_token: true
       access_code_validity: minutes=1
-      access_token_validity: minutes=5
+      # Back-channel logout (R103, R107; ADR 0066): when an Authentik
+      # session ends (a sign-out from either app, a revoked session, a user
+      # switched off), Authentik posts a signed logout token to the radio,
+      # which ends its sessions from it. Authentik tells only a client
+      # still holding an unexpired access token from that session, so the
+      # access token lasts as long as a radio session, 30 days. The radio
+      # never keeps or uses the browser's access token.
+      logout_method: backchannel
+      logout_uri: !Env [RA_BACKCHANNEL_LOGOUT_URL, "http://api:8080/auth/backchannel-logout"]
+      access_token_validity: days=30
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
         - !KeyOf scope-email

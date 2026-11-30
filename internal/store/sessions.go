@@ -29,6 +29,10 @@ type ListenerSession struct {
 	// with the session, never kept with it. StartListenerSession ignores
 	// them.
 	Role, Status string
+	// AuthentikSID is the Authentik session it signed in from, the ID
+	// token's sid (ADR 0066): "" for none. StartListenerSession keeps it;
+	// ListenerSession doesn't read it.
+	AuthentikSID string
 }
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
@@ -40,8 +44,12 @@ func (s *Store) StartListenerSession(ctx context.Context, idHash []byte, se List
 	if idToken != "" {
 		tok = &idToken
 	}
+	var sid *string
+	if se.AuthentikSID != "" {
+		sid = &se.AuthentikSID
+	}
 	if err := s.InsertListenerSession(ctx, db.InsertListenerSessionParams{IDHash: idHash, Issuer: se.Issuer, Subject: se.Subject,
-		Name: se.Name, Email: se.Email, IDToken: tok, UsedAt: ts(se.LastUsed), ExpiresAt: ts(se.Expires)}); err != nil {
+		Name: se.Name, Email: se.Email, IDToken: tok, AuthentikSid: sid, UsedAt: ts(se.LastUsed), ExpiresAt: ts(se.Expires)}); err != nil {
 		return fmt.Errorf("start the listener's session: %s", SafeError(err))
 	}
 	return nil
@@ -124,6 +132,27 @@ func (s *Store) EndAccountListenerSessions(ctx context.Context, by Actor, issuer
 // part of disabling and deleting an account (ADR 0033).
 func endSessions(ctx context.Context, q *db.Queries, issuer, subject string) (int64, error) {
 	return q.DeleteAccountListenerSessions(ctx, db.DeleteAccountListenerSessionsParams{Issuer: issuer, Subject: subject})
+}
+
+// EndAuthentikSession deletes the account's sessions that signed in from
+// the Authentik session sid, or, with sid "", every session of the
+// account: what OIDC back-channel logout asks when a session or the user
+// ends in Authentik (ADR 0066). It returns how many there were. Like a
+// listener signing out, it isn't audited: no admin asked for it.
+func (s *Store) EndAuthentikSession(ctx context.Context, issuer, subject, sid string) (int64, error) {
+	var (
+		n   int64
+		err error
+	)
+	if sid == "" {
+		n, err = s.DeleteAccountListenerSessions(ctx, db.DeleteAccountListenerSessionsParams{Issuer: issuer, Subject: subject})
+	} else {
+		n, err = s.DeleteListenerSessionsBySID(ctx, db.DeleteListenerSessionsBySIDParams{Issuer: issuer, Subject: subject, AuthentikSid: &sid})
+	}
+	if err != nil {
+		return 0, fmt.Errorf("end the Authentik session's sessions: %s", SafeError(err))
+	}
+	return n, nil
 }
 
 // EndExpiredListenerSessions deletes the sessions that ended by now,

@@ -374,3 +374,65 @@ test('screenshots: the account menu signed out and in, the prompt and the clear'
 		await page.context().close();
 	}
 });
+
+/**
+ * Asks Authentik's own API, as its admin, with the run's admin token
+ * (e2e-signin.sh), or as the radio's accounts service account.
+ */
+async function authentikAPI(request: APIRequestContext, method: 'GET' | 'PATCH' | 'DELETE', path: string, data?: object, admin = true) {
+	const token = admin ? process.env.RA_AUTHENTIK_ADMIN_TOKEN : process.env.RA_AUTHENTIK_API_TOKEN;
+	expect(token, admin ? 'RA_AUTHENTIK_ADMIN_TOKEN' : 'RA_AUTHENTIK_API_TOKEN').toBeTruthy();
+	const r = await request.fetch(`${process.env.RA_AUTHENTIK_URL}/api/v3/${path}`, { method, data, headers: { Authorization: `Bearer ${token}` } });
+	expect(r.ok(), `${method} ${path}: ${r.status()}`).toBe(true);
+	return r.status() === 204 ? undefined : await r.json();
+}
+
+/** Signed in or not, as the radio says. */
+const radioSignedIn = async (page: Page) => (await account(page)).account !== null;
+
+// Back-channel logout (R103, R107; ADR 0066): an Authentik session ending
+// ends the radio's sessions from it, and only those, within seconds,
+// whatever ended it. Here the browsers sign out of Authentik alone, never
+// through the radio, so only Authentik's logout token can end the radio's
+// session.
+test("signing out of Authentik, a revoked Authentik session and a switched-off user end the radio's sessions by back-channel", async ({ browser, request, baseURL }) => {
+	test.setTimeout(240_000);
+	const email = address('backchannel');
+	const a = await browserWith(browser, [{ id: 1001 }]);
+	await signUp(a, request, baseURL!, email);
+	const b = await browserWith(browser, [{ id: 1001 }]);
+	await signIn(b, baseURL!, email);
+	expect(await radioSignedIn(a)).toBe(true);
+	expect(await radioSignedIn(b)).toBe(true);
+
+	// A signs out of Authentik itself, as signing out of another app does.
+	await a.goto(`${process.env.RA_AUTHENTIK_URL}/if/flow/radioarchive-sign-out/`);
+	await expect.poll(() => radioSignedIn(a), { timeout: 5_000, message: "A's radio session ends" }).toBe(false);
+	expect(await radioSignedIn(b), "B's session, another Authentik session, stays").toBe(true);
+
+	// An Authentik admin revokes B's Authentik session, its user's only one.
+	const user = (await authentikAPI(request, 'GET', `core/users/?email=${encodeURIComponent(email)}`)).results[0] as { pk: number };
+	const sessions = (await authentikAPI(request, 'GET', `core/authenticated_sessions/?page_size=1000`)).results as { uuid: string; user: number | { pk: number } }[];
+	const own = sessions.filter((s) => (typeof s.user === 'number' ? s.user : s.user.pk) === user.pk);
+	expect(own, "B's Authentik session").toHaveLength(1);
+	await authentikAPI(request, 'DELETE', `core/authenticated_sessions/${own[0].uuid}/`);
+	await expect.poll(() => radioSignedIn(b), { timeout: 5_000, message: "B's radio session ends" }).toBe(false);
+
+	// Switching the user off in Authentik (as PagerArchive's deactivation
+	// does) ends the session B signs in with again.
+	await b.reload();
+	await signIn(b, baseURL!, email);
+	expect(await radioSignedIn(b)).toBe(true);
+	await authentikAPI(request, 'PATCH', `core/users/${user.pk}/`, { is_active: false }, false);
+	await expect.poll(() => radioSignedIn(b), { timeout: 5_000, message: "the switched-off user's radio session ends" }).toBe(false);
+
+	// A forged logout token is refused.
+	const forged = (claims: object) =>
+		[{ alg: 'none', typ: 'logout+jwt' }, claims].map((p) => Buffer.from(JSON.stringify(p)).toString('base64url')).join('.') + '.';
+	const r = await request.post('/auth/backchannel-logout', {
+		form: { logout_token: forged({ sub: String(user.pk), events: { 'http://schemas.openid.net/event/backchannel-logout': {} } }) }
+	});
+	expect(r.status()).toBe(400);
+	expect(await r.json()).toMatchObject({ error: 'invalid_request' });
+	expect(r.headers()['cache-control']).toBe('no-store');
+});

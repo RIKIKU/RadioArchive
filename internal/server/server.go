@@ -233,7 +233,14 @@ func anonymous(h http.Handler) http.Handler {
 func WithAccount(acc *account.Service) Option {
 	return func(a *API) {
 		for _, r := range acc.Routes() {
-			a.handle(AccountRoute, r.Pattern, r.Handler)
+			if !r.Limited {
+				a.handle(AccountRoute, r.Pattern, r.Handler)
+				continue
+			}
+			// Back-channel logout takes a request from anyone and checks
+			// its token before it knows who it's from (ADR 0066).
+			a.handle(AccountRoute, r.Pattern, a.limited(limits.Requests, r.Handler))
+			a.routes[len(a.routes)-1].Limit = limits.Requests
 		}
 	}
 }

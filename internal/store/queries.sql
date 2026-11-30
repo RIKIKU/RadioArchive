@@ -971,9 +971,9 @@ DELETE FROM listener_profiles WHERE issuer = sqlc.arg(issuer) AND subject = sqlc
 -- the API's clock, so a session's life is the API's to decide.
 
 -- name: InsertListenerSession :exec
-INSERT INTO listener_sessions (id_hash, issuer, subject, name, email, id_token, last_used_at, expires_at)
+INSERT INTO listener_sessions (id_hash, issuer, subject, name, email, id_token, authentik_sid, last_used_at, expires_at)
 VALUES (sqlc.arg(id_hash), sqlc.arg(issuer), sqlc.arg(subject), sqlc.arg(name), sqlc.arg(email),
-        sqlc.narg(id_token), sqlc.arg(used_at), sqlc.arg(expires_at));
+        sqlc.narg(id_token), sqlc.narg(authentik_sid), sqlc.arg(used_at), sqlc.arg(expires_at));
 
 -- name: GetListenerSession :one
 -- With its account's role and status (ADR 0025): a session whose account
@@ -993,6 +993,12 @@ DELETE FROM listener_sessions WHERE id_hash = sqlc.arg(id_hash) RETURNING id_tok
 
 -- name: DeleteAccountListenerSessions :execrows
 DELETE FROM listener_sessions WHERE issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject);
+
+-- name: DeleteListenerSessionsBySID :execrows
+-- Back-channel logout (ADR 0066): the account's sessions that signed in
+-- from this one Authentik session.
+DELETE FROM listener_sessions
+WHERE issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject) AND authentik_sid = sqlc.arg(authentik_sid);
 
 -- name: DeleteExpiredListenerSessions :execrows
 DELETE FROM listener_sessions WHERE expires_at <= sqlc.arg(at);

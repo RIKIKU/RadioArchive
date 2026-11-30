@@ -10,6 +10,7 @@ import (
 
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
+	"github.com/RIKIKU/RadioArchive/internal/limits"
 	"github.com/RIKIKU/RadioArchive/internal/server"
 )
 
@@ -149,6 +150,52 @@ func TestAccountMountsNoAdminRoute(t *testing.T) {
 		if rec.code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", p, rec.code)
 		}
+	}
+}
+
+// Back-channel logout takes a request from anyone, so it's under the
+// request limit (R73, ADR 0066), and refused past it; the account's other
+// routes aren't under any.
+func TestBackchannelLogoutLimited(t *testing.T) {
+	svc, err := account.New(account.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := limits.Defaults()
+	cfg.Requests = 2
+	l, err := limits.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := server.New(nil, nil, server.WithLimits(l, testAdmin{}), server.WithAccount(svc))
+	seen := false
+	for _, r := range api.Routes() {
+		if r.Kind != server.AccountRoute {
+			continue
+		}
+		want := limits.Kind(0)
+		if r.Pattern == "POST "+account.BackchannelLogoutPath {
+			want, seen = limits.Requests, true
+		}
+		if r.Limit != want {
+			t.Errorf("%s is under %s, want %s", r.Pattern, r.Limit, want)
+		}
+	}
+	if !seen {
+		t.Fatal("no back-channel logout route")
+	}
+	codes := []int{}
+	for range 3 {
+		rec := &recorder{header: http.Header{}}
+		r := mustRequest("POST", account.BackchannelLogoutPath)
+		r.RemoteAddr = "192.0.2.1:1234"
+		api.ServeHTTP(rec, r)
+		codes = append(codes, rec.code)
+	}
+	// Sign-in is off, so the first two are refused as such; the third is over
+	// the limit.
+	if !slices.Equal(codes, []int{http.StatusBadRequest, http.StatusBadRequest, http.StatusTooManyRequests}) {
+		t.Errorf("three posts = %v", codes)
 	}
 }
 
