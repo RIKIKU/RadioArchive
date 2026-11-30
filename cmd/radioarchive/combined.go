@@ -60,6 +60,17 @@ func combinedFromEnv(getenv func(string) string) (web.Combined, error) {
 	return c, nil
 }
 
+// signUpIgnored says LISTENER_SIGNUP asks for listeners' self sign-up
+// beside PagerArchive (PAGERARCHIVE_URL set), where there is none (R103,
+// R107; ADR 0066): a radio account comes only from a PagerArchive
+// invitation. The setting is then ignored, not an error, so a deployment
+// that keeps it fails safe: the radio's own Authentik offers no sign-up
+// with PAGERARCHIVE_URL set (radioarchive-standalone.yaml), and the API
+// admits only PagerArchive's users and radio admins.
+func signUpIgnored(getenv func(string) string) bool {
+	return strings.TrimSpace(getenv("PAGERARCHIVE_URL")) != "" && strings.EqualFold(strings.TrimSpace(getenv("LISTENER_SIGNUP")), "true")
+}
+
 // domainName is a domain name's letters, digits, hyphens and dots, each
 // label starting and ending with a letter or digit.
 var domainName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)

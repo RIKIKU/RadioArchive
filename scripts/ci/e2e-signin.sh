@@ -4,7 +4,10 @@
 # with the test fixture's setup, Authentik with the blueprints, and Mailpit
 # catching the sign-up codes. Authentik's own pages are used, as a person
 # would. Then the silent sign-in check (R103; ADR 0066): the API again,
-# with PAGERARCHIVE_URL set, and web/silent-tests (RA_SILENT=0 skips it).
+# with PAGERARCHIVE_URL set, and web/silent-tests (RA_SILENT=0 skips it),
+# which also check that only PagerArchive's users and radio admins are
+# admitted there (ADR 0066), as testing/oauthprobe -radio does for the
+# app's and the module's tokens.
 #
 #   sh scripts/ci/e2e-signin.sh [playwright arguments]
 #
@@ -89,7 +92,7 @@ pw() {
 	cfg=$1
 	shift
 	if [ -n "${RA_PLAYWRIGHT_IMAGE:-}" ]; then
-		docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN -e RA_AUTHENTIK_ADMIN_TOKEN \
+		docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN -e RA_AUTHENTIK_ADMIN_TOKEN -e RA_PA_ADMIN \
 			-e RA_SHOTS -e CI -e HOME=/root -v "$PWD/..:/w" -w /w/web "$RA_PLAYWRIGHT_IMAGE" \
 			sh -c '[ -f node_modules/.package-lock.json ] || npm ci --no-fund --no-audit; cfg=$1; shift; npx playwright test -c "$cfg" "$@"' sh "$cfg" "$@"
 	else
@@ -116,11 +119,73 @@ api_token_unlogged
 # only the setting), against the same Authentik. Then back as it was, for
 # the steps after this. RA_SILENT=0 skips it.
 if [ "${RA_SILENT:-1}" != 0 ]; then
+	# Beside PagerArchive, only its users and radio admins (R103, R107; ADR
+	# 0066). Made up for this run in Authentik's shell: the group
+	# pagerarchive-users, a member, a user outside it, and a radio admin
+	# outside it, whose account row says admin, as a promotion leaves it.
+	# The tests make more users of their own (makeUser). Only the API is
+	# restarted, so Authentik keeps offering sign-up, which the other tests
+	# here use; that the radio's own Authentik offers none beside
+	# PagerArchive is checked on the blueprint's policies below.
+	run=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
+	pa_member="pa-member-$run@example.test" pa_other="pa-other-$run@example.test" pa_admin="pa-admin-$run@example.test"
+	pw_of() { echo "correct horse ${1%@*} staple"; }
+	users=$(docker compose exec -T authentik-server ak shell -c "
+import os
+from authentik.core.models import Group, User
+from authentik.policies.expression.models import ExpressionPolicy
+from authentik.policies.types import PolicyRequest
+g = Group.objects.get_or_create(name='pagerarchive-users')[0]
+for email, member in (('$pa_member', True), ('$pa_other', False), ('$pa_admin', False)):
+    u = User.objects.create(username=email, email=email, name='Made Up', path='users/radioarchive', attributes={'email_proven': email})
+    u.set_password('correct horse ' + email.split('@')[0] + ' staple')
+    u.save()
+    if member:
+        u.groups.add(g)
+    print('e2e-signin.sh: user', email, u.pk)
+def signup():
+    req = PolicyRequest(User.objects.get(username='akadmin'))
+    return [ExpressionPolicy.objects.get(name=n).passes(req).passing for n in ('radioarchive-signup-on', 'radioarchive-signup-off')]
+assert signup() == [True, False], 'sign-up is on in the standalone stack'
+os.environ['RA_PAGERARCHIVE_URL'] = 'http://pager.example.test'
+assert signup() == [False, True], 'sign-up is still on beside PagerArchive'
+print('e2e-signin.sh: beside PagerArchive the radio\'s Authentik offers no sign-up, whatever LISTENER_SIGNUP says')
+" 2>/dev/null | grep -F 'e2e-signin.sh:') || { echo "e2e-signin.sh: couldn't make the PagerArchive users, or sign-up isn't off beside PagerArchive" >&2; exit 1; }
+	echo "$users" | grep -F 'offers no sign-up' || { echo "e2e-signin.sh: sign-up isn't off beside PagerArchive" >&2; exit 1; }
+	pk_of() { echo "$users" | awk -v e="$1" '$2 == "user" && $3 == e { print $4 }'; }
+	admin_pk=$(pk_of "$pa_admin") other_pk=$(pk_of "$pa_other")
+	[ -n "$admin_pk" ] && [ -n "$other_pk" ] || { echo "e2e-signin.sh: no IDs for the PagerArchive users" >&2; exit 1; }
+	psql() { docker compose exec -T db psql -v ON_ERROR_STOP=1 -tA -U radioarchive radioarchive -c "$1"; }
+	psql "INSERT INTO accounts (issuer, subject, name, email, role, status, first_signed_in_at, last_signed_in_at)
+		VALUES ('$AUTHENTIK_URL/application/o/radioarchive/', '$admin_pk', 'Made Up', '$pa_admin', 'admin', 'active', now(), now())" >/dev/null
+	export RA_PA_ADMIN="$pa_admin"
+
 	PAGERARCHIVE_URL=http://pager.example.test docker compose up -d --wait --wait-timeout 120 api
 	wait_for 120 "the API, beside PagerArchive" curl -fsS "$APP_URL/healthz"
 	cd web
 	pw playwright.silent.config.ts || rc=$?
 	cd ..
+	# The app's and the module's tokens, from Authentik itself: a member's
+	# app token works, a non-member's two are refused, and the admin's
+	# work (testing/oauthprobe -radio).
+	probe() { go run ./testing/oauthprobe -authentik "$AUTHENTIK_URL" -email "$2" -password "$(pw_of "$2")" -radio "$APP_URL" -expect-radio "$1" || rc=1; }
+	probe member "$pa_member"
+	probe non-member "$pa_other"
+	probe admin "$pa_admin"
+	# Refused, in the browser or with its tokens: no account row.
+	if [ "$(psql "SELECT count(*) FROM accounts WHERE subject = '$other_pk'")" != 0 ]; then
+		echo "e2e-signin.sh: a refused non-member has an account row" >&2
+		rc=1
+	fi
+	# The setting the API ignores says so; the claim was in every token.
+	if ! docker compose logs api 2>&1 | grep -qF 'LISTENER_SIGNUP=true is ignored beside PagerArchive'; then
+		echo "e2e-signin.sh: the API didn't warn that LISTENER_SIGNUP is ignored beside PagerArchive" >&2
+		rc=1
+	fi
+	if docker compose logs api 2>&1 | grep -qF 'no pagerarchive_user claim'; then
+		echo "e2e-signin.sh: a token had no pagerarchive_user claim: the blueprint's mapping isn't applied" >&2
+		rc=1
+	fi
 	api_token_unlogged
 	PAGERARCHIVE_URL= docker compose up -d --wait --wait-timeout 120 api
 	wait_for 120 "the API, standalone again" curl -fsS "$APP_URL/healthz"

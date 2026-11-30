@@ -43,7 +43,9 @@ type AdminAuthenticator interface {
 	// Admin returns the signed-in admin. account.ErrSignInRequired is no
 	// one signed in (401), account.ErrNotAdmin someone who isn't an admin
 	// (403), account.ErrBadToken a bearer token that isn't the module's
-	// (401), account.ErrDisabled a disabled account's token (401) and
+	// (401), account.ErrDisabled a disabled account's token (401),
+	// account.ErrNotPagerArchiveUser, beside PagerArchive, a token of
+	// someone neither its user nor a radio admin (403, ADR 0066) and
 	// account.ErrTwoCredentials a token and a cookie at once (400); any
 	// other error is the check failing (503). It may renew the session's
 	// cookie on w.
@@ -87,6 +89,9 @@ func (a *Admin) admin(w http.ResponseWriter, r *http.Request) (*http.Request, st
 		return nil, "", false
 	case errors.Is(err, account.ErrDisabled):
 		writeJSON(w, http.StatusUnauthorized, adminError{Code: "account_disabled", Message: "This account is disabled."})
+		return nil, "", false
+	case errors.Is(err, account.ErrNotPagerArchiveUser):
+		writeJSON(w, http.StatusForbidden, adminError{Code: "not_pagerarchive_user", Message: "RadioArchive here is for PagerArchive's users."})
 		return nil, "", false
 	case errors.Is(err, account.ErrTwoCredentials):
 		writeJSON(w, http.StatusBadRequest, adminError{Code: "two_credentials", Message: "Send a session cookie or a bearer token, not both."})

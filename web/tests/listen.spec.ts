@@ -188,4 +188,12 @@ for (const look of looks)
 				await expect(page).toHaveURL((u) => !u.searchParams.has('signin'));
 				await axe(page, width);
 				await shot(page, `signin-disabled-${look}-${theme}-${width}`);
+
+				// Beside PagerArchive, someone who isn't one of its users or
+				// a radio admin is sent back here (ADR 0066), the same way.
+				await page.goto('/?signin=not_pagerarchive');
+				await expect(page.getByRole('alert')).toHaveText("RadioArchive here is for PagerArchive's users. Listening works as before.");
+				await expect(page).toHaveURL((u) => !u.searchParams.has('signin'));
+				await axe(page, width);
+				await shot(page, `signin-not-pagerarchive-${look}-${theme}-${width}`);
 			});

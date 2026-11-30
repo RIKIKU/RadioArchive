@@ -41,6 +41,13 @@ func (s *Service) appSession(r *http.Request, raw string) (session, bool, error)
 	if err != nil {
 		return session{}, false, err
 	}
+	// Beside PagerArchive, only its users and radio admins (ADR 0066): a
+	// refused token gets the answer any refused token does, and no row. A
+	// disabled account is signed out, as ever.
+	if (acc == nil || acc.Status != store.StatusDisabled) && !s.admits(id.PagerArchiveUser, acc) {
+		s.cfg.Log.Info("account: an app token was refused", "reason", "not a PagerArchive user")
+		return session{}, false, errBadBearer
+	}
 	if acc == nil {
 		made, _, err := s.cfg.Accounts.SignInAccount(r.Context(), store.SignIn{
 			Issuer: issuer, Subject: id.Subject, Name: id.Name, Email: id.Email,

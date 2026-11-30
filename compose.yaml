@@ -27,7 +27,7 @@ x-authentik: &authentik
   # so changed blueprints take effect, as PagerArchive's. A test
   # (deploy/compose_test.go) checks it and prints the right value.
   labels:
-    radioarchive.config: "e1eea93eb131a22a"
+    radioarchive.config: "e0b29d520cf74dc3"
   environment:
     AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY in .env}
     AUTHENTIK_POSTGRESQL__HOST: db
@@ -59,6 +59,11 @@ x-authentik: &authentik
     RA_AUTHENTIK_API_TOKEN: ${AUTHENTIK_API_TOKEN:?set AUTHENTIK_API_TOKEN in .env}
     # Listeners may enrol themselves by emailed code (R103): true or false.
     RA_LISTENER_SIGNUP: ${LISTENER_SIGNUP:-true}
+    # Beside PagerArchive (ADR 0066): no enrolment while it's set, whatever
+    # LISTENER_SIGNUP says, and PagerArchive's users' group, whose members'
+    # tokens say pagerarchive_user true.
+    RA_PAGERARCHIVE_URL: ${PAGERARCHIVE_URL:-}
+    RA_PAGERARCHIVE_GROUP: ${PAGERARCHIVE_GROUP:-pagerarchive-users}
     # Where Authentik posts the radio's back-channel logout tokens (ADR 0066):
     # the api service, on this project's network.
     RA_BACKCHANNEL_LOGOUT_URL: ${BACKCHANNEL_LOGOUT_URL:-http://api:8080/auth/backchannel-logout}
@@ -103,8 +108,10 @@ services:
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
       # Beside PagerArchive (R102, R104; ADR 0056): its address, for the app
       # switcher, and the parent domain the look cookie is shared on. Empty
-      # is standalone.
+      # is standalone. Set, only PagerArchive's users and radio admins sign
+      # in, and LISTENER_SIGNUP, passed only to warn, is ignored (ADR 0066).
       PAGERARCHIVE_URL: ${PAGERARCHIVE_URL:-}
+      LISTENER_SIGNUP: ${LISTENER_SIGNUP:-}
       PAGERARCHIVE_NAME: ${PAGERARCHIVE_NAME:-}
       LOOK_COOKIE_DOMAIN: ${LOOK_COOKIE_DOMAIN:-}
       # Android App Links (ADR 0058): package:fingerprint[;fingerprint…]

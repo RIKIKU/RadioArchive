@@ -81,7 +81,9 @@
 // Beside PagerArchive (SPEC.md R102, R104; ADR 0056), each unset standalone:
 //
 //	PAGERARCHIVE_URL        PagerArchive's public URL: the app switcher in the top bar
-//	                        and the silent sign-in check, once a browser session (R103)
+//	                        and the silent sign-in check, once a browser session (R103);
+//	                        only PagerArchive's users (the pagerarchive_user claim) and
+//	                        radio admins may sign in, and LISTENER_SIGNUP is ignored (ADR 0066)
 //	PAGERARCHIVE_NAME       the switcher's name for it (default Pager)
 //	LOOK_COOKIE_DOMAIN      the parent domain the apps share the look cookie on, such
 //	                        as example.org for radio.example.org; APP_URL must be in it
@@ -249,6 +251,10 @@ func serve(log *slog.Logger) error {
 	if ops.metricsToken == "" {
 		log.Info("metrics are off: METRICS_TOKEN isn't set, so /metrics answers 404")
 	}
+	if signUpIgnored(os.Getenv) {
+		log.Warn("LISTENER_SIGNUP=true is ignored beside PagerArchive (PAGERARCHIVE_URL is set): " +
+			"a radio account comes only from a PagerArchive invitation, so nobody can sign up here (ADR 0066)")
+	}
 	handler, acc, admin, err := apiHandler(st, log, rs, g, job, sc, lc, ops)
 	if err != nil {
 		return err
@@ -296,6 +302,7 @@ func serve(log *slog.Logger) error {
 // with none, /metrics answers 404.
 func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate.Gate, job *retention.Job, sc signInConfig, lc limits.Config, ops operations) (*server.API, *account.Service, *server.Admin, error) {
 	sc.silent = ops.combined.PagerArchiveURL != ""
+	sc.pagerArchiveOnly = ops.combined.PagerArchiveURL != ""
 	acc, err := sc.service(g, st, log)
 	if err != nil {
 		return nil, nil, nil, err

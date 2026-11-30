@@ -47,7 +47,8 @@ type Provider struct {
 	mu        sync.Mutex
 	codes     map[string]grant
 	verifiers []string
-	nonce     string // when set, the ID token carries this nonce instead
+	nonce     string         // when set, the ID token carries this nonce instead
+	claims    map[string]any // more claims for the ID token (SetClaim)
 	// unverified makes the ID tokens say the email isn't proven
 	// (email_verified false); they say it is unless SetIdentity says not.
 	unverified bool
@@ -350,6 +351,10 @@ func build(clientSecret, subject, email, name string, logf func(format string, a
 		if u, there := p.userOf(sub); !there || !u.Active {
 			ok = false
 		}
+		idClaims := map[string]any{}
+		for k, v := range p.claims {
+			idClaims[k] = v
+		}
 		p.mu.Unlock()
 		sum := sha256.Sum256([]byte(v))
 		id, secret, _ := r.BasicAuth()
@@ -370,11 +375,14 @@ func build(clientSecret, subject, email, name string, logf func(format string, a
 			http.Error(w, "signer", http.StatusInternalServerError)
 			return
 		}
-		raw, err := jwt.Signed(signer).Claims(map[string]any{
+		for k, v := range map[string]any{
 			"iss": p.Issuer(), "aud": ClientID, "sub": sub, "nonce": nonce, "email": email, "name": name, "email_verified": verified,
 			"sid": SessionIDOf(r.Form.Get("code")),
 			"iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix(),
-		}).Serialize()
+		} {
+			idClaims[k] = v
+		}
+		raw, err := jwt.Signed(signer).Claims(idClaims).Serialize()
 		if err != nil {
 			p.logf("sign: %v", err)
 			http.Error(w, "sign", http.StatusInternalServerError)
@@ -505,6 +513,22 @@ func (p *Provider) Verifiers() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.verifiers...)
+}
+
+// SetClaim makes the ID tokens carry claim name with value v, or, for v
+// nil, not carry it, as a blueprint's mapping would (ADR 0066's
+// pagerarchive_user).
+func (p *Provider) SetClaim(name string, v any) {
+	p.mu.Lock()
+	if p.claims == nil {
+		p.claims = map[string]any{}
+	}
+	if v == nil {
+		delete(p.claims, name)
+	} else {
+		p.claims[name] = v
+	}
+	p.mu.Unlock()
 }
 
 // SetNonce makes the ID tokens carry nonce instead of the one asked for.
