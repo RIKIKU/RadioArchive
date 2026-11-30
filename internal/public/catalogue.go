@@ -119,15 +119,19 @@ func artworkOf(t gate.CatalogueTalkgroup) Artwork {
 // retention period in force (R88), so a date picker can offer the days
 // recordings can still be on (issue #203); left out when the server doesn't
 // know it. Every call's deletes_at already says it to within a day (ADR
-// 0018).
+// 0018). PagerArchiveURL and PagerArchiveName are PagerArchive's address
+// and name beside it (R102), for the phone app's app switcher; both left
+// out standalone.
 type Catalogue struct {
-	TimeZone        string               `json:"time_zone"`
-	QuietWindowDays int                  `json:"quiet_window_days"`
-	RetentionDays   int                  `json:"retention_days,omitempty"`
-	Systems         []CatalogueSystem    `json:"systems,omitempty"`
-	Tags            []string             `json:"tags"`
-	Groups          []string             `json:"groups"`
-	Talkgroups      []CatalogueTalkgroup `json:"talkgroups"`
+	TimeZone         string               `json:"time_zone"`
+	QuietWindowDays  int                  `json:"quiet_window_days"`
+	RetentionDays    int                  `json:"retention_days,omitempty"`
+	PagerArchiveURL  string               `json:"pagerarchive_url,omitempty"`
+	PagerArchiveName string               `json:"pagerarchive_name,omitempty"`
+	Systems          []CatalogueSystem    `json:"systems,omitempty"`
+	Tags             []string             `json:"tags"`
+	Groups           []string             `json:"groups"`
+	Talkgroups       []CatalogueTalkgroup `json:"talkgroups"`
 }
 
 // SearchResponse is the talkgroups a search finds, best first. Quiet ones
@@ -245,6 +249,7 @@ func (a *API) catalogue(w http.ResponseWriter, r *http.Request) {
 	defer a.cat.mu.Unlock()
 	if a.cat.of != c || a.cat.quiet != q || a.cat.days != days {
 		b, err := json.Marshal(Catalogue{TimeZone: zoneName(a.loc), QuietWindowDays: q.WindowDays, RetentionDays: days,
+			PagerArchiveURL: a.pagerURL, PagerArchiveName: a.pagerName,
 			Systems: systemsOf(c), Tags: c.Tags, Groups: c.Groups, Talkgroups: talkgroupsOf(c, q, c.Talkgroups)})
 		if err != nil {
 			a.failed(w, r, err)

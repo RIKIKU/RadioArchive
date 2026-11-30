@@ -73,6 +73,9 @@ type API struct {
 	pages  []Page
 	cat    catalogueBody
 	loc    *time.Location
+	// pagerURL and pagerName are PagerArchive's address and name beside
+	// it (R102); both empty standalone.
+	pagerURL, pagerName string
 }
 
 // Option configures the public API.
@@ -82,6 +85,18 @@ type Option func(*API)
 // in (R63; default time.Local, which TZ sets). Tests set it.
 func WithLocation(loc *time.Location) Option {
 	return func(a *API) { a.loc = loc }
+}
+
+// WithPagerArchive names PagerArchive beside the radio (R102): its address
+// (PAGERARCHIVE_URL) and its name (PAGERARCHIVE_NAME), which the catalogue
+// gives the phone app for its app switcher, as the page gives the browser.
+// An empty url is standalone, and the catalogue names neither.
+func WithPagerArchive(url, name string) Option {
+	return func(a *API) {
+		if url != "" {
+			a.pagerURL, a.pagerName = url, name
+		}
+	}
 }
 
 // New returns the public API, reading through g.
