@@ -115,6 +115,12 @@ for (const width of [1280, 375] as const)
 				route.fulfill({ json: [{ system_id: 1, talkgroup_id: 1002, label: 'FG 41', name: 'Fireground 41', state: 'public', region: 'District 8', why: 'made up' }] })
 			);
 			await page.reload();
+			await expect(page.getByText('an agency with no maps gets none')).toBeVisible();
+			const shots = process.env.RA_SHOTS && test.info().project.name === 'chromium' ? process.env.RA_SHOTS : '';
+			if (shots) {
+				await page.getByRole('heading', { name: 'Suggested regions' }).scrollIntoViewIfNeeded();
+				await page.screenshot({ path: `${shots}/suggestions-${width}.png` });
+			}
 			await page.getByRole('button', { name: 'Use District 8 for 1002 FG 41, Fireground 41' }).click();
 			await expect(page.getByRole('status').filter({ hasText: '1002 FG 41, Fireground 41 is in District 8.' })).toBeVisible();
 			await page.unroute('**/api/v1/admin/regions/suggestions');

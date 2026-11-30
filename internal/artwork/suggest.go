@@ -11,6 +11,13 @@ import (
 // admin to confirm: never set without them. "VF08 - Dispatch" is region
 // "District 8"; "Dispatch North" is region "North". A talkgroup gets a
 // suggestion only when one region fits it best.
+//
+// Regions come in families, one per agency (ADR 0065): "CFA District 8"
+// and "CFA District 9" are family "cfa", "FRV Central" is "frv". A family
+// learns its groups from the talkgroups the admin has already put in one
+// of its regions, and its regions are suggested only for talkgroups in
+// one of those groups, so another agency's "ICC CMD - Geelong" (talkgroup
+// 34022) isn't "CFA District 22".
 
 // Named is a talkgroup as the suggester reads it.
 type Named struct {
@@ -18,6 +25,69 @@ type Named struct {
 	ID     int32
 	Label  string
 	Name   string
+	// Groups are its groups' names.
+	Groups []string
+	// Region is the region it names, or "" for none. A talkgroup that
+	// names one gets no suggestion; it teaches its region's family its
+	// groups.
+	Region string
+}
+
+// Family is a region's family: the first word of its name, up to the
+// first space, without the punctuation at its ends, in lower case.
+// "CFA District 8" is "cfa", "FRV: Central" is "frv", and a region of
+// one word ("North") is a family of its own.
+func Family(region string) string {
+	f := strings.Fields(region)
+	if len(f) == 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimFunc(f[0], func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+}
+
+// noGroup stands for "in no group" among a family's groups.
+const noGroup = "\x00"
+
+// families says which regions may be suggested for a talkgroup. A family
+// whose regions no talkgroup names yet may be suggested for any (a new
+// deployment still gets help); one that some do, only for talkgroups in
+// one of their groups, or, when one of them is in no group, for
+// talkgroups in no group.
+func families(regions []string, talkgroups []Named) func(t Named, region int) bool {
+	known := map[string]bool{}
+	for _, r := range regions {
+		known[r] = true
+	}
+	learned := map[string]map[string]bool{}
+	for _, t := range talkgroups {
+		if t.Region == "" || !known[t.Region] {
+			continue
+		}
+		f := Family(t.Region)
+		if learned[f] == nil {
+			learned[f] = map[string]bool{}
+		}
+		if len(t.Groups) == 0 {
+			learned[f][noGroup] = true
+		}
+		for _, g := range t.Groups {
+			learned[f][g] = true
+		}
+	}
+	fams := make([]string, len(regions))
+	for i, r := range regions {
+		fams[i] = Family(r)
+	}
+	return func(t Named, region int) bool {
+		gs, ok := learned[fams[region]]
+		if !ok {
+			return true
+		}
+		if len(t.Groups) == 0 {
+			return gs[noGroup]
+		}
+		return slices.ContainsFunc(t.Groups, func(g string) bool { return gs[g] })
+	}
 }
 
 // Suggestion is a region for a talkgroup, and why.
@@ -34,8 +104,10 @@ type Suggestion struct {
 // half the regions share ("District" is in all of them, "North" isn't) is a word of
 // the talkgroup's label or name, or when the region's one number is the
 // one number in them ("VF08" has 8, "District 8" is 8). Words win over
-// numbers; a tie is no suggestion.
+// numbers; a tie is no suggestion. Only talkgroups that name no region
+// get one, and only from the regions their families allow (families).
 func Suggest(regions []string, talkgroups []Named) []Suggestion {
+	allowed := families(regions, talkgroups)
 	common := map[string]int{}
 	regionWords := make([][]string, len(regions))
 	byNumber := map[int][]int{}
@@ -66,6 +138,9 @@ func Suggest(regions []string, talkgroups []Named) []Suggestion {
 	}
 	var out []Suggestion
 	for _, t := range talkgroups {
+		if t.Region != "" {
+			continue
+		}
 		text := t.Label + " " + t.Name
 		have := map[string]bool{}
 		for _, w := range words(text) {
@@ -73,7 +148,7 @@ func Suggest(regions []string, talkgroups []Named) []Suggestion {
 		}
 		best, bestN, tie := -1, 0, false
 		for i, ds := range distinct {
-			if len(ds) == 0 {
+			if len(ds) == 0 || !allowed(t, i) {
 				continue
 			}
 			all := true
@@ -110,7 +185,8 @@ func Suggest(regions []string, talkgroups []Named) []Suggestion {
 			continue
 		}
 		for n, txt := range distinctN {
-			if rs := byNumber[n]; len(rs) == 1 {
+			rs := slices.DeleteFunc(slices.Clone(byNumber[n]), func(i int) bool { return !allowed(t, i) })
+			if len(rs) == 1 {
 				out = append(out, Suggestion{System: t.System, ID: t.ID, Region: regions[rs[0]], Why: txt})
 			}
 		}

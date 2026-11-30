@@ -474,11 +474,11 @@ func TestKeys(t *testing.T) {
 func TestSuggest(t *testing.T) {
 	districts := []string{"District 1", "District 8", "District 18", "District 27"}
 	got := Suggest(districts, []Named{
-		{1, 101, "VF08", "VF08 - Dispatch"},
-		{1, 102, "VF27", "District 27 Dispatch"},
-		{1, 103, "FG 41", "Fireground 41"},
-		{1, 104, "OPS 1 8", "Ops 1 and 8"},
-		{1, 105, "VF018", "Dispatch"},
+		{1, 101, "VF08", "VF08 - Dispatch", nil, ""},
+		{1, 102, "VF27", "District 27 Dispatch", nil, ""},
+		{1, 103, "FG 41", "Fireground 41", nil, ""},
+		{1, 104, "OPS 1 8", "Ops 1 and 8", nil, ""},
+		{1, 105, "VF018", "Dispatch", nil, ""},
 	})
 	want := []Suggestion{{1, 101, "District 8", "08"}, {1, 102, "District 27", "27"}, {1, 105, "District 18", "018"}}
 	if !slices.Equal(got, want) {
@@ -486,14 +486,75 @@ func TestSuggest(t *testing.T) {
 	}
 	places := []string{"North", "South", "North East", "Harbour City"}
 	got = Suggest(places, []Named{
-		{1, 1, "DISP N", "Dispatch North"},
-		{1, 2, "NE", "North East Ops"},
-		{1, 3, "HC", "Harbour City Fire"},
-		{1, 4, "W", "West"},
+		{1, 1, "DISP N", "Dispatch North", nil, ""},
+		{1, 2, "NE", "North East Ops", nil, ""},
+		{1, 3, "HC", "Harbour City Fire", nil, ""},
+		{1, 4, "W", "West", nil, ""},
 	})
 	want = []Suggestion{{1, 1, "North", "North"}, {1, 2, "North East", "North East"}, {1, 3, "Harbour City", "Harbour City"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("places: %+v, want %+v", got, want)
+	}
+}
+
+func TestFamily(t *testing.T) {
+	for in, want := range map[string]string{
+		"ABC District 8":  "abc",
+		"abc district 9":  "abc",
+		"XYZ Central":     "xyz",
+		"XYZ: Northern":   "xyz",
+		"North":           "north",
+		"  North  East  ": "north",
+		"District 18":     "district",
+		"":                "",
+	} {
+		if got := Family(in); got != want {
+			t.Errorf("Family(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestSuggestByFamily: a family's regions are suggested only for
+// talkgroups in the groups of those already in one of them.
+func TestSuggestByFamily(t *testing.T) {
+	regions := []string{"ABC District 2", "ABC District 5", "ABC District 8", "ABC District 22",
+		"XYZ Central", "XYZ Northern", "XYZ Southern"}
+	got := Suggest(regions, []Named{
+		{1, 1, "D08 Disp", "D08 Dispatch", []string{"Alpha Brigades"}, "ABC District 8"},
+		{1, 2, "Central", "Central Command", []string{"Metro Fire Service"}, "XYZ Central"},
+		{1, 10, "D05 Command", "D05 Command", []string{"Alpha Brigades"}, ""},
+		{1, 11, "ICC CMD 22", "ICC CMD 22 - Seaport", []string{"Forest Crews"}, ""},
+		{1, 12, "Bay 02", "Sandy Bay - Rock Point 02 (INCIDENT)", []string{"Beach Rescue"}, ""},
+		{1, 13, "XYZ Northern Ops", "XYZ Northern Ops", []string{"Metro Fire Service"}, ""},
+		{1, 14, "XYZ Northern Ops", "XYZ Northern Ops", []string{"Alpha Brigades"}, ""},
+		{1, 15, "D22", "D22 Ops", nil, ""},
+		{1, 16, "XYZ Southern", "XYZ Southern Ops", []string{"Forest Crews", "Metro Fire Service"}, ""},
+	})
+	want := []Suggestion{{1, 10, "ABC District 5", "05"}, {1, 13, "XYZ Northern", "XYZ Northern"},
+		{1, 16, "XYZ Southern", "XYZ Southern"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("by family: %+v, want %+v", got, want)
+	}
+
+	// Until a family's regions are named by some talkgroup, they are
+	// suggested for any.
+	got = Suggest(regions, []Named{
+		{1, 11, "ICC CMD 22", "ICC CMD 22 - Seaport", []string{"Forest Crews"}, ""},
+		{1, 15, "D22", "D22 Ops", nil, ""},
+	})
+	want = []Suggestion{{1, 11, "ABC District 22", "22"}, {1, 15, "ABC District 22", "22"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("nothing set: %+v, want %+v", got, want)
+	}
+	// One named by a talkgroup in no group: for talkgroups in no group.
+	got = Suggest(regions, []Named{
+		{1, 1, "D08", "D08 Dispatch", nil, "ABC District 8"},
+		{1, 11, "ICC CMD 22", "ICC CMD 22 - Seaport", []string{"Forest Crews"}, ""},
+		{1, 15, "D22", "D22 Ops", nil, ""},
+	})
+	want = []Suggestion{{1, 15, "ABC District 22", "22"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("set in no group: %+v, want %+v", got, want)
 	}
 }
 
