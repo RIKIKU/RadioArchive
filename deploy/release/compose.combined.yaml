@@ -1,0 +1,98 @@
+# RadioArchive beside PagerArchive, on PagerArchive's host (SPEC.md R105,
+# ADR 0066; docs/deploy.md, "Beside PagerArchive: on its host"). An overlay
+# on the release's compose.yaml, in the release's configuration archive, so
+# an upgrade updates it. Name it in .env:
+#
+#   COMPOSE_FILE=compose.yaml:deploy/release/compose.combined.yaml:compose.override.yaml
+#
+# (leave out compose.override.yaml if you have none). Every `docker compose`
+# in this folder, and the automatic upgrade's, then reads all three.
+#
+# What it changes:
+# - The release's own Authentik is off: PagerArchive's signs people in. The
+#   API reaches it by its public address, AUTHENTIK_URL, as browsers do.
+#   Nothing in the release depends on authentik-*, so no depends_on needs
+#   resetting. compose.yaml still asks for its Authentik-only settings in
+#   .env (Compose checks each file's ${X:?} before an overlay applies, and
+#   for services that are off too), so give them random values, unused.
+# - The radio keeps its own database and its own backups (ADR 0066: the
+#   databases stay separate, always). Its backup leaves out the empty
+#   `authentik` database: PagerArchive's backup covers its own Authentik.
+# - One service, radioarchive-api, joins the shared external network
+#   `archive`, where PagerArchive's Authentik is. It forwards only
+#   POST /auth/backchannel-logout to the API, so Authentik's logout tokens
+#   reach the radio. Nothing else of the radio's is on `archive`: Compose
+#   makes a service's name an alias on every network it joins, and Authentik
+#   reaches its own database and services there by the names api, db,
+#   backup and authentik-*.
+services:
+  authentik-server:
+    profiles: [off]
+  authentik-worker:
+    profiles: [off]
+
+  api:
+    environment:
+      # Unset, the API reaches Authentik at AUTHENTIK_URL.
+      AUTHENTIK_INTERNAL_URL: ${AUTHENTIK_INTERNAL_URL:-}
+    networks:
+      default:
+        # The forwarder's way to the API: a name only this project's network
+        # has, so another app's `api` can never answer in its place.
+        aliases: [radioarchive-api-direct]
+
+  db:
+    environment:
+      # The first start's empty `authentik` role gets no password, so nothing
+      # can sign in as it.
+      AUTHENTIK_DB_PASSWORD: ""
+
+  backup:
+    environment:
+      BACKUP_AUTHENTIK: "false"
+
+  # Where Authentik posts the radio's logout tokens: in PagerArchive's
+  # Authentik, RA_BACKCHANNEL_LOGOUT_URL is
+  # http://radioarchive-api:8080/auth/backchannel-logout. The API's address
+  # is looked up for each request, so a recreated API is found again.
+  radioarchive-api:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    entrypoint: [sh, -c]
+    command:
+      - |
+        cat >/tmp/nginx.conf <<'EOF'
+        worker_processes 1;
+        pid /tmp/nginx.pid;
+        error_log stderr warn;
+        events { worker_connections 64; }
+        http {
+          access_log off;
+          server_tokens off;
+          client_max_body_size 64k;
+          resolver 127.0.0.11 valid=10s ipv6=off;
+          server {
+            listen 8080;
+            location = /auth/backchannel-logout {
+              limit_except POST { deny all; }
+              set $$api http://radioarchive-api-direct:8080;
+              proxy_pass $$api;
+            }
+            location / { return 404; }
+          }
+        }
+        EOF
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+    networks:
+      - default
+      - archive
+
+networks:
+  archive:
+    # Made once on the host: docker network create archive
+    name: ${ARCHIVE_NETWORK:-archive}
+    external: true

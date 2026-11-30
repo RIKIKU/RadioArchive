@@ -4,7 +4,7 @@
 # postgres:18 image, so pg_dump always matches the database. Part of the
 # release's archive.
 #
-#   serve         the `backup` service: dumps both databases each night at
+#   serve         the `backup` service: dumps the databases each night at
 #                 BACKUP_AT, checks the dumps by restoring them, and prunes
 #   now           one backup, at once: docker compose exec backup radioarchive-backup now
 #   status        what the last runs did (the status file)
@@ -13,6 +13,8 @@
 #
 # A night in the folder (/backups):
 #   2026-11-03.radioarchive.dump, 2026-11-03.authentik.dump   pg_dump's custom format
+#                           (no authentik dump with BACKUP_AUTHENTIK=false, which
+#                           the overlay beside PagerArchive sets)
 #   2026-11-03.counts.tsv   each table's rows, from the snapshot the dump read
 #   2026-11-03.setup.json   the setup export (R53), as the API last wrote it
 #   2026-11-03.check        the check's result: "ok", or "failed: why"
@@ -49,6 +51,9 @@ THROWAWAY=/var/lib/postgresql/check
 TAB=$(printf '\t')
 # PostgreSQL's database name : the name in the folder.
 DATABASES="radioarchive:radioarchive authentik:authentik"
+# Beside PagerArchive the radio's `authentik` database is empty and unused,
+# and PagerArchive's backup covers its own Authentik (R106, ADR 0066).
+[ "${BACKUP_AUTHENTIK:-true}" != false ] || DATABASES="radioarchive:radioarchive"
 # Call data, left out of RadioArchive's dump (R89).
 CALL_TABLES=public.calls,public.transmissions,public.rejected_calls
 
@@ -331,7 +336,7 @@ run_backup() {
 	prune "$_night"
 	s_run_at=$_at s_ok=true s_error="" s_good_at=$_at s_good_night=$_night s_running=0
 	s_good_dump=$((_dumped - _start)) s_good_check=$(($(date +%s) - _dumped))
-	s_good_bytes=$(cat "$DIR/$_night.radioarchive.dump" "$DIR/$_night.authentik.dump" | wc -c)
+	s_good_bytes=$(for _pair in $DATABASES; do cat "$DIR/$_night.${_pair##*:}.dump"; done | wc -c)
 	s_nights=$(nights | wc -l)
 	write_status
 	say "$_night good: dumps took $s_good_dump s, the check $s_good_check s, $s_good_bytes bytes, $s_nights nights kept"

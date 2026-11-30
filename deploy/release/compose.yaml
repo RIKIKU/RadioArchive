@@ -179,7 +179,7 @@ services:
     entrypoint: [sh, /usr/local/bin/radioarchive-backup]
     command: [serve]
     labels:
-      radioarchive.config: "e86475d4f319a444"
+      radioarchive.config: "605417e754d19b3c"
     environment:
       PGHOST: db
       PGUSER: radioarchive

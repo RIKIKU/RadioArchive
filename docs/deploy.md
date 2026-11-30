@@ -72,20 +72,13 @@ Both published ports bind to `127.0.0.1` (`API_BIND`, `AUTHENTIK_BIND`): only yo
 
 ### With an Authentik you already run
 
-Until the combined deployment with PagerArchive (`SPEC.md` R105) ships, RadioArchive can still use an Authentik you already run, in place of its own:
+RadioArchive can use an Authentik you already run in Docker on the same host, in place of its own. That's what it does beside PagerArchive, so follow [Beside PagerArchive: on its host](#beside-pagerarchive-on-its-host) with your Authentik in PagerArchive's place: the radio's overlay turns its own Authentik off, and one uniquely named service of the radio's joins a network your Authentik joins too. Leave `PAGERARCHIVE_URL` unset unless PagerArchive is there, and leave out `RA_PAGERARCHIVE_GROUP`.
 
-1. In `compose.override.yaml`:
-   - give `authentik-server` and `authentik-worker` `profiles: [off]`, so they don't start;
-   - set the API's `AUTHENTIK_INTERNAL_URL` to an address where it reaches your Authentik (a shared Docker network, or leave it unset to use `AUTHENTIK_URL`);
-   - set `AUTHENTIK_API_TOKEN: ""` if you don't create the accounts service account (step 3).
-2. `compose.yaml` still needs every `:?` setting in `.env`, so give the Authentik-only ones (`AUTHENTIK_SECRET_KEY`, `AUTHENTIK_ADMIN_*`, `SMTP_HOST`, `SMTP_FROM`) placeholder values. `db` still creates an empty `authentik` database, and the backup dumps both databases every night, refusing one with no tables at all (a backup with nothing in it is no backup). Until the backup can leave `authentik` out, give it one table, for example `docker compose exec db psql -U radioarchive -d authentik -c "CREATE TABLE placeholder (note text); INSERT INTO placeholder VALUES ('Authentik runs elsewhere')"`. Your Authentik's own backup covers its data.
-3. Apply `deploy/authentik/blueprints/radioarchive.yaml` in your Authentik, with `RA_APP_URL` and `RA_OIDC_CLIENT_SECRET` set (your `APP_URL` and `OIDC_CLIENT_SECRET`), for example through `ak shell`'s blueprint importer. Its last two sections, the accounts service account and the removed entries, are optional: without the service account, disabling an account changes the radio only, and the admin pages say so. Leave out `radioarchive-standalone.yaml`: it's the standalone sign-up and brand.
-4. The first admin's Authentik user needs the `email_proven` attribute set to their address before they sign in ([ADR 0025](adr/0025-admin-accounts-roles-and-admin-sign-in.md)). Otherwise `INITIAL_ADMIN_EMAIL` never matches a proven address.
-5. Set `RA_BACKCHANNEL_LOGOUT_URL` in your Authentik too, to an address where Authentik reaches the API's `/auth/backchannel-logout` ([Sign-out from Authentik](#sign-out-from-authentik)).
+The first admin's Authentik user needs the `email_proven` attribute set to their address before they sign in ([ADR 0025](adr/0025-admin-accounts-roles-and-admin-sign-in.md)); otherwise `INITIAL_ADMIN_EMAIL` never matches a proven address. PagerArchive's invitations set it.
 
 ### Sign-out from Authentik
 
-When an Authentik session ends, the radio's sessions from it end too, within a second or so: signing out of another app that uses the same Authentik, an admin revoking the session in Authentik, or the user being switched off there ([ADR 0066](adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)). This is OIDC back-channel logout: Authentik posts a signed logout token to the API's `POST /auth/backchannel-logout`, which checks it and ends the sessions it names. The blueprint sets the radio's provider up for it, with `RA_BACKCHANNEL_LOGOUT_URL` as the address (standalone, `http://api:8080/auth/backchannel-logout`, the `api` service on the project's own network; `BACKCHANNEL_LOGOUT_URL` in `.env` changes it). Authentik must reach that address directly. If it goes through your proxy, the sign-in gate must let `/auth/backchannel-logout` through ([Behind a sign-in gate](#behind-a-sign-in-gate)).
+When an Authentik session ends, the radio's sessions from it end too, within a second or so: signing out of another app that uses the same Authentik, an admin revoking the session in Authentik, or the user being switched off there ([ADR 0066](adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)). This is OIDC back-channel logout: Authentik posts a signed logout token to the API's `POST /auth/backchannel-logout`, which checks it and ends the sessions it names. The blueprint sets the radio's provider up for it, with `RA_BACKCHANNEL_LOGOUT_URL` as the address (standalone, `http://api:8080/auth/backchannel-logout`, the `api` service on the project's own network; `BACKCHANNEL_LOGOUT_URL` in `.env` changes it; [beside PagerArchive](#beside-pagerarchive-on-its-host), `http://radioarchive-api:8080/auth/backchannel-logout`, set in PagerArchive's Authentik). Authentik must reach that address directly. If it goes through your proxy, the sign-in gate must let `/auth/backchannel-logout` through ([Behind a sign-in gate](#behind-a-sign-in-gate)).
 
 Authentik tells only clients still holding an unexpired access token from the session, so the radio's provider issues access tokens for 30 days, a radio session's length. The radio never keeps or uses them. Sessions signed in before the upgrade that added this aren't told; they end when they're signed out or expire.
 
@@ -231,7 +224,7 @@ Below `RECORDINGS_MIN_FREE` (5 %) free, the oldest recordings are deleted early,
 
 ## Backups
 
-The `backup` service backs up both databases every night at `BACKUP_AT` (04:00), into `BACKUP_DIR` (`./backups`), keeping `BACKUP_KEEP_DAYS` (14) nights. Each night's dumps are restored into a throwaway database and checked, table by table. The admin pages show an alert when the last backup failed or the last good one is over 36 hours old.
+The `backup` service backs up both databases (only RadioArchive's [beside PagerArchive](#beside-pagerarchive-on-its-host), whose backup covers its own Authentik) every night at `BACKUP_AT` (04:00), into `BACKUP_DIR` (`./backups`), keeping `BACKUP_KEEP_DAYS` (14) nights. Each night's dumps are restored into a throwaway database and checked, table by table. The admin pages show an alert when the last backup failed or the last good one is over 36 hours old.
 
 ### What's in a backup
 
@@ -360,6 +353,99 @@ With `PAGERARCHIVE_URL` set, the radio is for PagerArchive's users ([ADR 0066](a
 - **The first admin** must be one of PagerArchive's users too: `INITIAL_ADMIN_EMAIL` is only read for a sign-in that's admitted. Once an account is a radio admin, leaving the group doesn't lock it out.
 - **No sign-up.** A radio account comes only from a PagerArchive invitation. `LISTENER_SIGNUP` is ignored, and the API warns at start if it says `true`; the radio's own Authentik, if you run it, offers no "Sign up" while `PAGERARCHIVE_URL` is set. The radio has no invitations of its own.
 - Someone taken out of the group keeps a radio session they already have until it ends; deactivating them in PagerArchive ends it at once ([Sign-out from Authentik](#sign-out-from-authentik)). So do sessions signed in before the upgrade that added this.
+
+### Beside PagerArchive: on its host
+
+On PagerArchive's host the radio uses **PagerArchive's Authentik**, and keeps **its own database and backups** (`SPEC.md` R105, R106; [ADR 0066](adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)). The two are separate Compose projects in separate folders. They meet on one external Docker network, `archive`, so that Authentik can post the radio's logout tokens to it. The release's overlay, `deploy/release/compose.combined.yaml` (in the configuration archive, so upgrades update it), does the radio's part:
+
+- it turns the release's own `authentik-server` and `authentik-worker` off. The API reaches PagerArchive's Authentik at `AUTHENTIK_URL`, its public address, as browsers do;
+- the backup leaves out the radio's empty `authentik` database, because PagerArchive's backup covers its own Authentik;
+- it adds one small service, **`radioarchive-api`**, on `archive` and the radio's own network. It forwards `POST /auth/backchannel-logout` to the API and answers 404 to everything else.
+
+**Nothing else of the radio's is on `archive`.** Compose makes a service's name a DNS alias on every network the service joins, and PagerArchive's Authentik reaches its own database and services by the names `api`, `db`, `backup`, `authentik-server` and `authentik-worker`. On `archive`, the radio's `api` or `db` would answer for PagerArchive's. So the radio's `api`, `db` and `backup` stay off it, and only the uniquely named `radioarchive-api` joins.
+
+The steps, in this order. **PagerArchive's files are its operator's.** Steps 2 and 3 are changes to PagerArchive's `compose.override.yaml` and `deploy/authentik/blueprints.d/`, made by whoever runs PagerArchive. PagerArchive's `compose.yaml` stays untouched.
+
+1. **The network**, once per host:
+
+   ```sh
+   docker network create archive
+   ```
+
+2. **PagerArchive's Authentik joins `archive` and gets the radio's settings.** In PagerArchive's `compose.override.yaml` (merge it with what's there):
+
+   ```yaml
+   x-radioarchive: &radioarchive
+     networks: [default, archive]
+     environment:
+       RA_APP_URL: https://radio.example.org
+       RA_OIDC_CLIENT_SECRET: ${RA_OIDC_CLIENT_SECRET:?set RA_OIDC_CLIENT_SECRET in .env}
+       RA_BACKCHANNEL_LOGOUT_URL: http://radioarchive-api:8080/auth/backchannel-logout
+       RA_PAGERARCHIVE_GROUP: pagerarchive-users
+   services:
+     authentik-server: *radioarchive
+     authentik-worker: *radioarchive
+   networks:
+     archive:
+       external: true
+   ```
+
+   `RA_OIDC_CLIENT_SECRET` is the radio's `OIDC_CLIENT_SECRET`, in PagerArchive's `.env`. Keep `default`, or Authentik loses its database. Add `RA_AUTHENTIK_API_TOKEN` (the radio's `AUTHENTIK_API_TOKEN`) only if you want the blueprint's accounts service account. Without it, a radio admin disabling an account changes the radio only, and the admin pages say so. PagerArchive's own `api` should be reached by its `pagerarchive-api` alias, not `api`, with its `logout_uri` moved to that alias ([PagerArchive#134](https://github.com/RIKIKU/PagerArchive/pull/134)). Nothing of the radio's is named `api` on `archive`, so that change is a safeguard, not a precondition.
+
+3. **The radio's blueprint, in PagerArchive's Authentik.** Copy the release's `deploy/authentik/blueprints/radioarchive.yaml`, and only that one, into PagerArchive's `deploy/authentik/blueprints.d/` (PagerArchive v1.23.0 or later). Never copy `radioarchive-standalone.yaml`: it's the standalone sign-up and brand. Then, in PagerArchive's folder:
+
+   ```sh
+   chmod -R a+rX deploy/authentik/blueprints.d
+   docker compose up -d authentik-server authentik-worker   # recreated with step 2's settings
+   ```
+
+   Its `radioarchive-pagerarchive-user` mapping puts the `pagerarchive_user` claim in tokens. **Apply it before the radio runs a release that checks the claim** ([Only PagerArchive's users](#only-pagerarchives-users)): until then, everyone but radio admins is refused. Re-apply it when a radio release changes it: copy it again and recreate both.
+
+4. **The radio's `.env`**, from `env.example` as for a standalone install, with the overlay named and these settings:
+
+   ```sh
+   COMPOSE_FILE=compose.yaml:deploy/release/compose.combined.yaml:compose.override.yaml
+   APP_URL=https://radio.example.org
+   AUTHENTIK_URL=https://auth.example.org        # PagerArchive's Authentik
+   OIDC_CLIENT_SECRET=...                        # as RA_OIDC_CLIENT_SECRET in step 2
+   POSTGRES_PASSWORD=...
+   PAGERARCHIVE_URL=https://pager.example.org
+   LOOK_COOKIE_DOMAIN=example.org
+   INITIAL_ADMIN_EMAIL=you@example.org           # one of PagerArchive's users
+   ```
+
+   - **The override in `COMPOSE_FILE`:** leave `compose.override.yaml` out if you have none. With `COMPOSE_FILE` set, Compose reads only the files it names, so name the override there when you have one. Every `docker compose` in the folder then reads all of them, and so does the [automatic upgrade](#automatic-upgrades).
+   - **The Authentik-only settings** (`AUTHENTIK_SECRET_KEY`, `AUTHENTIK_DB_PASSWORD`, `AUTHENTIK_ADMIN_*`, `SMTP_HOST`, `SMTP_FROM`) are unused, because the radio's own Authentik is off. `compose.yaml` still asks for them: Compose checks each file's required settings before an overlay applies. Give them random values like the other secrets, so a mistake never starts an Authentik with a known password.
+   - **`AUTHENTIK_API_TOKEN`:** the accounts service account's token, if you set `RA_AUTHENTIK_API_TOKEN` in step 2. Otherwise give it a random value too, and in `compose.override.yaml` give the API none:
+
+     ```yaml
+     services:
+       api:
+         environment:
+           AUTHENTIK_API_TOKEN: ""
+     ```
+
+   - **The override** otherwise keeps only your site's own changes, such as the [monitoring network](#monitoring) or the recordings' disk.
+
+5. **Start it**, or recreate it if it was running:
+
+   ```sh
+   docker compose config --services   # api, db, backup, radioarchive-api, and your override's
+   docker compose up -d
+   docker compose ps
+   ```
+
+6. **Check that Authentik reaches the radio**, from PagerArchive's folder:
+
+   ```sh
+   docker compose exec authentik-worker python -c "import urllib.request as u
+   try: u.urlopen(u.Request('http://radioarchive-api:8080/auth/backchannel-logout', data=b'logout_token=x'))
+   except Exception as e: print(e)"
+   ```
+
+   It prints `HTTP Error 400: Bad Request`: the radio refused a token that isn't one. A name error means Authentik isn't on `archive`. Then sign in to PagerArchive and to the radio, and sign out of PagerArchive: the radio's page is signed out on its next load.
+
+**Restoring** works as standalone ([Restoring](#restoring)): the radio's backup has only its own database. **Undo:** remove `COMPOSE_FILE` from `.env` to run standalone again, with its own Authentik's settings filled in for real.
 
 ## Android App Links
 

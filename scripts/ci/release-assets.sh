@@ -10,7 +10,10 @@
 #                                 Authentik blueprints and templates, the backup
 #                                 and upgrade scripts, the PostgreSQL init script,
 #                                 the monitoring files for PagerArchive's stack,
-#                                 and the nginx example (docs/deploy.md)
+#                                 the nginx example (docs/deploy.md), and the
+#                                 overlay for PagerArchive's host
+#                                 (deploy/release/compose.combined.yaml), which
+#                                 names none of our images
 #   recorder-compose.yaml         the recorder host: trunk-recorder with the plugin
 #   recorder-env.example          its settings
 #
@@ -51,6 +54,11 @@ dirs=""
 for d in deploy/authentik deploy/backup deploy/postgres deploy/auto-upgrade deploy/monitoring deploy/nginx; do
 	[ ! -d "$d" ] || dirs="$dirs $d"
 done
+if grep -q 'ghcr.io/rikiku/radioarchive' deploy/release/compose.combined.yaml; then
+	echo "FAIL: deploy/release/compose.combined.yaml names one of our images, which the archive doesn't stamp" >&2
+	exit 1
+fi
+dirs="$dirs deploy/release/compose.combined.yaml"
 # shellcheck disable=SC2086 # the folders, one argument each
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=u+rwX,go+rX -cf - $dirs |
 	gzip -n >"$out/radioarchive-config.tar.gz"
