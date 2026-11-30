@@ -7,7 +7,7 @@
 // a dispatch channel and two fireground channels, the way a real page
 // names them.
 import { test, expect, type BrowserContext, type Page, type Request } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const SAVED = 'radioarchive.listening-set';
 const notice = (page: Page) => page.getByRole('status').filter({ hasText: /to your listening set|in your listening set/ });
@@ -224,7 +224,7 @@ test.describe('signed in', () => {
 
 async function axe(page: Page, width: number) {
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const results = await analyze(page);
 	expect(results.violations).toEqual([]);
 }
 

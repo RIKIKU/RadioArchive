@@ -11,7 +11,7 @@
 // public may hear; rows and the call card show each unit's alias, else its
 // ID.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const SAVED = 'radioarchive.listening-set';
 
@@ -169,7 +169,7 @@ test('axe: the unit filter suggesting, aliases in the list and on the card, in b
 						[look, theme]
 					);
 					await ready();
-					const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+					const results = await analyze(page);
 					expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 					expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state} at ${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 					if (shots) await page.screenshot({ path: `${shots}/units-${state}-${look}-${theme}-${width}.png` });

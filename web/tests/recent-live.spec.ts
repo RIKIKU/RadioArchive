@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { audible, display, dock, env, heard, listen, playedFrom, seconds, sendCalls, setTalkgroup, stopListening, waiting } from './live.ts';
 import { execFile } from 'node:child_process';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const rows = (page: Page) => page.getByRole('list', { name: 'Recent calls' }).getByRole('listitem');
 const queued = (page: Page) => display(page).locator('.queued');
@@ -207,7 +207,7 @@ test('@live R46: play from here plays the call, then the later ones oldest first
 					[look, theme]
 				);
 				await expect(replay).toBeVisible();
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+				const results = await analyze(page);
 				expect(results.violations, `run playing, ${look} ${theme}, ${width} px`).toEqual([]);
 				expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 				if (width === 375) await compactDock(page, `${look} ${theme}`);

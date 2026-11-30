@@ -11,7 +11,7 @@
 // - a listening set of more than 1,000 talkgroups filters (it was refused
 //   at 1,000), and one with every talkgroup on asks with no filter at all.
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const SAVED = 'radioarchive.listening-set';
 const PHONE = { width: 375, height: 812 };
@@ -31,7 +31,7 @@ const openFilters = async (page: Page) => {
 async function axeIn(page: Page, what: string) {
 	for (const theme of ['light', 'dark']) {
 		await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		const results = await analyze(page);
 		expect(results.violations, `${what}, ${theme}`).toEqual([]);
 	}
 }

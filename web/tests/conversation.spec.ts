@@ -7,7 +7,7 @@
 // page; a link at the URL budget opens; and axe. Hidden calls and Play all
 // are conversation-live.spec.ts's (@live).
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { conversationPath, MAX_LINK } from '../src/lib/share/conversation.ts';
 
 const KEY = 'radioarchive.basket';
@@ -151,7 +151,7 @@ test('axe: a shared conversation and an unavailable one, in both looks and both 
 						[look, theme]
 					);
 					await ready();
-					const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+					const results = await analyze(page);
 					expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 					expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state} at ${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 					if (shots) {

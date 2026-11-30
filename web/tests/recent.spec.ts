@@ -11,7 +11,7 @@
 // The tests that change a talkgroup, or replay a call with live listening
 // on, are recent-live.spec.ts's (@live, one at a time).
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 import { readFileSync } from 'node:fs';
 
 const ZONE = 'Australia/Melbourne';
@@ -375,7 +375,7 @@ for (const width of [768, 980, 1024, 1280])
 			}
 			await callsHaveRoom(page, `${look} ${theme}, ${width} px`);
 			if (look === 'harbour') {
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+				const results = await analyze(page);
 				expect(results.violations, `${look} ${theme}, ${width} px`).toEqual([]);
 			}
 		}
@@ -465,7 +465,7 @@ test('axe: the list, the filters open, an error and an empty list, in both looks
 						[look, theme]
 					);
 					await ready();
-					const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+					const results = await analyze(page);
 					expect(results.violations, `${state}, ${look} ${theme}, ${width} px`).toEqual([]);
 					expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state} at ${width} px scrolls sideways`).toBeLessThanOrEqual(width);
 					if (shots) {

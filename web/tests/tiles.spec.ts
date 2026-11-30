@@ -5,7 +5,7 @@
 // partly on, and 1,200 talkgroups, as a real deployment has, for All on.
 // The fixture's own catalogue is listening-set.spec.ts's.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const SAVED = 'radioarchive.listening-set';
 
@@ -350,7 +350,7 @@ for (const width of [375, 1280] as const)
 					[look, theme]
 				);
 				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-				const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+				const results = await analyze(page);
 				expect(results.violations, `${look} ${theme}`).toEqual([]);
 			}
 	});

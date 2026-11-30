@@ -15,7 +15,7 @@
 // browser, so the per-client socket test uses no forwarded address at all:
 // everything there is 127.0.0.1.
 import { test, expect, request as apiRequest, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { analyze } from './axe.ts';
 
 const looks = ['harbour', 'console'] as const;
 const themes = ['light', 'dark'] as const;
@@ -104,7 +104,7 @@ async function endClearOfNotice(page: Page, width: number) {
 
 async function axe(page: Page, width: number) {
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const results = await analyze(page);
 	expect(results.violations).toEqual([]);
 }
 
