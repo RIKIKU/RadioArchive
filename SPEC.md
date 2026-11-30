@@ -172,7 +172,7 @@ Decided in [How can browsers and Android phones play live audio with only second
 - **R37. Resuming.** Reconnecting with the last event ID replays missed **events** for up to 5 minutes. Missed **audio** is never replayed: an ended call missed this way is played from its recording (R43).
 - **R38. Delay budget.** From the recorder plugin's first PCM packet to the browser's first decoded frame: p95 under 2 s, target about 1 s. Measured in CI (A6) and as a metric (R90).
 - **R39. Browser playback.** WebCodecs `AudioDecoder` (Opus) into Web Audio, with a WASM Opus decoder when `AudioDecoder` or its Opus support is missing.
-- **R40. iOS.** Not supported (owner, 2026-11-24): there is no iPhone to build or test on, so nothing is built, tested or promised for iOS. The M1 prototype is dropped. Safari on other platforms is still covered by the WebKit runs (A7).
+- **R40. iOS.** Not supported (owner, 2026-11-24): there is no iPhone to build or test on, so nothing is built, tested or promised for iOS. The M1 prototype is dropped. Safari on other platforms is still covered by the WebKit runs (A7). Since then (owner, 2026-11-30; [#201](https://github.com/RIKIKU/RadioArchive/issues/201)): a friend with an iPhone will test, so a **throwaway test page**, `/lab/iphone`, not in the menu (R84), plays calls one after another, sets the Media Session and logs what iOS does, with a manifest and icon for Add to Home Screen on that page alone. Its results decide what a progressive web app can promise. It promises nothing itself, and it's removed once they're in.
 
 ### 6.8 The web listener
 
