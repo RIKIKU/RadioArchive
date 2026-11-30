@@ -18,3 +18,6 @@ web/playwright-report/
 /.e2e-auto-upgrade/
 /.e2e-section9/
 /compose.override.yaml
+# The combined test stack (scripts/ci/e2e-combined.sh), and its pinned tools.
+/.e2e-combined/
+/.e2e-combined-tools/
