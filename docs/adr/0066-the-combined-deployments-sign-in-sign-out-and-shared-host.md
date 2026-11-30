@@ -60,10 +60,11 @@ No shared-secret fallback: Authentik signs every token, and a second path would 
 R103's `prompt=none` check, the radio's own (PagerArchive has its own, with a `pa_silent` cookie).
 
 - **When:** with `PAGERARCHIVE_URL` set, no signed-in account, and no `ra_silent` cookie. The page's root layout does it before it reads `fireground`, share or call parameters.
-- **How:** the page writes a session cookie `ra_silent=1; Path=/; SameSite=Lax` and reads it back. Only if the read-back succeeds does it go to `/auth/sign-in?silent=1&return=<path and query>`. The server adds `prompt=none` and seals "silent" into the attempt.
+- **How:** the page writes a session cookie `ra_silent=1; Path=/; SameSite=Lax` and reads it back. Only if the read-back succeeds does it go to `/auth/signin?silent=1&return=<path and query>`. The server adds `prompt=none` and seals "silent" into the attempt.
 - **A failure is quiet:** any `?error=` back from Authentik, a failed code exchange, or a refused account returns to the return path signed out, with no failure page, logged at debug.
 - **No loops:** blocked cookies mean no read-back, so no check. A sign-in the user starts is never silent. Never on `/auth/*`, `/.well-known/*`, the API or a bearer request.
 - **Listening is never blocked:** a signed-out radio still lists and plays, and the return path keeps the link's parameters, so a fireground link survives the hop and adds its channels once.
+- **As built** (S2, 2026-11-30): the page under the frame waits for the account's answer, 3 s at most, so a link's parameters are read once, after the hop; a slower answer, or listening already started, means no hop. Not over a sign-in's or sign-out's own return (`?signin=`, `?signed_out=`). Standalone, the server treats `silent=1` as an ordinary sign-in. A silent failure logs `login_required` and Authentik's other errors at debug; a failed exchange or a disabled account keeps its usual log line. The Secure flag is added on https.
 
 ### Why the page starts it, not the server
 
