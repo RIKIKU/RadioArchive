@@ -27,6 +27,11 @@ import (
 // never a cached old picture under a new look.
 const RendererVersion = "1"
 
+// PatchRendererVersion is a patch map's drawing version (ADR 0063), in its
+// key as RendererVersion is in a region map's URL. 2: the borders between
+// a patch's regions drawn strong, so adjacent districts read as two.
+const PatchRendererVersion = "2"
+
 // DrawnSide is the side of a picture the server draws: what Android Auto
 // and the phone show at most, and plenty for the web's small square.
 const DrawnSide = 512
@@ -324,7 +329,15 @@ func (m *Map) DrawAll(names []string, theme Theme, size int) (*image.NRGBA, erro
 	pen.stroke(m.rings(all), 1*u, token("--control-border", theme))
 	pen.stroke(m.rings(nb), 2*u, token("--muted", theme))
 	pen.fill(m.polys(is), token("--accent", theme))
-	pen.stroke(m.rings(is), 1.5*u, token("--fg", theme))
+	// A patch's regions are outlined strong, so the border between two
+	// adjacent districts shows as clearly as the land's edge (owner,
+	// 2026-11-30: on the car's dark map D8 and D13 read as one shape). One
+	// region's map is drawn as before.
+	outline := 1.5 * u
+	if len(is) > 1 {
+		outline = 3.5 * u
+	}
+	pen.stroke(m.rings(is), outline, token("--fg", theme))
 	return dst, nil
 }
 

@@ -111,7 +111,7 @@ func (p Picture) patchKey(t Theme) string {
 }
 
 func patchCipher(version string) cipher.Block {
-	s := sha256.Sum256([]byte(strings.Join([]string{"patch", RendererVersion, version}, "\x00")))
+	s := sha256.Sum256([]byte(strings.Join([]string{"patch", PatchRendererVersion, version}, "\x00")))
 	c, _ := aes.NewCipher(s[:16]) // 16 bytes is always a key
 	return c
 }
