@@ -28,7 +28,7 @@ x-authentik: &authentik
   # but a changed label makes `docker compose up -d` recreate the container,
   # so a release's changed blueprints take effect.
   labels:
-    radioarchive.config: "6fd96fc0e354868d"
+    radioarchive.config: "e1eea93eb131a22a"
   environment:
     AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY in .env}
     AUTHENTIK_POSTGRESQL__HOST: db
@@ -60,6 +60,9 @@ x-authentik: &authentik
     RA_AUTHENTIK_API_TOKEN: ${AUTHENTIK_API_TOKEN:?set AUTHENTIK_API_TOKEN in .env}
     # Listeners may enrol themselves by emailed code (R103): true or false.
     RA_LISTENER_SIGNUP: ${LISTENER_SIGNUP:-true}
+    # Where Authentik posts the radio's back-channel logout tokens (ADR 0066):
+    # the api service, on this project's network.
+    RA_BACKCHANNEL_LOGOUT_URL: ${BACKCHANNEL_LOGOUT_URL:-http://api:8080/auth/backchannel-logout}
   # File by file: a file a later release drops can't stay in use.
   volumes:
     - ./deploy/authentik/blueprints/radioarchive.yaml:/blueprints/radioarchive/radioarchive.yaml:ro

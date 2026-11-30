@@ -191,15 +191,16 @@ type ListenerProfile struct {
 }
 
 type ListenerSession struct {
-	IDHash     []byte
-	Issuer     string
-	Subject    string
-	Name       string
-	Email      string
-	IDToken    *string
-	CreatedAt  pgtype.Timestamptz
-	LastUsedAt pgtype.Timestamptz
-	ExpiresAt  pgtype.Timestamptz
+	IDHash       []byte
+	Issuer       string
+	Subject      string
+	Name         string
+	Email        string
+	IDToken      *string
+	CreatedAt    pgtype.Timestamptz
+	LastUsedAt   pgtype.Timestamptz
+	ExpiresAt    pgtype.Timestamptz
+	AuthentikSid *string
 }
 
 type PublicCall struct {

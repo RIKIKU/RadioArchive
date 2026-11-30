@@ -833,6 +833,27 @@ func (q *Queries) DeleteListenerSession(ctx context.Context, idHash []byte) ([]*
 	return items, nil
 }
 
+const deleteListenerSessionsBySID = `-- name: DeleteListenerSessionsBySID :execrows
+DELETE FROM listener_sessions
+WHERE issuer = $1 AND subject = $2 AND authentik_sid = $3
+`
+
+type DeleteListenerSessionsBySIDParams struct {
+	Issuer       string
+	Subject      string
+	AuthentikSid *string
+}
+
+// Back-channel logout (ADR 0066): the account's sessions that signed in
+// from this one Authentik session.
+func (q *Queries) DeleteListenerSessionsBySID(ctx context.Context, arg DeleteListenerSessionsBySIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteListenerSessionsBySID, arg.Issuer, arg.Subject, arg.AuthentikSid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOldestCall = `-- name: DeleteOldestCall :one
 DELETE FROM calls
 WHERE id = (SELECT c.id FROM calls c WHERE c.started_at < $1
@@ -2502,20 +2523,21 @@ func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryPara
 
 const insertListenerSession = `-- name: InsertListenerSession :exec
 
-INSERT INTO listener_sessions (id_hash, issuer, subject, name, email, id_token, last_used_at, expires_at)
+INSERT INTO listener_sessions (id_hash, issuer, subject, name, email, id_token, authentik_sid, last_used_at, expires_at)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8)
+        $6, $7, $8, $9)
 `
 
 type InsertListenerSessionParams struct {
-	IDHash    []byte
-	Issuer    string
-	Subject   string
-	Name      string
-	Email     string
-	IDToken   *string
-	UsedAt    pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
+	IDHash       []byte
+	Issuer       string
+	Subject      string
+	Name         string
+	Email        string
+	IDToken      *string
+	AuthentikSid *string
+	UsedAt       pgtype.Timestamptz
+	ExpiresAt    pgtype.Timestamptz
 }
 
 // Signed-in listeners' sessions (ADR 0022): one row a signed-in browser,
@@ -2529,6 +2551,7 @@ func (q *Queries) InsertListenerSession(ctx context.Context, arg InsertListenerS
 		arg.Name,
 		arg.Email,
 		arg.IDToken,
+		arg.AuthentikSid,
 		arg.UsedAt,
 		arg.ExpiresAt,
 	)

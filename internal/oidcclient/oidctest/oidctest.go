@@ -372,6 +372,7 @@ func build(clientSecret, subject, email, name string, logf func(format string, a
 		}
 		raw, err := jwt.Signed(signer).Claims(map[string]any{
 			"iss": p.Issuer(), "aud": ClientID, "sub": sub, "nonce": nonce, "email": email, "name": name, "email_verified": verified,
+			"sid": SessionIDOf(r.Form.Get("code")),
 			"iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix(),
 		}).Serialize()
 		if err != nil {
@@ -511,4 +512,47 @@ func (p *Provider) SetNonce(nonce string) {
 	p.mu.Lock()
 	p.nonce = nonce
 	p.mu.Unlock()
+}
+
+// SessionIDOf is the sid the ID token for code carries: a made-up Authentik
+// session for each sign-in.
+func SessionIDOf(code string) string { return "sid-" + code }
+
+// LogoutToken is a back-channel logout token of the browser's client, as
+// Authentik sends one (ADR 0066): iss, aud, sub, sid, iat, exp, jti and the
+// back-channel logout event, typed logout+jwt, with claims changed or (nil)
+// removed by edit, signed with the provider's key, or another when
+// otherKey.
+func (p *Provider) LogoutToken(t testing.TB, subject, sid string, edit map[string]any, otherKey bool) string {
+	t.Helper()
+	now := time.Now()
+	claims := map[string]any{
+		"iss": p.Issuer(), "aud": ClientID, "sub": subject, "sid": sid,
+		"iat": now.Unix(), "exp": now.Add(2 * time.Minute).Unix(), "jti": "made-up-logout-jti",
+		"events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}},
+	}
+	for k, v := range edit {
+		if v == nil {
+			delete(claims, k)
+		} else {
+			claims[k] = v
+		}
+	}
+	key := p.key
+	if otherKey {
+		var err error
+		if key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithHeader("kid", "k").WithType("logout+jwt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

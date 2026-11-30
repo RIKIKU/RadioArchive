@@ -51,6 +51,9 @@ const (
 	callbackPath   = AuthPath + "/callback"
 	signOutPath    = AuthPath + "/signout"
 	endSessionPath = AuthPath + "/end-session"
+	// BackchannelLogoutPath is where Authentik posts logout tokens (ADR
+	// 0066): the browser provider's logout_uri.
+	BackchannelLogoutPath = AuthPath + "/backchannel-logout"
 )
 
 // Cookies. All host-only (no Domain), HttpOnly and SameSite=Lax, and Secure
@@ -91,6 +94,10 @@ type Sessions interface {
 	// EndAccountListenerSessions deletes every session of the account, as
 	// the admin by asks (audited).
 	EndAccountListenerSessions(ctx context.Context, by store.Actor, issuer, subject string) (int64, error)
+	// EndAuthentikSession deletes the account's sessions from the
+	// Authentik session sid, or all of them for sid "" (back-channel
+	// logout, ADR 0066), returning how many.
+	EndAuthentikSession(ctx context.Context, issuer, subject, sid string) (int64, error)
 	// EndExpiredListenerSessions deletes those that ended by now.
 	EndExpiredListenerSessions(ctx context.Context, now time.Time) (int64, error)
 }
@@ -221,21 +228,26 @@ func (s *Service) On() bool { return s.cfg.OIDC != nil }
 type Route struct {
 	Pattern string
 	Handler http.Handler
+	// Limited puts the route behind the request limit (R73), once the
+	// server has one: a route that takes a request from anyone and does
+	// work for it before it knows who it's from.
+	Limited bool
 }
 
 // Routes are the account's routes, for the server to mount: the sign-in
 // hops under AuthPath, and the account's API under AccountPath.
 func (s *Service) Routes() []Route {
 	return []Route{
-		{"GET " + signInPath, http.HandlerFunc(s.signIn)},
-		{"GET " + callbackPath, http.HandlerFunc(s.callback)},
-		{"POST " + signOutPath, http.HandlerFunc(s.signOut)},
-		{"GET " + endSessionPath, http.HandlerFunc(s.endSession)},
-		{"GET " + AccountPath, http.HandlerFunc(s.account)},
-		{"PUT " + ProfilePath, http.HandlerFunc(s.saveProfile)},
-		{"DELETE " + ProfilePath, http.HandlerFunc(s.clearProfile)},
-		{"GET " + modulePath, http.HandlerFunc(s.moduleSettings)},
-		{"GET " + appPath, http.HandlerFunc(s.appSettings)},
+		{Pattern: "GET " + signInPath, Handler: http.HandlerFunc(s.signIn)},
+		{Pattern: "GET " + callbackPath, Handler: http.HandlerFunc(s.callback)},
+		{Pattern: "POST " + signOutPath, Handler: http.HandlerFunc(s.signOut)},
+		{Pattern: "GET " + endSessionPath, Handler: http.HandlerFunc(s.endSession)},
+		{Pattern: "POST " + BackchannelLogoutPath, Handler: http.HandlerFunc(s.backchannelLogout), Limited: true},
+		{Pattern: "GET " + AccountPath, Handler: http.HandlerFunc(s.account)},
+		{Pattern: "PUT " + ProfilePath, Handler: http.HandlerFunc(s.saveProfile)},
+		{Pattern: "DELETE " + ProfilePath, Handler: http.HandlerFunc(s.clearProfile)},
+		{Pattern: "GET " + modulePath, Handler: http.HandlerFunc(s.moduleSettings)},
+		{Pattern: "GET " + appPath, Handler: http.HandlerFunc(s.appSettings)},
 	}
 }
 
@@ -340,8 +352,9 @@ func (s *Service) current(w http.ResponseWriter, r *http.Request) (session, bool
 }
 
 // startSession keeps a new session for the listener, with the ID token
-// for signing out, and hands the browser its ID.
-func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, se session, idToken string) error {
+// for signing out and the Authentik session (sid) it signed in from, which
+// back-channel logout ends it by (ADR 0066), and hands the browser its ID.
+func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, se session, idToken, sid string) error {
 	id := make([]byte, sessionIDLen)
 	if _, err := rand.Read(id); err != nil {
 		return err
@@ -350,7 +363,7 @@ func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, se se
 	h, _ := idHash(v)
 	now := s.cfg.Now()
 	if err := s.cfg.Sessions.StartListenerSession(ctx, h, store.ListenerSession{Issuer: se.Issuer, Subject: se.Subject,
-		Name: se.Name, Email: se.Email, LastUsed: now, Expires: now.Add(sessionFor)}, idToken); err != nil {
+		Name: se.Name, Email: se.Email, AuthentikSID: sid, LastUsed: now, Expires: now.Add(sessionFor)}, idToken); err != nil {
 		return err
 	}
 	s.setCookie(w, sessionCookie, v, "/", sessionFor)
@@ -579,7 +592,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if promoted {
 		s.cfg.Log.Info("the first admin signed in (INITIAL_ADMIN_EMAIL)", "account", acc.Subject)
 	}
-	if err := s.startSession(r.Context(), w, session{Issuer: s.cfg.OIDC.Issuer, Subject: id.Subject, Name: id.Name, Email: id.Email}, id.IDToken); err != nil {
+	if err := s.startSession(r.Context(), w, session{Issuer: s.cfg.OIDC.Issuer, Subject: id.Subject, Name: id.Name, Email: id.Email}, id.IDToken, id.SessionID); err != nil {
 		s.cfg.Log.Warn("sign-in: couldn't keep the session", "error", err.Error())
 		s.failed(w, r, a, signInFailed)
 		return

@@ -67,18 +67,29 @@ assert not Token.objects.filter(identifier='radioarchive-api').exists(), 'the ol
 print('e2e-signin.sh: the accounts service account is as the blueprint says; the old one is gone')
 " 2>/dev/null | grep -F 'e2e-signin.sh:' || { echo "e2e-signin.sh: the accounts service account isn't as the blueprint says" >&2; exit 1; }
 
-# The first admin's address (ADR 0025), which one test signs up with, and
-# the accounts token, with which a test reads Authentik's own answer about
-# a user it disabled.
+# A token of Authentik's own admin, made up afresh for this run, with which
+# a test revokes a user's Authentik session, as an Authentik admin would,
+# to see back-channel logout end the radio's session too (ADR 0066).
+admin_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+docker compose exec -T authentik-server ak shell -c "
+from authentik.core.models import Token, TokenIntents, User
+Token.objects.update_or_create(identifier='e2e-signin-admin', defaults={'user': User.objects.get(username='akadmin'),
+    'intent': TokenIntents.INTENT_API, 'key': '$admin_token', 'expiring': False})
+print('e2e-signin.sh: made the run\'s admin token')
+" 2>/dev/null | grep -F 'e2e-signin.sh:' || { echo "e2e-signin.sh: couldn't make the run's admin token" >&2; exit 1; }
+
+# The first admin's address (ADR 0025), which one test signs up with, the
+# accounts token, with which a test reads Authentik's own answer about a
+# user it disabled, and the run's admin token.
 export RA_URL="$APP_URL" RA_AUTHENTIK_URL="$AUTHENTIK_URL" RA_MAILPIT_URL="http://localhost:$MAILPIT_PORT" \
-	RA_INITIAL_ADMIN_EMAIL="${INITIAL_ADMIN_EMAIL:-}" RA_AUTHENTIK_API_TOKEN="$AUTHENTIK_API_TOKEN"
+	RA_INITIAL_ADMIN_EMAIL="${INITIAL_ADMIN_EMAIL:-}" RA_AUTHENTIK_API_TOKEN="$AUTHENTIK_API_TOKEN" RA_AUTHENTIK_ADMIN_TOKEN="$admin_token"
 # pw <config> [playwright arguments]: Playwright with web/'s dependencies,
 # or in RA_PLAYWRIGHT_IMAGE (CI), which installs them once.
 pw() {
 	cfg=$1
 	shift
 	if [ -n "${RA_PLAYWRIGHT_IMAGE:-}" ]; then
-		docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN \
+		docker run --rm --network host --ipc=host -e RA_URL -e RA_AUTHENTIK_URL -e RA_MAILPIT_URL -e RA_INITIAL_ADMIN_EMAIL -e RA_AUTHENTIK_API_TOKEN -e RA_AUTHENTIK_ADMIN_TOKEN \
 			-e RA_SHOTS -e CI -e HOME=/root -v "$PWD/..:/w" -w /w/web "$RA_PLAYWRIGHT_IMAGE" \
 			sh -c '[ -f node_modules/.package-lock.json ] || npm ci --no-fund --no-audit; cfg=$1; shift; npx playwright test -c "$cfg" "$@"' sh "$cfg" "$@"
 	else

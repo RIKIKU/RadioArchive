@@ -302,6 +302,22 @@ func (d *sessions) EndAccountListenerSessions(_ context.Context, _ store.Actor, 
 	return n, nil
 }
 
+func (d *sessions) EndAuthentikSession(_ context.Context, iss, sub, sid string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.refuse != nil {
+		return 0, d.refuse
+	}
+	var n int64
+	for h, r := range d.rows {
+		if r.se.Issuer == iss && r.se.Subject == sub && (sid == "" || r.se.AuthentikSID == sid) {
+			delete(d.rows, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (d *sessions) EndExpiredListenerSessions(_ context.Context, now time.Time) (int64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
