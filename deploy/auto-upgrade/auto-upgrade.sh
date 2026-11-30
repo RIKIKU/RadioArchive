@@ -480,8 +480,9 @@ back_up() {
 		return 1
 	}
 	dc exec -T backup sh -c 'set -e; d=/backups/pre-upgrade/$1; mkdir -p "$d"
-		for f in radioarchive.dump authentik.dump counts.tsv check; do ln -f "/backups/$2.$f" "$d/$2.$f"; done
-		[ ! -e "/backups/$2.setup.json" ] || ln -f "/backups/$2.setup.json" "$d/$2.setup.json"
+		for f in radioarchive.dump counts.tsv check; do ln -f "/backups/$2.$f" "$d/$2.$f"; done
+		# Beside PagerArchive the backup has no authentik dump (BACKUP_AUTHENTIK=false).
+		for f in authentik.dump setup.json; do [ ! -e "/backups/$2.$f" ] || ln -f "/backups/$2.$f" "$d/$2.$f"; done
 		chown "${BACKUP_UID:-0}:${BACKUP_GID:-0}" /backups/pre-upgrade "$d"; chmod 750 /backups/pre-upgrade "$d"
 		ls -1d /backups/pre-upgrade/*/ | sort | head -n -"$3" | while IFS= read -r old; do rm -rf -- "$old"; done' \
 		sh "$SET" "$NIGHT" "$KEEP" || {
@@ -576,6 +577,7 @@ rollback() {
 		d=/backups/pre-upgrade/$SET
 		dc run --rm --no-deps -T --entrypoint sh backup -c "set -e
 			for f in radioarchive.dump authentik.dump counts.tsv check; do
+				[ \$f != authentik.dump ] || [ -e $d/$NIGHT.\$f ] || continue
 				if [ -e /backups/$NIGHT.\$f ] && [ ! /backups/$NIGHT.\$f -ef $d/$NIGHT.\$f ]; then
 					mkdir -p $d/after-upgrade; chown \${BACKUP_UID:-0}:\${BACKUP_GID:-0} $d/after-upgrade
 					mv -f /backups/$NIGHT.\$f $d/after-upgrade/

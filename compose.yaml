@@ -188,7 +188,7 @@ services:
     command: [serve]
     # A hash of the script it mounts (deploy/compose_test.go).
     labels:
-      radioarchive.config: "e86475d4f319a444"
+      radioarchive.config: "605417e754d19b3c"
     environment:
       PGHOST: db
       PGUSER: radioarchive
