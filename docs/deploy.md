@@ -350,6 +350,17 @@ PAGERARCHIVE_URL=https://pager.example.org
 LOOK_COOKIE_DOMAIN=example.org
 ```
 
+### Only PagerArchive's users
+
+With `PAGERARCHIVE_URL` set, the radio is for PagerArchive's users ([ADR 0066](adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)). Listening stays open to everyone; signing in doesn't:
+
+- **Who can sign in:** a user in the Authentik group `pagerarchive-users`, which PagerArchive's invitations put every user in, or a radio admin, with or without the group. The radio's blueprint maps the membership into a claim, `pagerarchive_user`, on all three of the radio's providers (the browser's, the PowerShell module's and the Android app's). `PAGERARCHIVE_GROUP` in `.env` names another group; in PagerArchive's Authentik, set `RA_PAGERARCHIVE_GROUP` there instead.
+- **Anyone else** is refused, and gets no radio account: the browser comes back to the Listen page saying "RadioArchive here is for PagerArchive's users."; the silent check returns quietly, signed out; the app's token gets `401 invalid_token`; the module's gets `403 not_pagerarchive_user`.
+- **Apply the blueprint first.** The claim comes from the blueprint's `radioarchive-pagerarchive-user` mapping. Until it's applied in the Authentik the radio uses, no token carries the claim, so everyone but radio admins is refused, and the API logs once that the mapping is missing. The radio's own Authentik applies it when the release recreates it; in PagerArchive's Authentik, apply the release's `radioarchive.yaml` there.
+- **The first admin** must be one of PagerArchive's users too: `INITIAL_ADMIN_EMAIL` is only read for a sign-in that's admitted. Once an account is a radio admin, leaving the group doesn't lock it out.
+- **No sign-up.** A radio account comes only from a PagerArchive invitation. `LISTENER_SIGNUP` is ignored, and the API warns at start if it says `true`; the radio's own Authentik, if you run it, offers no "Sign up" while `PAGERARCHIVE_URL` is set. The radio has no invitations of its own.
+- Someone taken out of the group keeps a radio session they already have until it ends; deactivating them in PagerArchive ends it at once ([Sign-out from Authentik](#sign-out-from-authentik)). So do sessions signed in before the upgrade that added this.
+
 ## Android App Links
 
 With the RadioArchive Android app installed, a link to the radio, such as PagerArchive's **Listen** link, can open in the app instead of the browser. Android checks that the host allows it by fetching `https://radio.example.org/.well-known/assetlinks.json` ([ADR 0058](adr/0058-android-app-links.md)). Set `ANDROID_APP_LINKS` in `.env` to the app's package name, a colon, and its signing certificate's SHA-256 fingerprint, then `docker compose up -d`:

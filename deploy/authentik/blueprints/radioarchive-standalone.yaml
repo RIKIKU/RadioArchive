@@ -14,6 +14,8 @@
 #   RA_LISTENER_SIGNUP   true (the default) or false: whether listeners may
 #                        enrol themselves by emailed code (R103). Anything
 #                        else is read as false.
+#   RA_PAGERARCHIVE_URL  set (the radio is beside PagerArchive, ADR 0066):
+#                        no enrolment, whatever RA_LISTENER_SIGNUP says
 #
 # Enrolment ("Sign up", while RA_LISTENER_SIGNUP is true): email, name and
 # password -> user created inactive -> one-time code emailed to that address
@@ -115,7 +117,9 @@ entries:
   # Off (RA_LISTENER_SIGNUP=false): the flow is refused, even at its own
   # address, and the sign-in page offers no "Sign up" (below). Read from the
   # environment each time, so recreating the containers with a new value is
-  # enough.
+  # enough. Beside PagerArchive (RA_PAGERARCHIVE_URL set) it's always off,
+  # whatever RA_LISTENER_SIGNUP says: a radio account comes only from a
+  # PagerArchive invitation (R107; ADR 0066).
   - model: authentik_policies_expression.expressionpolicy
     id: signup-on
     identifiers:
@@ -123,6 +127,8 @@ entries:
     attrs:
       expression: |
         import os
+        if os.environ.get("RA_PAGERARCHIVE_URL", "").strip():
+            return False
         return os.environ.get("RA_LISTENER_SIGNUP", "true").strip().lower() == "true"
   - model: authentik_policies_expression.expressionpolicy
     id: signup-off
@@ -131,6 +137,8 @@ entries:
     attrs:
       expression: |
         import os
+        if os.environ.get("RA_PAGERARCHIVE_URL", "").strip():
+            return True
         return os.environ.get("RA_LISTENER_SIGNUP", "true").strip().lower() != "true"
   - model: authentik_policies.policybinding
     identifiers:

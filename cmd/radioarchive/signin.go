@@ -40,6 +40,10 @@ type signInConfig struct {
 	// check at each browser session's first visit is honoured (R103; ADR
 	// 0066). Standalone, a silent=1 asks for an ordinary sign-in.
 	silent bool
+	// pagerArchiveOnly is PAGERARCHIVE_URL being set too: only
+	// PagerArchive's users, by the blueprint's pagerarchive_user claim, and
+	// radio admins may sign in (R103, R107; ADR 0066).
+	pagerArchiveOnly bool
 }
 
 func (c signInConfig) on() bool { return c.authentikURL != nil }
@@ -189,5 +193,6 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 		// deployment, M7, leaves PagerArchive's users.)
 		DeleteAuthentikUsers: true,
 		SilentSignIn:         c.silent,
+		PagerArchiveOnly:     c.pagerArchiveOnly,
 	})
 }

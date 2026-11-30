@@ -33,7 +33,7 @@ test("never on the server's hops, the API or the well-known paths", () => {
 });
 
 test('never over a sign-in or sign-out that just came back', () => {
-	for (const search of ['?signin=failed', '?signin=disabled', '?signin=unavailable', '?signed_out=1', '?signed_out=1&authentik=unreachable']) {
+	for (const search of ['?signin=failed', '?signin=disabled', '?signin=unavailable', '?signin=not_pagerarchive', '?signed_out=1', '?signed_out=1&authentik=unreachable']) {
 		expect(mayCheck({ ...first, search }), search).toBe(false);
 	}
 });

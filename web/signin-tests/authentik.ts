@@ -28,6 +28,34 @@ export async function mail(request: APIRequestContext, to: string, since: Date):
 }
 
 /**
+ * A new made-up active user in Authentik, as a sign-up or PagerArchive's
+ * invitation leaves one, made with the run's admin token
+ * (RA_AUTHENTIK_ADMIN_TOKEN), with passwordOf(email), and in group if
+ * named: PagerArchive's users' group, which scripts/ci/e2e-signin.sh makes.
+ */
+export async function makeUser(request: APIRequestContext, who: string, group?: string): Promise<string> {
+	const token = process.env.RA_AUTHENTIK_ADMIN_TOKEN;
+	expect(token, 'RA_AUTHENTIK_ADMIN_TOKEN').toBeTruthy();
+	const api = async (method: 'GET' | 'POST', path: string, data?: object) => {
+		const r = await request.fetch(`${process.env.RA_AUTHENTIK_URL}/api/v3/${path}`, { method, data, headers: { Authorization: `Bearer ${token}` } });
+		expect(r.ok(), `${method} ${path}: ${r.status()}`).toBe(true);
+		return r.status() === 204 ? undefined : await r.json();
+	};
+	const email = address(who);
+	const user = (await api('POST', 'core/users/', {
+		username: email.toLowerCase(), email, name: 'Made Up Listener', path: 'users/radioarchive', is_active: true, type: 'internal',
+		attributes: { email_proven: email }
+	})) as { pk: number };
+	await api('POST', `core/users/${user.pk}/set_password/`, { password: passwordOf(email) });
+	if (group) {
+		const found = (await api('GET', `core/groups/?name=${encodeURIComponent(group)}`)) as { results: { pk: string }[] };
+		expect(found.results.length, `the group ${group}`).toBe(1);
+		await api('POST', `core/groups/${found.results[0].pk}/add_user/`, { pk: user.pk });
+	}
+	return email;
+}
+
+/**
  * Answers one of Authentik's flow pages. The page redraws while its loading
  * overlay is up, which empties a field filled in before that.
  */

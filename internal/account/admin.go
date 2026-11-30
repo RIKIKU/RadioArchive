@@ -64,6 +64,10 @@ var (
 	ErrTwoCredentials = errors.New("account: a bearer token and a session cookie at once")
 	// ErrDisabled: a bearer token whose account is disabled.
 	ErrDisabled = errors.New("account: disabled")
+	// ErrNotPagerArchiveUser: beside PagerArchive, a module token of
+	// someone who is neither one of PagerArchive's users nor a radio
+	// admin (ADR 0066).
+	ErrNotPagerArchiveUser = errors.New("account: not a PagerArchive user")
 )
 
 // Admin is the admin making r. A request with Authorization is the
@@ -109,7 +113,7 @@ func (s *Service) moduleAdmin(r *http.Request) (Admin, error) {
 	if !ok {
 		return Admin{}, ErrBadToken
 	}
-	sub, err := s.cfg.Module.Verify(r.Context(), raw)
+	id, err := s.cfg.Module.Identity(r.Context(), raw)
 	if errors.Is(err, oidcclient.ErrBadToken) {
 		s.cfg.Log.Info("account: a module token was refused", "reason", strings.TrimPrefix(err.Error(), oidcclient.ErrBadToken.Error()+": "))
 		return Admin{}, ErrBadToken
@@ -117,15 +121,20 @@ func (s *Service) moduleAdmin(r *http.Request) (Admin, error) {
 	if err != nil {
 		return Admin{}, err
 	}
-	acc, err := s.cfg.Accounts.Account(r.Context(), s.cfg.OIDC.Issuer, sub)
+	acc, err := s.cfg.Accounts.Account(r.Context(), s.cfg.OIDC.Issuer, id.Subject)
 	if err != nil {
 		return Admin{}, err
 	}
 	switch {
+	case acc != nil && acc.Status == store.StatusDisabled:
+		return Admin{}, ErrDisabled
+	// Beside PagerArchive, only its users and radio admins (ADR 0066).
+	// Only an admin gets further anyway; this says why the others don't.
+	case !s.admits(id.PagerArchiveUser, acc):
+		s.cfg.Log.Info("account: a module token was refused", "reason", "not a PagerArchive user")
+		return Admin{}, ErrNotPagerArchiveUser
 	case acc == nil:
 		return Admin{}, ErrNotAdmin
-	case acc.Status == store.StatusDisabled:
-		return Admin{}, ErrDisabled
 	case !acc.Admin():
 		return Admin{}, ErrNotAdmin
 	}

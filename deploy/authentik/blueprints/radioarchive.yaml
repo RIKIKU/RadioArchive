@@ -6,7 +6,7 @@
 # the combined deployment (R103, R105), in PagerArchive's Authentik, which
 # keeps its own sign-in, enrolment and brand. So it holds only what is
 # RadioArchive's own: its OIDC provider and application, its email
-# mapping, its sign-out flow and the service account that switches users
+# mapping, its PagerArchive users' claim, its sign-out flow and the service account that switches users
 # off and on when a radio admin disables or enables them (ADR 0033). Authentik keeps only who people are;
 # listeners' saved settings, and who is a radio admin, are in RadioArchive's
 # database (ADR 0021, ADR 0025). Nothing here names a flow of the
@@ -21,6 +21,10 @@
 #   RA_BACKCHANNEL_LOGOUT_URL  where Authentik posts the radio's logout tokens
 #                           (ADR 0066); default http://api:8080/auth/backchannel-logout,
 #                           the standalone deployment's api service
+# and, as each token is made:
+#   RA_PAGERARCHIVE_GROUP   PagerArchive's users' group, whose members'
+#                           tokens say pagerarchive_user true (ADR 0066);
+#                           default pagerarchive-users
 #
 # Their names start RA_ so that they can sit beside PagerArchive's PA_ ones
 # in one Authentik.
@@ -79,6 +83,29 @@ entries:
         proven = str(request.user.attributes.get("email_proven") or "")
         return {"email": email, "email_verified": email != "" and proven.lower() == email.lower()}
 
+  # Who is one of PagerArchive's users (R103, R107; ADR 0066): a boolean
+  # claim, true while the user is in PagerArchive's users' group, which its
+  # invitation enrolment puts every user it makes in. On scope profile, so
+  # in the ID token and the access tokens of all three providers below.
+  # Beside PagerArchive (PAGERARCHIVE_URL set) the radio admits only
+  # tokens saying true, and its own admins; standalone it doesn't read it.
+  # The group is RA_PAGERARCHIVE_GROUP, read as each token is made.
+  - model: authentik_providers_oauth2.scopemapping
+    id: scope-pagerarchive-user
+    identifiers:
+      name: radioarchive-pagerarchive-user
+    attrs:
+      scope_name: profile
+      description: Whether you're one of PagerArchive's users
+      expression: |
+        import os
+        from authentik.core.models import Group
+
+        name = os.environ.get("RA_PAGERARCHIVE_GROUP", "").strip() or "pagerarchive-users"
+        user = request.user
+        member = getattr(user, "pk", None) is not None and Group.objects.filter(name=name, users=user).exists()
+        return {"pagerarchive_user": member}
+
   # A confidential client: the radio's API holds the secret, and also sends
   # a PKCE challenge (S256) with every sign-in. The application's policy
   # below refuses a sign-in without one. Admins sign in with the same
@@ -119,6 +146,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
         - !KeyOf scope-email
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-pagerarchive-user
   - model: authentik_core.application
     id: app
     identifiers:
@@ -188,6 +216,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
         - !KeyOf scope-email
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-pagerarchive-user
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
   - model: authentik_core.application
     id: module-app
@@ -238,6 +267,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
         - !KeyOf scope-email
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-pagerarchive-user
         - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
   - model: authentik_core.application
     id: app-app

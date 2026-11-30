@@ -5,9 +5,13 @@
 // device code. It signs in through Authentik's flow executor API, as a
 // browser's pages would, with an account made beforehand
 // (scripts/oauth-probe.sh). It prints claim names and checks, never a
-// token.
+// token. With -expect-pagerarchive-user it also checks the pagerarchive_user
+// claim in the tokens of the radio's other clients (ADR 0066); with -radio,
+// only the radio's answers to the user's app and module tokens, beside
+// PagerArchive (scripts/ci/e2e-signin.sh).
 //
 //	go run ./testing/oauthprobe -authentik http://localhost:9000 -email a@example.test -password ... [-device-email b@example.test -device-password ...]
+//	go run ./testing/oauthprobe -authentik ... -email ... -password ... -radio http://localhost:8080 -expect-radio non-member
 package main
 
 import (
@@ -179,7 +183,13 @@ func challenge(v string) string {
 // authorize asks for a code for redirect, with a PKCE challenge unless
 // method is "", and returns the code, or where the sign-in stopped.
 func (b *browser) authorize(redirect, verifier, method string) (code, stopped string) {
-	q := url.Values{"client_id": {client}, "response_type": {"code"}, "redirect_uri": {redirect}, "scope": {scope}, "state": {"probe-state"}}
+	return b.authorizeAs(client, redirect, verifier, method)
+}
+
+// authorizeAs is authorize for another of the radio's clients: the
+// browser's or the Android app's, whose redirect needn't be http.
+func (b *browser) authorizeAs(clientID, redirect, verifier, method string) (code, stopped string) {
+	q := url.Values{"client_id": {clientID}, "response_type": {"code"}, "redirect_uri": {redirect}, "scope": {scope}, "state": {"probe-state"}}
 	switch method {
 	case "S256":
 		q.Set("code_challenge", challenge(verifier))
@@ -193,7 +203,7 @@ func (b *browser) authorize(redirect, verifier, method string) (code, stopped st
 	if err != nil {
 		return "", err.Error()
 	}
-	if !strings.HasPrefix(end, "http") {
+	if !strings.HasPrefix(end, strings.SplitN(redirect, ":", 2)[0]+":") {
 		return "", end
 	}
 	eu, _ := url.Parse(end)
@@ -205,7 +215,9 @@ func (b *browser) authorize(redirect, verifier, method string) (code, stopped st
 
 // token posts to the token endpoint: the status, the reply's fields.
 func token(form url.Values) (int, map[string]any) {
-	form.Set("client_id", client)
+	if form.Get("client_id") == "" {
+		form.Set("client_id", client)
+	}
 	resp, err := http.PostForm(ak+"/application/o/token/", form)
 	if err != nil {
 		return 0, map[string]any{"error": err.Error()}
@@ -245,12 +257,22 @@ func main() {
 	devEmail := flag.String("device-email", "", "another user, for the device code")
 	devPassword := flag.String("device-password", "", "their password")
 	expectPKCE := flag.Bool("expect-pkce-policy", true, "the blueprint's PKCE policy is bound (false: show what Authentik does without it)")
+	expectPA := flag.String("expect-pagerarchive-user", "", "true: the -email user is in PagerArchive's users' group and the -device-email user isn't; "+
+		"check the pagerarchive_user claim in each client's ID and access token (ADR 0066). The browser client's too with -app-url and OIDC_CLIENT_SECRET in the environment")
+	appURL := flag.String("app-url", "", "the radio's APP_URL, for the browser client's check")
+	browserSecret := os.Getenv("OIDC_CLIENT_SECRET")
+	radio := flag.String("radio", "", "the radio's URL, with PAGERARCHIVE_URL set: check only its answers to this user's app and module tokens")
+	expectRadio := flag.String("expect-radio", "", "with -radio: member, non-member or admin")
 	flag.Parse()
 	if *email == "" || *password == "" {
 		fmt.Fprintln(os.Stderr, "oauthprobe: -email and -password are needed")
 		os.Exit(2)
 	}
 	b := newBrowser(*email, *password)
+	if *radio != "" {
+		radioChecks(b, *radio, *expectRadio)
+		finish()
+	}
 
 	say("== E1 PKCE with a loopback redirect on a free port (RFC 8252)")
 	redirect := "http://127.0.0.1:43226/"
@@ -341,10 +363,22 @@ func main() {
 		check("the device code can't be used twice", st != 200, fmt.Sprintf("%d %s", st, str(out, "error")))
 	}
 
+	if *expectPA != "" {
+		claimChecks(b, *expectPA == "true", *appURL, browserSecret)
+		if *devEmail != "" {
+			claimChecks(newBrowser(*devEmail, *devPassword), *expectPA != "true", *appURL, browserSecret)
+		}
+	}
+	finish()
+}
+
+// finish prints how many checks failed, and exits with it.
+func finish() {
 	say("\n%d failed", failed)
 	if failed > 0 {
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 func toInt(v any) int64 {

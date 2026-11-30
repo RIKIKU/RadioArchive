@@ -67,6 +67,9 @@ func (v *AccessVerifier) Verify(ctx context.Context, raw string) (string, error)
 type AccessIdentity struct {
 	Subject, Name, Email string
 	EmailVerified        bool
+	// PagerArchiveUser is the token's pagerarchive_user (ADR 0066), as
+	// Identity's is: nil when the token has none.
+	PagerArchiveUser *bool
 }
 
 // Identity checks raw as Verify does and returns who it names.
@@ -85,6 +88,9 @@ func (v *AccessVerifier) Identity(ctx context.Context, raw string) (AccessIdenti
 		Name          string `json:"name"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
+		// Read as Identity reads it: a token whose claim isn't a boolean
+		// is still a token.
+		PagerArchiveUser any `json:"pagerarchive_user"`
 	}
 	if err := tok.Claims(&claims); err != nil {
 		return AccessIdentity{}, fmt.Errorf("%w: claims", ErrBadToken)
@@ -95,7 +101,8 @@ func (v *AccessVerifier) Identity(ctx context.Context, raw string) (AccessIdenti
 	if tok.Subject == "" {
 		return AccessIdentity{}, fmt.Errorf("%w: no subject", ErrBadToken)
 	}
-	return AccessIdentity{Subject: tok.Subject, Name: claims.Name, Email: claims.Email, EmailVerified: claims.EmailVerified}, nil
+	return AccessIdentity{Subject: tok.Subject, Name: claims.Name, Email: claims.Email, EmailVerified: claims.EmailVerified,
+		PagerArchiveUser: claimBool(claims.PagerArchiveUser)}, nil
 }
 
 // reason is why go-oidc refused a token, in a word, for the log: never the

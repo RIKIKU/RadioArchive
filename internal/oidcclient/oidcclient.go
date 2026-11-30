@@ -100,9 +100,24 @@ type Identity struct {
 	// from, which a back-channel logout token names (ADR 0066). "" when
 	// the token has none.
 	SessionID string
+	// PagerArchiveUser is the ID token's pagerarchive_user, the radio's
+	// blueprint's claim (ADR 0066): whether the user is in PagerArchive's
+	// users' group. nil when the token has none (the mapping isn't
+	// applied); anything but a JSON true or false is false.
+	PagerArchiveUser *bool
 	// IDToken is the raw ID token, kept only to end the Authentik session
 	// on sign-out (id_token_hint). Never sent to a page or logged.
 	IDToken string
+}
+
+// claimBool is a boolean claim as the radio reads one: nil for absent (or
+// null), a JSON true for true, and anything else false.
+func claimBool(v any) *bool {
+	if v == nil {
+		return nil
+	}
+	b := v == true
+	return &b
 }
 
 // ErrRefused is a sign-in that didn't check out: a wrong or missing code,
@@ -136,12 +151,14 @@ func (c *Client) Finish(ctx context.Context, a Attempt, code string) (Identity, 
 		SID   string `json:"sid"`
 		// Only a JSON true is proven: false, absent, or anything else
 		// isn't.
-		EmailVerified any `json:"email_verified"`
+		EmailVerified    any `json:"email_verified"`
+		PagerArchiveUser any `json:"pagerarchive_user"`
 	}
 	if err := idt.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("%w: id token claims: %v", ErrRefused, err)
 	}
-	return Identity{Subject: idt.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified == true, Name: claims.Name, SessionID: claims.SID, IDToken: raw}, nil
+	return Identity{Subject: idt.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified == true, Name: claims.Name, SessionID: claims.SID,
+		PagerArchiveUser: claimBool(claims.PagerArchiveUser), IDToken: raw}, nil
 }
 
 // oauthReason is an exchange error's OAuth error code, never its body or

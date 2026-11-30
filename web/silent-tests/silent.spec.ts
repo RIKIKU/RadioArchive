@@ -6,7 +6,7 @@
 // there, the listener comes back signed in; not, signed out, never asked.
 // Either way the address comes back whole, and listening isn't held up.
 import { test, expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import { address, answer, mail, passwordOf } from '../signin-tests/authentik.ts';
+import { answer, makeUser, passwordOf } from '../signin-tests/authentik.ts';
 
 /** The silent hops a browser makes, and Authentik sign-in pages it's shown. */
 function watch(context: BrowserContext) {
@@ -27,16 +27,17 @@ async function settled(page: Page, baseURL: string, path = '/') {
 	await expect(page.getByRole('heading', { level: 2, name: 'Your listening set' })).toBeVisible({ timeout: 30_000 });
 }
 
-/** Signs up from the account menu, as a listener would. */
-async function signUp(page: Page, request: APIRequestContext, baseURL: string, email: string) {
+/**
+ * Signs in from the account menu as a new one of PagerArchive's users:
+ * beside PagerArchive, nobody else but a radio admin is admitted (ADR
+ * 0066), and there's no sign-up.
+ */
+async function signIn(page: Page, request: APIRequestContext, baseURL: string) {
+	const email = await makeUser(request, 'silent', 'pagerarchive-users');
 	await menu(page).click();
 	await page.getByRole('link', { name: 'Sign in' }).click();
-	await page.getByRole('link', { name: /Sign up/ }).click();
-	const since = new Date(Date.now() - 2000);
-	await answer(page, { email, name: 'Made Up Listener', password: passwordOf(email), password_repeat: passwordOf(email) });
-	const code = /\b\d{6}\b/.exec(await mail(request, email, since))?.[0];
-	expect(code, 'a code in the email').toBeTruthy();
-	await answer(page, { code: code! });
+	await answer(page, { uidField: email });
+	await answer(page, { password: passwordOf(email) });
 	await page.waitForURL((u) => u.origin === new URL(baseURL).origin && !u.pathname.startsWith('/auth/'), { timeout: 60_000 });
 	await expect(menu(page)).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
 }
@@ -70,7 +71,7 @@ test('signed in at Authentik, a fireground link signs in on the hop and adds its
 	const page = await context.newPage();
 	await page.goto('/');
 	await settled(page, baseURL!);
-	await signUp(page, request, baseURL!, address('silent'));
+	await signIn(page, request, baseURL!);
 
 	// A new browser session for the radio alone: its own cookies gone,
 	// Authentik's kept, as after closing the browser with Authentik

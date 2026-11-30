@@ -30,6 +30,12 @@ PagerArchive puts every user it enrols in `pagerarchive-users`, and its API adds
 - A missing claim (the mapping not applied) counts as false, so it fails closed for everyone but admins, and the server logs the hint once.
 - A user taken out of the group without being deactivated keeps an open radio session until it ends. Deactivation ends it at once (below). Listening is public anyway.
 - Admission (`pagerarchive-users`) and the preview gate (`radioarchive-preview`, PagerArchive's switcher group) are separate. While in preview, both apply.
+- **As built** (S3, 2026-11-30):
+  - **The mapping** reads `RA_PAGERARCHIVE_GROUP` as each token is made (both compose files pass `PAGERARCHIVE_GROUP`, default `pagerarchive-users`) and asks for direct membership, `Group.objects.filter(name=…, users=user)`: Authentik 2026.8 deprecates `User.ak_groups`. `scripts/oauth-probe.sh` showed the claim in the ID token and the access token of all three clients, so the app's and the module's tokens are checked by their own claim, not by the account's row.
+  - **The order:** the account's row is read first. A radio admin (role admin) is admitted; a disabled account is refused as disabled, as before; anyone else needs `pagerarchive_user: true`. A claim that isn't a JSON boolean counts as false.
+  - **The answers:** the browser goes to `/?signin=not_pagerarchive`, whose notice reads "RadioArchive here is for PagerArchive's users. Listening works as before.", logged at info; a silent check goes back to its return path, logged at debug. No row either way. The app's token gets `401 invalid_token`, and no row; the module's `403 not_pagerarchive_user`.
+  - **The first admin** must be admitted too: `INITIAL_ADMIN_EMAIL` promotes only at a sign-in that gets that far, so beside PagerArchive the first admin is a PagerArchive user.
+  - **No enrolment beside PagerArchive** (owner, 2026-11-30: a radio account comes only from a PagerArchive invitation). The paths, each closed with `PAGERARCHIVE_URL` set: the radio's own Authentik's sign-up flow and its "Sign up" link (`radioarchive-standalone.yaml`'s policies read `RA_PAGERARCHIVE_URL` and refuse, whatever `LISTENER_SIGNUP` says, and the API warns at start when `LISTENER_SIGNUP=true`); a browser's first sign-in and the app's first token, which make a row (only once admitted); `INITIAL_ADMIN_EMAIL` (above). The module never makes a row, and the radio has no invitations or "invite listener" of its own. Standalone keeps self sign-up as before.
 
 ### Why a claim, not a policy or a lookup
 

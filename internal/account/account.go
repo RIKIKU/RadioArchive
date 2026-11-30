@@ -183,6 +183,13 @@ type Config struct {
 	// prompt=none, and any failure returns quietly to the return path,
 	// signed out. Off (standalone), silent=1 is an ordinary sign-in.
 	SilentSignIn bool
+	// PagerArchiveOnly admits only PagerArchive's users, and radio admins
+	// (R103, R107; ADR 0066): with PAGERARCHIVE_URL set, a browser sign-in,
+	// an app token or a module token whose pagerarchive_user claim isn't
+	// true is refused unless its account is a radio admin, and a refused
+	// one is never given an account row. Off (standalone), the claim isn't
+	// read.
+	PagerArchiveOnly bool
 	// Secret is what the sign-in cookie's key is derived from: the OIDC
 	// client secret.
 	Secret []byte
@@ -197,6 +204,9 @@ type Service struct {
 	// signOuts holds the ID tokens of browsers signing out, for the hop
 	// to Authentik.
 	signOuts signOuts
+	// noClaim logs, once a process, that a token had no pagerarchive_user
+	// claim: the blueprint's mapping isn't applied (ADR 0066).
+	noClaim sync.Once
 }
 
 // New returns the account. Sign-in on needs all of Config.
@@ -573,6 +583,32 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Log.Warn("sign-in failed", "error", err.Error(), "silent", a.Silent)
 		s.failed(w, r, a, signInFailed)
 		return
+	}
+	// Beside PagerArchive, only its users and radio admins (ADR 0066): the
+	// row is read first, so a refused sign-in makes none.
+	if s.cfg.PagerArchiveOnly {
+		known, err := s.cfg.Accounts.Account(r.Context(), s.cfg.OIDC.Issuer, id.Subject)
+		if err != nil {
+			s.cfg.Log.Warn("sign-in: couldn't read the account", "error", err.Error())
+			s.failed(w, r, a, signInFailed)
+			return
+		}
+		if !s.admits(id.PagerArchiveUser, known) {
+			if known != nil && known.Status == store.StatusDisabled {
+				s.cfg.Log.Info("sign-in refused: the account is disabled", "account", known.Subject, "silent", a.Silent)
+				s.failed(w, r, a, signInDisabled)
+				return
+			}
+			// The log names the account by its Authentik ID alone. A
+			// silent check's refusal is as quiet as its other failures.
+			if a.Silent {
+				s.cfg.Log.Debug("silent sign-in: not a PagerArchive user, so signed out", "account", id.Subject)
+			} else {
+				s.cfg.Log.Info("sign-in refused: not a PagerArchive user", "account", id.Subject)
+			}
+			s.failed(w, r, a, signInNotPagerArchive)
+			return
+		}
 	}
 	// Every finished sign-in has its account's row (ADR 0025), which may
 	// make it the first admin. A disabled account goes no further.
