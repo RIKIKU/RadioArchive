@@ -25,7 +25,7 @@ It amends [ADR 0061](0061-call-artwork.md) ("Which picture a call gets", "The AP
 
 ## Drawing
 
-As a region's map (ADR 0061), with the box around every region of the patch in place of the region's box: the frame is centred on it, it fills about 45 %, widened a fifth at a time until it shows some of the land's outer edge or half of a neighbour. Every region of the patch is filled in the accent and outlined in `--fg`, so the borders between them show; the neighbours of any of them (not in the patch) are outlined firmer, as a region's are. Drawn by the same code (`Map.DrawAll`; `Map.Draw` is it for one region, byte for byte as before, so `RendererVersion` stays "1"), when first asked for, light and dark, among the renderer's last 96 kept.
+As a region's map (ADR 0061), with the box around every region of the patch in place of the region's box: the frame is centred on it, it fills about 45 %, widened a fifth at a time until it shows some of the land's outer edge or half of a neighbour. Every region of the patch is filled in the accent and outlined in `--fg`, so the borders between them show; the outline is strong (3.5 units, against 1.5 for one region), since on the dark map two adjacent districts read as one shape otherwise (owner, 2026-11-30). A patch map's key carries its own drawing version, `PatchRendererVersion` (now "2"), so a change to how patches are drawn is new URLs while region maps keep theirs; the neighbours of any of them (not in the patch) are outlined firmer, as a region's are. Drawn by the same code (`Map.DrawAll`; `Map.Draw` is it for one region, byte for byte as before, so `RendererVersion` stays "1"), when first asked for, light and dark, among the renderer's last 96 kept.
 
 ## The key
 
