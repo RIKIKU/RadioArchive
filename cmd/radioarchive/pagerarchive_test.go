@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -125,5 +127,46 @@ func TestSignUpIgnoredBesidePagerArchive(t *testing.T) {
 		if got := signUpIgnored(c.env.get); got != c.want {
 			t.Errorf("%v: %v, want %v", c.env, got, c.want)
 		}
+	}
+}
+
+// TestIntegrationCatalogueNamesPagerArchive (R102; RadioArchive-Android
+// issue #35): beside PagerArchive the catalogue, which the phone app reads
+// at start, gives PagerArchive's address and name for its app switcher, as
+// the page gives them to the browser. Standalone it names neither.
+func TestIntegrationCatalogueNamesPagerArchive(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := oidctest.New(t, p4ClientSecret, "1", initialAdmin, "Made Up")
+	for _, c := range []struct {
+		name       string
+		env        environ
+		url, shown string
+	}{
+		{"beside, named", environ{"PAGERARCHIVE_URL": "https://pager.example.test/", "PAGERARCHIVE_NAME": "Paging"}, "https://pager.example.test", "Paging"},
+		{"beside, default name", environ{"PAGERARCHIVE_URL": "https://pager.example.test"}, "https://pager.example.test", "Pager"},
+		{"standalone", environ{"PAGERARCHIVE_NAME": "Paging"}, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, srv, _ := binaryServer(t, ctx, p.URL, c.env)
+			code, b := call(t, &http.Client{}, srv.URL, "GET", "/api/v1/catalogue", "")
+			if code != 200 {
+				t.Fatalf("catalogue = %d %s", code, b)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(b), &got); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]string{"pagerarchive_url": c.url, "pagerarchive_name": c.shown} {
+				v, there := got[key]
+				if want == "" {
+					if there {
+						t.Errorf("standalone, the catalogue has %s %v", key, v)
+					}
+				} else if v != want {
+					t.Errorf("%s = %v, want %q", key, v, want)
+				}
+			}
+		})
 	}
 }

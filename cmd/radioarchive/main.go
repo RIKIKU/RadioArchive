@@ -81,6 +81,7 @@
 // Beside PagerArchive (SPEC.md R102, R104; ADR 0056), each unset standalone:
 //
 //	PAGERARCHIVE_URL        PagerArchive's public URL: the app switcher in the top bar
+//	                        (and in the phone app, from the catalogue's pagerarchive_url)
 //	                        and the silent sign-in check, once a browser session (R103);
 //	                        only PagerArchive's users (the pagerarchive_user claim) and
 //	                        radio admins may sign in, and LISTENER_SIGNUP is ignored (ADR 0066)
@@ -327,7 +328,8 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		admin.WithUpgrade(ops.upgrade)
 		reg.Add(ops.upgrade)
 	}
-	return server.New(st, log, server.WithRecorders(rs), server.WithPublic(public.New(g, log, public.WithLocation(deploymentZone()))),
+	return server.New(st, log, server.WithRecorders(rs), server.WithPublic(public.New(g, log, public.WithLocation(deploymentZone()),
+		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName))),
 		server.WithAccount(acc), server.WithAdmin(admin), server.WithApp(web.New().Combined(ops.combined).AppLinks(ops.appLinks)),
 		// Admins are exempt, by the same check as the admin API's (R70).
 		server.WithLimits(lim, acc), server.WithMetrics(reg, ops.metricsToken)), acc, admin, nil
