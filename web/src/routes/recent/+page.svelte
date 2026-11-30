@@ -8,8 +8,10 @@
 	//   (ADR 0013).
 	// - Filters: public talkgroups (ArchiveUx's Suggest, over the catalogue
 	//   the page has), a date and time range (ArchiveUx's DateRange, with
-	//   times of day, on the deployment's clock), a unit (Suggest again, over
-	//   unit search by alias or radio ID, and range aliases, ADR 0019; or a
+	//   times of day, on the deployment's clock; its month and year grids
+	//   offer today back to the oldest day retention keeps, the catalogue's
+	//   retention_days, issue #203), a unit (Suggest again, over unit search
+	//   by alias or radio ID, and range aliases, ADR 0019; or a
 	//   radio ID typed), newest or oldest first. No free text. They live in
 	//   the page's address, as chosen, so a filtered list can be linked to;
 	//   a unit is there by its radio ID, a range by its radio IDs.
@@ -51,6 +53,7 @@
 		type Scope
 	} from '#lib/recent/search.ts';
 	import { UnitSearch, unitKey, unitLabel, unitSpan, type FoundUnit } from '#lib/recent/units.ts';
+	import { keptPages } from '#lib/kept.ts';
 
 	const listening = listeningState();
 	const player = usePlayer();
@@ -97,6 +100,8 @@
 	// the listening set, or the filter's; none for every talkgroup.
 	const follows = $derived(!ix || filters.scope === 'all' ? [] : filters.scope === 'chosen' ? chosenOf(ix, filters) : heard);
 	const search = $derived(ix ? searchOf(filters, ix, heard, timeZone) : undefined);
+	// The days the calendar's month and year grids offer (issue #203).
+	const pages = $derived(keptPages(ix?.catalogue.retention_days, timeZone));
 
 	let scope: Scope = $state('set');
 	let chosen: Talkgroup[] = $state([]);
@@ -369,6 +374,8 @@
 						{...range}
 						times
 						{timeZone}
+						firstPage={pages.firstPage}
+						lastPage={pages.lastPage}
 						id="recent-dates"
 						invalid={!!errors.dates}
 						describedby="dates-hint{errors.dates ? ' dates-error' : ''}"

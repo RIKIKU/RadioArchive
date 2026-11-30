@@ -115,10 +115,15 @@ func artworkOf(t gate.CatalogueTalkgroup) Artwork {
 // catalogue's order (system, then sort order, then ID), and the tags and
 // groups they name, in their order. TimeZone is the deployment's (TZ), an
 // IANA name, which the browser shows times in (SPEC.md section 13; ADR
-// 0016). QuietWindowDays is the quiet window (R114).
+// 0016). QuietWindowDays is the quiet window (R114). RetentionDays is the
+// retention period in force (R88), so a date picker can offer the days
+// recordings can still be on (issue #203); left out when the server doesn't
+// know it. Every call's deletes_at already says it to within a day (ADR
+// 0018).
 type Catalogue struct {
 	TimeZone        string               `json:"time_zone"`
 	QuietWindowDays int                  `json:"quiet_window_days"`
+	RetentionDays   int                  `json:"retention_days,omitempty"`
 	Systems         []CatalogueSystem    `json:"systems,omitempty"`
 	Tags            []string             `json:"tags"`
 	Groups          []string             `json:"groups"`
@@ -168,6 +173,7 @@ type catalogueBody struct {
 	mu    sync.Mutex
 	of    *gate.Catalogue
 	quiet *gate.Quiet
+	days  int
 	body  []byte
 }
 
@@ -230,16 +236,21 @@ func (a *API) catalogue(w http.ResponseWriter, r *http.Request) {
 		a.failed(w, r, err)
 		return
 	}
+	days, err := a.g.RetentionDays(r.Context())
+	if err != nil {
+		a.failed(w, r, err)
+		return
+	}
 	a.cat.mu.Lock()
 	defer a.cat.mu.Unlock()
-	if a.cat.of != c || a.cat.quiet != q {
-		b, err := json.Marshal(Catalogue{TimeZone: zoneName(a.loc), QuietWindowDays: q.WindowDays, Systems: systemsOf(c),
-			Tags: c.Tags, Groups: c.Groups, Talkgroups: talkgroupsOf(c, q, c.Talkgroups)})
+	if a.cat.of != c || a.cat.quiet != q || a.cat.days != days {
+		b, err := json.Marshal(Catalogue{TimeZone: zoneName(a.loc), QuietWindowDays: q.WindowDays, RetentionDays: days,
+			Systems: systemsOf(c), Tags: c.Tags, Groups: c.Groups, Talkgroups: talkgroupsOf(c, q, c.Talkgroups)})
 		if err != nil {
 			a.failed(w, r, err)
 			return
 		}
-		a.cat.of, a.cat.quiet, a.cat.body = c, q, append(b, '\n')
+		a.cat.of, a.cat.quiet, a.cat.days, a.cat.body = c, q, days, append(b, '\n')
 	}
 	writeBody(w, http.StatusOK, a.cat.body)
 }

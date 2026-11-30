@@ -323,6 +323,23 @@ func deref(s *string) string {
 // period in force. nil: the gate doesn't know.
 type Deletion func(started time.Time) *time.Time
 
+// RetentionDays is the retention period in force, in days (R88): 0 when
+// the gate doesn't know. Every call's deletes_at already says it to within
+// a day (ADR 0018), so the catalogue gives it too, for the oldest day a
+// date picker offers (issue #203).
+func (g *Gate) RetentionDays(ctx context.Context) (int, error) {
+	if g.retention == nil {
+		return 0, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	days, err := g.retention.Days(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("retention period: %s", store.SafeError(err))
+	}
+	return days, nil
+}
+
 // Deletion reads the retention period in force, once for a whole answer.
 // It says the same of every call that started at the same moment, so it
 // tells nothing of a call's talkgroup or state, and a surface gives it only
@@ -331,11 +348,9 @@ func (g *Gate) Deletion(ctx context.Context) (Deletion, error) {
 	if g.retention == nil {
 		return func(time.Time) *time.Time { return nil }, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-	days, err := g.retention.Days(ctx)
+	days, err := g.RetentionDays(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("retention period: %s", store.SafeError(err))
+		return nil, err
 	}
 	r := g.retention
 	return func(started time.Time) *time.Time {

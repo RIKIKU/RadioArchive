@@ -62,6 +62,8 @@ export interface Catalogue {
 	talkgroups: Talkgroup[];
 	/** The quiet window, in days (R114). */
 	quiet_window_days?: number;
+	/** The retention period, in days (R88; issue #203); left out when the server doesn't know it. */
+	retention_days?: number;
 }
 
 /**

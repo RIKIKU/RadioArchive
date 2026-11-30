@@ -559,8 +559,16 @@ func TestIntegrationRetentionSetting(t *testing.T) {
 	if st.Days != 30 || !st.NextRun.Equal(time.Date(2001, 3, 2, 3, 0, 0, 0, time.UTC)) {
 		t.Errorf("retention: %+v, want 30 days, next run 2 March 03:00", st)
 	}
+	// The catalogue gives the period in force, for the date pickers' oldest
+	// day (issue #203), and follows a change at once.
+	if c, _ := e.catalogue(t); c.RetentionDays != 30 {
+		t.Errorf("catalogue retention %d days, want 30", c.RetentionDays)
+	}
 	if b := e.mustAdmin(t, "PUT", "/retention", map[string]any{"days": 60}, 200); decodeJSON[struct{ Days int }](t, b).Days != 60 {
 		t.Errorf("lengthening: %s", b)
+	}
+	if c, _ := e.catalogue(t); c.RetentionDays != 60 {
+		t.Errorf("catalogue retention %d days after lengthening, want 60", c.RetentionDays)
 	}
 	b := e.mustAdmin(t, "PUT", "/retention", map[string]any{"days": 7}, 409)
 	c := decodeJSON[struct {
