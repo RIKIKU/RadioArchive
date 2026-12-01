@@ -124,6 +124,8 @@ The payload is one UTF-8 JSON object, at most 8,176 bytes. Unknown fields are ig
 
 `filename` is `Call_Data_t.filename`, the WAV trunk-recorder wrote, or the plugin's hard link to it when `handoffDir` is set (ADR 0045). `transmissions` comes from `transmission_list`, so the recording's transmissions are right even when live `transmission` messages were lost.
 
+Plugin 0.3.0 adds `quality` (ADR 0069): `{"errors": 12, "spikes": 3, "audio_ms": 5100, "freq_error_hz": -42}`, how well the call was decoded.
+
 **`heartbeat` (0x04).** Sent from `system_rates`, about every 3 s.
 
 ```json
@@ -137,6 +139,8 @@ The payload is one UTF-8 JSON object, at most 8,176 bytes. Unknown fields are ig
 ```
 
 `decode_rate` is control-channel messages per second over the last interval (`message_count / timeDiff`). `system_type` is trunk-recorder's (`p25`, `smartnet`, `conventional`, …) so the server can ignore the rate of a conventional system, which has no control channel (R14).
+
+Plugin 0.3.0 adds to each system `calls_missed` (`{"no_recorder": 4, "priority": 1, "no_source": 0}`) and `calls_encrypted`, totals since the plugin started (ADR 0069).
 
 **`call_withdraw` (0x05).** Added by ADR 0053 (plugin 0.2.0). Sent from `calls_active` when trunk-recorder has concluded a recorded call without a recording, so no `call_end` will come.
 
@@ -235,6 +239,8 @@ Frames carry only the identity. Talkgroup, `short_name` and the rest come from t
 
 `call_end` ends the live call. The recording follows by upload. With `"withdrawn": true` (ADR 0053), none will: trunk-recorder concluded the call without one, and the server withdraws it.
 
+A client with ADR 0069 adds the plugin's `quality` to a `call_end` whose recording follows; an older server ignores it.
+
 ```json
 {"type": "heartbeat", "client_version": "0.4.1", "time_ms": 1764000005000,
  "plugin": {"last_heartbeat_ms": 1764000003000, "boot_id": 2899123456},
@@ -244,6 +250,8 @@ Frames carry only the identity. Talkgroup, `short_name` and the rest come from t
 ```
 
 The client sends a heartbeat every 5 s whether or not the plugin's arrived. It relays the latest plugin heartbeat's systems. When the plugin has been silent for 10 s, `systems` is `[]` and `plugin.last_heartbeat_ms` shows since when, which is R14's "no heartbeat (trunk-recorder down)". `queue` is R5's queue (count and age of its oldest entry). The counters are totals since the client started. A client with ADR 0067 adds `host`, the recorder host's CPU, load and memory from `/proc`, for sizing (R125); an older server ignores it.
+
+A client with ADR 0069 relays each system's `calls_missed` and `calls_encrypted` too (R126).
 
 **Server → client** sends only `welcome` today. The client ignores and counts any other `type`.
 

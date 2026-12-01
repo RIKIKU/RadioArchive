@@ -201,3 +201,131 @@ func TestIntegrationRecorderHostMetrics(t *testing.T) {
 	}
 	wantMetrics(t, out, "radioarchive_recorder_calls_started_total{"+r+"} 2")
 }
+
+// TestIntegrationRecorderCallQualityMetrics (ADR 0069): how well each call
+// was decoded, from its call_end, is summed per recorder and system,
+// refused calls included; calls missed and encrypted come from the
+// heartbeat while the client is connected. A client before ADR 0069 sends
+// neither and nothing is exported; a bad quality or bad counts are dropped
+// and counted, and the call_end, the heartbeat and the socket go on.
+func TestIntegrationRecorderCallQualityMetrics(t *testing.T) {
+	e := newEnv(t)
+	name, key := e.recorder(t)
+	r := fmt.Sprintf("recorder=%q", name)
+	rs := r + `,short_name="ex"`
+	c := e.open(t, key)
+
+	// A client from before ADR 0069: a heartbeat and a call_end without
+	// them, and no call-quality series.
+	send(t, c, `{"type":"heartbeat","client_version":"0.1.0","systems":[{"sys_num":0,"short_name":"ex","system_type":"p25","decode_rate":38.7}],"queue":{"count":1,"oldest_age_s":1}}`)
+	now := time.Now()
+	start := func(n int64, tg int32) cp.CallID {
+		id := cp.CallID{SysNum: 0, CallNum: n, StartTime: now.Unix()}
+		send(t, c, cp.CallStart{Type: "call_start", CallID: id, ShortName: "ex", Talkgroup: tg, Unit: 5001,
+			PatchedTalkgroups: []int32{}, StartTimeMS: now.UnixMilli()})
+		return id
+	}
+	end := func(id cp.CallID, q string) {
+		send(t, c, fmt.Sprintf(`{"type":"call_end","sys_num":0,"call_num":%d,"start_time":%d,"stop_time_ms":%d,"patched_talkgroups":[]%s}`,
+			id.CallNum, id.StartTime, time.Now().UnixMilli(), q))
+	}
+	end(start(401, 1001), "")
+	var out string
+	waitUntil(t, "the old heartbeat and call", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, "radioarchive_recorder_queue_entries{"+r+"} 1\n") &&
+			strings.Contains(out, "radioarchive_recorder_calls_active{"+r+"} 0\n")
+	})
+	for _, none := range []string{"radioarchive_recorder_call_", "radioarchive_recorder_calls_missed", "radioarchive_recorder_calls_encrypted"} {
+		if strings.Contains(out, none) {
+			t.Errorf("%s exported for a client before ADR 0069:\n%s", none, out)
+		}
+	}
+
+	// Two calls' quality: an admitted call and a refused one (1004 is
+	// ignored), both decoded by the recorder.
+	end(start(402, 1001), `,"quality":{"errors":0,"spikes":0,"audio_ms":4000,"freq_error_hz":-30}`)
+	end(start(403, 1004), `,"quality":{"errors":30,"spikes":4,"audio_ms":6000,"freq_error_hz":-70}`)
+	// A withdrawn call has no recording and no quality to count.
+	send(t, c, cp.CallEnd{Type: "call_end", CallID: start(404, 1001), StopTimeMS: time.Now().UnixMilli(), PatchedTalkgroups: []int32{},
+		Withdrawn: true, Quality: &cp.CallQuality{Errors: 999, AudioMS: 1000}})
+	waitUntil(t, "the calls' quality", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, "radioarchive_recorder_call_decode_error_rate_count{"+rs+"} 2\n")
+	})
+	wantMetrics(t, out,
+		"radioarchive_recorder_call_audio_seconds_total{"+rs+"} 10",
+		"radioarchive_recorder_call_decode_errors_total{"+rs+"} 30",
+		"radioarchive_recorder_call_spikes_total{"+rs+"} 4",
+		"radioarchive_recorder_call_decode_error_rate_bucket{"+rs+`,le="0"} 1`,
+		"radioarchive_recorder_call_decode_error_rate_bucket{"+rs+`,le="5"} 2`,
+		"radioarchive_recorder_call_decode_error_rate_sum{"+rs+"} 5",
+		"radioarchive_recorder_call_frequency_error_hz_bucket{"+rs+`,le="-100"} 0`,
+		"radioarchive_recorder_call_frequency_error_hz_bucket{"+rs+`,le="-50"} 1`,
+		"radioarchive_recorder_call_frequency_error_hz_bucket{"+rs+`,le="-25"} 2`,
+		"radioarchive_recorder_call_frequency_error_hz_sum{"+rs+"} -100",
+		"radioarchive_recorder_call_frequency_error_hz_count{"+rs+"} 2",
+	)
+
+	// A bad quality: dropped and counted; the call still ends.
+	end(start(405, 1001), `,"quality":{"errors":-1,"spikes":0,"audio_ms":4000,"freq_error_hz":0}`)
+	end(start(406, 1001), `,"quality":{"errors":1,"spikes":0,"audio_ms":-4,"freq_error_hz":0}`)
+	waitUntil(t, "the bad qualities counted", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, `radioarchive_recorder_protocol_events_total{kind="bad_call_quality"} 2`+"\n") &&
+			strings.Contains(out, "radioarchive_recorder_calls_active{"+r+"} 0\n")
+	})
+	wantMetrics(t, out, "radioarchive_recorder_call_decode_error_rate_count{"+rs+"} 2")
+
+	// Calls missed and encrypted, from the heartbeat. A reason this server
+	// doesn't know is left out.
+	send(t, c, `{"type":"heartbeat","client_version":"0.1.0","queue":{"count":2,"oldest_age_s":1},"systems":[
+		{"sys_num":0,"short_name":"ex","system_type":"p25","decode_rate":38.7,
+		 "calls_missed":{"no_recorder":4,"priority":1,"no_source":0,"someday":9},"calls_encrypted":7}]}`)
+	waitUntil(t, "the calls missed", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, "radioarchive_recorder_calls_encrypted_total{"+rs+"} 7\n")
+	})
+	wantMetrics(t, out,
+		"radioarchive_recorder_calls_missed_total{"+rs+`,reason="no_recorder"} 4`,
+		"radioarchive_recorder_calls_missed_total{"+rs+`,reason="priority"} 1`,
+		"radioarchive_recorder_calls_missed_total{"+rs+`,reason="no_source"} 0`,
+	)
+	if strings.Contains(out, "someday") {
+		t.Errorf("an unknown reason exported:\n%s", out)
+	}
+
+	// Bad counts: dropped and counted, the system's decode rate and the
+	// rest of the heartbeat taken.
+	before := e.rs.Sig.BadHeartbeats.Load()
+	send(t, c, `{"type":"heartbeat","client_version":"0.1.0","queue":{"count":3,"oldest_age_s":1},"systems":[
+		{"sys_num":0,"short_name":"ex","system_type":"p25","decode_rate":12.5,"calls_missed":{"no_recorder":-4},"calls_encrypted":"seven"}]}`)
+	waitUntil(t, "the heartbeat with bad counts", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, "radioarchive_recorder_queue_entries{"+r+"} 3\n")
+	})
+	if got := e.rs.Sig.BadHeartbeats.Load(); got != before+1 {
+		t.Errorf("bad heartbeats %d, want %d", got, before+1)
+	}
+	wantMetrics(t, out, "radioarchive_recorder_decode_rate{"+rs+"} 12.5")
+	if strings.Contains(out, "radioarchive_recorder_calls_missed_total") || strings.Contains(out, "radioarchive_recorder_calls_encrypted_total") {
+		t.Errorf("bad counts exported:\n%s", out)
+	}
+
+	// Disconnected: the heartbeat's counts go with it; the call quality,
+	// counted on the server, stays.
+	send(t, c, `{"type":"heartbeat","client_version":"0.1.0","queue":{"count":4,"oldest_age_s":1},"systems":[
+		{"sys_num":0,"short_name":"ex","system_type":"p25","decode_rate":38.7,"calls_missed":{"no_recorder":5},"calls_encrypted":7}]}`)
+	waitUntil(t, "the counts back", func() bool {
+		return strings.Contains(e.scrape(t), "radioarchive_recorder_calls_missed_total{"+rs+`,reason="no_recorder"} 5`+"\n")
+	})
+	c.CloseNow()
+	waitUntil(t, "the disconnection in the metrics", func() bool {
+		out = e.scrape(t)
+		return strings.Contains(out, "radioarchive_recorder_connected{"+r+"} 0\n")
+	})
+	if strings.Contains(out, "radioarchive_recorder_calls_missed_total") || strings.Contains(out, "radioarchive_recorder_calls_encrypted_total") {
+		t.Errorf("calls missed still exported after the disconnection:\n%s", out)
+	}
+	wantMetrics(t, out, "radioarchive_recorder_call_decode_errors_total{"+rs+"} 30")
+}

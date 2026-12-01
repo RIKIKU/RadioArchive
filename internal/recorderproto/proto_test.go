@@ -100,6 +100,42 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCallQualityFields (ADR 0069): call_end's quality and the heartbeat's
+// calls missed and encrypted, as plugin 0.3.0 writes them (ADR 0002's
+// examples), and the same messages from an older plugin, without them.
+func TestCallQualityFields(t *testing.T) {
+	m, err := rp.Decode(header(rp.TypeCallEnd, []byte(`{"sys_num":0,"call_num":4182,"start_time":1764000000,"short_name":"ex",
+		"talkgroup":1001,"start_time_ms":1,"stop_time_ms":2,"freq":851012500,"tdma_slot":-1,"patched_talkgroups":[],
+		"filename":"/a.wav","transmissions":[],"quality":{"errors":12,"spikes":3,"audio_ms":5100,"freq_error_hz":-42}}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := m.CallEnd.Quality; q == nil || *q != (rp.CallQuality{Errors: 12, Spikes: 3, AudioMS: 5100, FreqErrorHz: -42}) {
+		t.Errorf("quality %+v", q)
+	}
+	m, err = rp.Decode(header(rp.TypeHeartbeat, []byte(`{"time_ms":3,"plugin_version":"0.3.0","systems":[{"sys_num":0,
+		"short_name":"ex","system_type":"p25","decode_rate":38.7,
+		"calls_missed":{"no_recorder":4,"priority":1,"no_source":0},"calls_encrypted":7}]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Heartbeat.Systems[0]
+	if want := map[string]int64{rp.MissedNoRecorder: 4, rp.MissedPriority: 1, rp.MissedNoSource: 0}; !reflect.DeepEqual(s.CallsMissed, want) ||
+		s.CallsEncrypted == nil || *s.CallsEncrypted != 7 {
+		t.Errorf("system %+v", s)
+	}
+
+	// Plugin 0.2.0: no quality, no counts.
+	m, err = rp.Decode(header(rp.TypeCallEnd, []byte(`{"sys_num":0,"call_num":1,"start_time":1,"short_name":"ex","transmissions":[]}`)))
+	if err != nil || m.CallEnd.Quality != nil {
+		t.Errorf("old call_end: %+v, %v", m.CallEnd, err)
+	}
+	m, err = rp.Decode(header(rp.TypeHeartbeat, []byte(`{"time_ms":3,"plugin_version":"0.2.0","systems":[{"sys_num":0,"short_name":"ex","system_type":"p25","decode_rate":1}]}`)))
+	if err != nil || m.Heartbeat.Systems[0].CallsMissed != nil || m.Heartbeat.Systems[0].CallsEncrypted != nil {
+		t.Errorf("old heartbeat: %+v, %v", m.Heartbeat, err)
+	}
+}
+
 func header(typ uint8, payload []byte) []byte {
 	b := []byte{'R', 'A', 1, typ, 0, 0, 0, 0, 0, 0, 0, 0, byte(len(payload)), byte(len(payload) >> 8), 0, 0}
 	return append(b, payload...)

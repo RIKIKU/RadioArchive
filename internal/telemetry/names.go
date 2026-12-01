@@ -69,6 +69,29 @@ var (
 	RecorderCallsStarted = &Desc{Name: "radioarchive_recorder_calls_started_total", Type: Counter, Labels: []string{"recorder"},
 		Help: "Calls started on the recorder's live connection since the API started, refused ones included."}
 
+	// The recorder's call quality (ADR 0069), per recorder and system
+	// (shortName), never per talkgroup or frequency. How well each call was
+	// decoded comes with its call_end, counted since the API started.
+	RecorderCallAudio = &Desc{Name: "radioarchive_recorder_call_audio_seconds_total", Type: Counter, Labels: []string{"recorder", "short_name"},
+		Help: "Seconds of audio in the calls the recorder concluded with a recording, refused ones included. rate(decode errors) / rate(this) is decode errors a second of audio."}
+	RecorderCallErrors = &Desc{Name: "radioarchive_recorder_call_decode_errors_total", Type: Counter, Labels: []string{"recorder", "short_name"},
+		Help: "Decode errors in those calls, summed over their transmissions: the bit errors the P25 decoder found in their voice frames and frame headers."}
+	RecorderCallSpikes = &Desc{Name: "radioarchive_recorder_call_spikes_total", Type: Counter, Labels: []string{"recorder", "short_name"},
+		Help: "Spikes in those calls, summed over their transmissions: voice frames with more bit errors than the decoder had been seeing (over the spread of its last 20)."}
+	RecorderCallErrorRate = &Desc{Name: "radioarchive_recorder_call_decode_error_rate", Type: Histogram, Labels: []string{"recorder", "short_name"},
+		Buckets: []float64{0, 0.25, 0.5, 1, 2, 5, 10, 25},
+		Help:    "Each call's decode errors a second of its audio (calls with audio only); the 0 bucket counts the calls decoded without an error."}
+	RecorderCallFreqError = &Desc{Name: "radioarchive_recorder_call_frequency_error_hz", Type: Histogram, Labels: []string{"recorder", "short_name"},
+		Buckets: []float64{-2000, -1000, -500, -250, -100, -50, -25, 0, 25, 50, 100, 250, 500, 1000, 2000},
+		Help:    "The recorder's tuning error when each call ended, in Hz, signed: sum / count is the mean offset, a steady one a tuning (ppm) correction."}
+	// Calls missed and encrypted come from the heartbeat as totals since
+	// the recorder's plugin started, so they reset when it restarts, and
+	// are written only while the client is connected.
+	RecorderCallsMissed = &Desc{Name: "radioarchive_recorder_calls_missed_total", Type: Counter, Labels: []string{"recorder", "short_name", "reason"},
+		Help: "Calls the recorder heard granted but couldn't record, since its plugin started: no_recorder (none free), priority (fewer free than the talkgroup's priority asks for) or no_source (no source covers the frequency)."}
+	RecorderCallsEncrypted = &Desc{Name: "radioarchive_recorder_calls_encrypted_total", Type: Counter, Labels: []string{"recorder", "short_name"},
+		Help: "Encrypted calls the recorder heard, recorded or not, since its plugin started."}
+
 	// Calls.
 	CallsRejected = &Desc{Name: "radioarchive_calls_rejected_total", Type: Counter, Labels: []string{"reason"},
 		Help: "Calls refused since the API started (R12, R17, R18): not_attached, unknown_talkgroup or ignored_talkgroup."}
@@ -152,6 +175,8 @@ var All = []*Desc{
 	RecorderLastHeartbeat, SignalsTripped, RecorderNotice, ClientsTooOld, ClientsOutOfDate, RecorderErrors, Uploads,
 	RecorderHostCPU, RecorderHostCPUs, RecorderHostLoad1, RecorderHostLoad5, RecorderHostLoad15, RecorderHostMemory, RecorderHostInfo,
 	RecorderCallsActive, RecorderCallsStarted,
+	RecorderCallAudio, RecorderCallErrors, RecorderCallSpikes, RecorderCallErrorRate, RecorderCallFreqError,
+	RecorderCallsMissed, RecorderCallsEncrypted,
 	CallsRejected, FramesRefused, RejectedUnattached, RejectedTalkgroup, RecordingsMissing, OverlappingCalls,
 	LiveDelay, LiveFrames, LiveEvents, LiveSockets, LiveSocketsLimit, LiveFull, ZipsOpen, LimitHits,
 	DiskBytes, DiskFree, DiskState, DiskMinFree, Retention, VolumeFull, NightlyLast,
