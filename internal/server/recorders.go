@@ -79,6 +79,7 @@ type Counters struct {
 	ProtocolCloses   atomic.Uint64 // sockets closed with 1007 or 1008 for bad input
 	Revoked          atomic.Uint64 // sockets closed because their key was rotated or retired
 	Withdrawn        atomic.Uint64 // calls deleted because trunk-recorder concluded them without a recording (ADR 0053)
+	BadQuality       atomic.Uint64 // call_end qualities dropped as invalid (ADR 0069)
 	FramesRefused    atomic.Uint64 // frames of live calls refused by R12, R17 or R18
 	ClientsTooOld    atomic.Uint64 // live sockets and uploads refused with client_too_old (R6)
 	ClientsOutOfDate atomic.Uint64 // live sockets opened by a client one minor version behind (R6)
@@ -133,6 +134,7 @@ type Recorders struct {
 	sig     *signals
 	metrics *metricsCache
 	active  *callActivity // calls in progress and started, by recorder (ADR 0067)
+	quality *callQuality  // how well each recorder decoded its calls, by system (ADR 0069)
 
 	receivingMu sync.Mutex // one RecordReceiving at a time
 	pruned      time.Time  // when RecordReceiving last pruned the spans
@@ -166,7 +168,7 @@ func NewRecorders(st *store.Store, log *slog.Logger, cfg RecordersConfig) (*Reco
 		cfg.Now = time.Now
 	}
 	return &Recorders{st: st, log: log, cfg: cfg, sessions: map[int64]*session{}, listening: make(chan struct{}),
-		sig: newSignals(cfg.Now, cfg.NoticeAfter), active: newCallActivity(), metrics: newMetricsCache(cfg.FreshMetrics), Stat: Counters{LiveDelay: telemetry.NewHist(telemetry.LiveDelay)}}, nil
+		sig: newSignals(cfg.Now, cfg.NoticeAfter), active: newCallActivity(), quality: newCallQuality(), metrics: newMetricsCache(cfg.FreshMetrics), Stat: Counters{LiveDelay: telemetry.NewHist(telemetry.LiveDelay)}}, nil
 }
 
 // Listening is closed once Run is listening for key changes.

@@ -110,7 +110,29 @@ type CallEnd struct {
 	PatchedTalkgroups []int32               `json:"patched_talkgroups"`
 	Filename          string                `json:"filename"`
 	Transmissions     []CallEndTransmission `json:"transmissions"`
+	// Quality is how well the call was decoded (ADR 0069), new in plugin
+	// 0.3.0; nil from an older plugin.
+	Quality *CallQuality `json:"quality,omitempty"`
 }
+
+// CallQuality is how well the recorder decoded a call (ADR 0069): decode
+// errors and spikes summed over the transmissions it kept, their total
+// length, and its tuning error when it stopped. The fields are signed so a
+// value out of range decodes and the client drops just the quality, never
+// the call_end.
+type CallQuality struct {
+	Errors      int64 `json:"errors"`
+	Spikes      int64 `json:"spikes"`
+	AudioMS     int64 `json:"audio_ms"`
+	FreqErrorHz int64 `json:"freq_error_hz"`
+}
+
+// Reasons a call the recorder heard granted wasn't recorded (ADR 0069).
+const (
+	MissedNoRecorder = "no_recorder" // no recorder free
+	MissedPriority   = "priority"    // recorders free, but fewer than the talkgroup's priority asks for
+	MissedNoSource   = "no_source"   // no source covers the frequency
+)
 
 // Reasons a call is withdrawn: how trunk-recorder dropped it when it
 // concluded it (ADR 0053).
@@ -130,12 +152,16 @@ type CallWithdraw struct {
 	Reason    string `json:"reason"`
 }
 
-// SystemRate is one system's control-channel decode rate.
+// SystemRate is one system's control-channel decode rate, and from plugin
+// 0.3.0 its calls missed (by reason) and encrypted since the plugin started
+// (ADR 0069).
 type SystemRate struct {
-	SysNum     uint16  `json:"sys_num"`
-	ShortName  string  `json:"short_name"`
-	SystemType string  `json:"system_type"`
-	DecodeRate float64 `json:"decode_rate"`
+	SysNum         uint16           `json:"sys_num"`
+	ShortName      string           `json:"short_name"`
+	SystemType     string           `json:"system_type"`
+	DecodeRate     float64          `json:"decode_rate"`
+	CallsMissed    map[string]int64 `json:"calls_missed,omitempty"`
+	CallsEncrypted *int64           `json:"calls_encrypted,omitempty"`
 }
 
 // Heartbeat is sent from trunk-recorder's system_rates callback.

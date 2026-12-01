@@ -24,29 +24,36 @@ import (
 // resends after reconnecting aren't counted as new calls.
 type callActivity struct {
 	mu      sync.Mutex
-	seen    map[int64]map[cp.CallID]time.Time // by recorder ID
+	seen    map[int64]map[cp.CallID]heardCall // by recorder ID
 	started map[int64]uint64                  // by recorder ID, since the API started
 }
 
+// heardCall is a call in progress: when it was last heard of, and its
+// system's shortName from its call_start.
+type heardCall struct {
+	at        time.Time
+	shortName string
+}
+
 func newCallActivity() *callActivity {
-	return &callActivity{seen: map[int64]map[cp.CallID]time.Time{}, started: map[int64]uint64{}}
+	return &callActivity{seen: map[int64]map[cp.CallID]heardCall{}, started: map[int64]uint64{}}
 }
 
 // start notes a call_start. A call the recorder already has in progress
 // (resent after a reconnect) isn't counted again.
-func (a *callActivity) start(rec int64, id cp.CallID, now time.Time) {
+func (a *callActivity) start(rec int64, id cp.CallID, shortName string, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	calls := a.seen[rec]
 	if calls == nil {
-		calls = map[cp.CallID]time.Time{}
+		calls = map[cp.CallID]heardCall{}
 		a.seen[rec] = calls
 	}
 	prune(calls, now)
 	if _, ok := calls[id]; !ok {
 		a.started[rec]++
 	}
-	calls[id] = now
+	calls[id] = heardCall{at: now, shortName: shortName}
 }
 
 // heard notes a frame or transmission of a call in progress.
@@ -54,17 +61,22 @@ func (a *callActivity) heard(rec int64, id cp.CallID, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if calls := a.seen[rec]; calls != nil {
-		if _, ok := calls[id]; ok {
-			calls[id] = now
+		if c, ok := calls[id]; ok {
+			c.at = now
+			calls[id] = c
 		}
 	}
 }
 
-// ended notes a call_end, withdrawn or not.
-func (a *callActivity) ended(rec int64, id cp.CallID) {
+// ended notes a call_end, withdrawn or not, and returns the call's
+// shortName, "" for a call not in progress (ADR 0069 labels its quality
+// with it).
+func (a *callActivity) ended(rec int64, id cp.CallID) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	c := a.seen[rec][id]
 	delete(a.seen[rec], id)
+	return c.shortName
 }
 
 // counts returns, by recorder, the calls in progress now and the calls
@@ -84,9 +96,9 @@ func (a *callActivity) counts(now time.Time) (active map[int64]int, started map[
 	return active, started
 }
 
-func prune(calls map[cp.CallID]time.Time, now time.Time) {
-	for id, at := range calls {
-		if now.Sub(at) > gate.LiveIdle {
+func prune(calls map[cp.CallID]heardCall, now time.Time) {
+	for id, c := range calls {
+		if now.Sub(c.at) > gate.LiveIdle {
 			delete(calls, id)
 		}
 	}

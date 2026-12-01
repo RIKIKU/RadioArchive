@@ -137,7 +137,32 @@ type CallEnd struct {
 	StopTimeMS        int64   `json:"stop_time_ms"`
 	PatchedTalkgroups []int32 `json:"patched_talkgroups"`
 	Withdrawn         bool    `json:"withdrawn,omitempty"`
+	// Quality is how well the recorder decoded the call (ADR 0069), on the
+	// call_end of a call whose recording follows, when the plugin sent it.
+	// A server from before ADR 0069 ignores it.
+	Quality *CallQuality `json:"quality,omitempty"`
 }
+
+// CallQuality is how well the recorder decoded a call (ADR 0069): decode
+// errors and spikes summed over its transmissions, their total length, and
+// the recorder's tuning error, in Hz, when it stopped.
+type CallQuality struct {
+	Errors      uint64 `json:"errors"`
+	Spikes      uint64 `json:"spikes"`
+	AudioMS     int64  `json:"audio_ms"`
+	FreqErrorHz int32  `json:"freq_error_hz"`
+}
+
+// Reasons a call the recorder heard granted wasn't recorded (ADR 0069), the
+// keys of SystemRate.CallsMissed.
+const (
+	MissedNoRecorder = "no_recorder" // no recorder free
+	MissedPriority   = "priority"    // recorders free, but fewer than the talkgroup's priority asks for
+	MissedNoSource   = "no_source"   // no source covers the frequency
+)
+
+// MissedReasons are every reason, in order.
+var MissedReasons = []string{MissedNoRecorder, MissedPriority, MissedNoSource}
 
 // Heartbeat is the client's, every 5 s.
 type Heartbeat struct {
@@ -177,12 +202,16 @@ type PluginState struct {
 }
 
 // SystemRate is one system's control-channel decode rate, relayed from the
-// plugin.
+// plugin, with its calls missed (by reason) and encrypted since the plugin
+// started (ADR 0069), when the plugin sends them. A server from before ADR
+// 0069 ignores them; a client from before it sends none.
 type SystemRate struct {
-	SysNum     uint16  `json:"sys_num"`
-	ShortName  string  `json:"short_name"`
-	SystemType string  `json:"system_type"`
-	DecodeRate float64 `json:"decode_rate"`
+	SysNum         uint16            `json:"sys_num"`
+	ShortName      string            `json:"short_name"`
+	SystemType     string            `json:"system_type"`
+	DecodeRate     float64           `json:"decode_rate"`
+	CallsMissed    map[string]uint64 `json:"calls_missed,omitempty"`
+	CallsEncrypted *uint64           `json:"calls_encrypted,omitempty"`
 }
 
 // QueueState is the client's queue of unsent recordings (R5).

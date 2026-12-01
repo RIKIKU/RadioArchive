@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -161,6 +162,31 @@ func TestPluginHandoffWithAudioArchiveOff(t *testing.T) {
 	}
 }
 
+// Calls the recorder doesn't record (ADR 0069): a talkgroups file makes the
+// fixture's second talkgroup encrypted, so it isn't recorded
+// (monitorEncrypted is off by default), and gives the silent third one a
+// priority of 3, more than the two recorders free, so it's missed for its
+// priority. The plugin sends nothing of either call, and its heartbeats
+// count one encrypted and one missed; the first call is recorded as ever.
+func TestPluginCountsMissedAndEncryptedCalls(t *testing.T) {
+	_, msgs := runFixture(t, func(dir string, c map[string]any) {
+		csv := "Decimal,Mode,Description,Priority\n1002,E,Encrypted test talkgroup,1\n1003,D,Priority test talkgroup,3\n"
+		if err := os.WriteFile(filepath.Join(dir, "fixture", "talkgroups.csv"), []byte(csv), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c["systems"].([]any)[0].(map[string]any)["talkgroupsFile"] = "/app/fixture/talkgroups.csv"
+	})
+	checkEnvelope(t, msgs)
+	calls, heartbeats := group(t, msgs)
+	checkHeartbeats(t, heartbeats)
+	checkCallsMissed(t, heartbeats,
+		map[string]int64{recorderproto.MissedNoRecorder: 0, recorderproto.MissedPriority: 1, recorderproto.MissedNoSource: 0}, 1)
+	if len(calls) != 1 {
+		t.Fatalf("got %d calls, want only talkgroup %d's: %+v", len(calls), wantCalls[0].talkgroup, calls)
+	}
+	checkCall(t, calls[0], wantCalls[0])
+}
+
 // runFixture runs trunk-recorder with the plugin against the fixture and
 // returns the test's directory and every message the plugin sent. edit, if
 // given, changes the fixture's config.json before the run.
@@ -279,6 +305,8 @@ func checkRun(t *testing.T, msgs []recorderproto.Message) []*call {
 	checkEnvelope(t, msgs)
 	calls, heartbeats := group(t, msgs)
 	checkHeartbeats(t, heartbeats)
+	// Two recorders for calls one at a time, and no talkgroup encrypted.
+	checkCallsMissed(t, heartbeats, noneMissed, 0)
 	if len(calls) != len(wantCalls)+1 {
 		t.Fatalf("got %d calls, want %d: %+v", len(calls), len(wantCalls)+1, calls)
 	}
@@ -471,11 +499,22 @@ func checkHeartbeats(t *testing.T, hbs []*recorderproto.Heartbeat) {
 	}
 	decoding := 0
 	for _, hb := range hbs {
-		if hb.PluginVersion != "0.2.0" {
+		if hb.PluginVersion != "0.3.0" {
 			t.Errorf("heartbeat plugin_version %q", hb.PluginVersion)
 		}
 		if len(hb.Systems) != 1 || hb.Systems[0].ShortName != shortName || hb.Systems[0].SystemType != "p25" || hb.Systems[0].SysNum != 0 {
 			t.Fatalf("heartbeat systems %+v", hb.Systems)
+		}
+		// Every heartbeat counts calls missed, by every reason, and
+		// encrypted (ADR 0069).
+		s := hb.Systems[0]
+		if len(s.CallsMissed) != 3 || s.CallsEncrypted == nil {
+			t.Fatalf("heartbeat system without its calls missed and encrypted: %+v", s)
+		}
+		for _, reason := range []string{recorderproto.MissedNoRecorder, recorderproto.MissedPriority, recorderproto.MissedNoSource} {
+			if _, ok := s.CallsMissed[reason]; !ok {
+				t.Errorf("heartbeat calls_missed %v has no %s", s.CallsMissed, reason)
+			}
 		}
 		if hb.Systems[0].DecodeRate > 10 {
 			decoding++
@@ -489,6 +528,35 @@ func checkHeartbeats(t *testing.T, hbs []*recorderproto.Heartbeat) {
 		t.Errorf("last heartbeat's decode_rate is %v after the fixture ended, want 0", last)
 	}
 }
+
+// checkCallsMissed checks the last heartbeat's calls missed and encrypted
+// (ADR 0069), totals since the plugin started, and that they never went
+// down.
+func checkCallsMissed(t *testing.T, hbs []*recorderproto.Heartbeat, want map[string]int64, wantEncrypted int64) {
+	t.Helper()
+	prev := map[string]int64{}
+	var prevEnc int64
+	for _, hb := range hbs {
+		s := hb.Systems[0]
+		for k, n := range s.CallsMissed {
+			if n < prev[k] {
+				t.Errorf("calls_missed %s went from %d to %d", k, prev[k], n)
+			}
+			prev[k] = n
+		}
+		if *s.CallsEncrypted < prevEnc {
+			t.Errorf("calls_encrypted went from %d to %d", prevEnc, *s.CallsEncrypted)
+		}
+		prevEnc = *s.CallsEncrypted
+	}
+	last := hbs[len(hbs)-1].Systems[0]
+	if !reflect.DeepEqual(last.CallsMissed, want) || *last.CallsEncrypted != wantEncrypted {
+		t.Errorf("last heartbeat: calls_missed %v, calls_encrypted %d; want %v and %d", last.CallsMissed, *last.CallsEncrypted, want, wantEncrypted)
+	}
+}
+
+// noneMissed is calls_missed with nothing missed.
+var noneMissed = map[string]int64{recorderproto.MissedNoRecorder: 0, recorderproto.MissedPriority: 0, recorderproto.MissedNoSource: 0}
 
 // checkCall checks one call's messages, and returns its call_end (nil if
 // there was none).
@@ -568,6 +636,25 @@ func checkCall(t *testing.T, c *call, want wantCall) *recorderproto.CallEnd {
 		t.Errorf("%s: call_end times %d-%d ms for a call started at %d s", label, e.StartTimeMS, e.StopTimeMS, c.id.StartTime)
 	}
 
+	// How well it was decoded (ADR 0069): its audio is its transmissions'
+	// length, and the fixture is generated on frequency, so the recorder's
+	// tuning error is small. The decoder may find a few errors in the
+	// synthetic voice; compareCallJSON checks them against the recorder's
+	// own count.
+	q := e.Quality
+	if q == nil {
+		t.Errorf("%s: call_end has no quality", label)
+	} else {
+		var txMS int64
+		for _, tx := range e.Transmissions {
+			txMS += tx.StopTimeMS - tx.StartTimeMS
+		}
+		if q.AudioMS != txMS || q.Errors < 0 || q.Spikes < 0 || q.Spikes > q.Errors || q.FreqErrorHz < -500 || q.FreqErrorHz > 500 {
+			t.Errorf("%s: quality %+v (transmissions %d ms)", label, *q, txMS)
+		}
+		t.Logf("%s: quality %+v", label, *q)
+	}
+
 	t.Logf("%s: identity %+v, %d audio packets, transmissions %v, call_end %s", label, c.id, len(c.audio), units, filepath.Base(e.Filename))
 	return e
 }
@@ -591,6 +678,14 @@ func compareCallJSON(t *testing.T, label, path string, e *recorderproto.CallEnd)
 		SrcList     []struct {
 			Src uint32 `json:"src"`
 		} `json:"srcList"`
+		FreqError    int64 `json:"freq_error"`
+		Signal       int64 `json:"signal"`
+		Noise        int64 `json:"noise"`
+		CallLengthMS int64 `json:"call_length_ms"`
+		FreqList     []struct {
+			ErrorCount int64 `json:"error_count"`
+			SpikeCount int64 `json:"spike_count"`
+		} `json:"freqList"` // one entry per transmission kept, with its errors and spikes
 	}
 	if err := json.Unmarshal(b, &j); err != nil {
 		t.Errorf("%s: %s: %v", label, path, err)
@@ -614,6 +709,25 @@ func compareCallJSON(t *testing.T, label, path string, e *recorderproto.CallEnd)
 	if j.Talkgroup != e.Talkgroup || j.Freq != e.Freq || j.StartTimeMS != e.StartTimeMS || j.StopTimeMS != e.StopTimeMS ||
 		j.ShortName != e.ShortName || !slices.Equal(src, units) || !slices.Equal(nonNil(patched), nonNil(e.PatchedTalkgroups)) {
 		t.Errorf("%s: call_end %+v doesn't match trunk-recorder's call JSON %s", label, e, b)
+	}
+	// The quality is the call JSON's (ADR 0069): errors and spikes summed
+	// over its freqList (one entry a transmission), its call_length_ms and
+	// freq_error. A trunked
+	// call's signal and noise are never measured, and stay at the
+	// recorder's "unset" 999, which is why the plugin doesn't send them.
+	if q := e.Quality; q != nil {
+		var errs, spikes int64
+		for _, x := range j.FreqList {
+			errs += x.ErrorCount
+			spikes += x.SpikeCount
+		}
+		if q.Errors != errs || q.Spikes != spikes || q.AudioMS != j.CallLengthMS || q.FreqErrorHz != j.FreqError {
+			t.Errorf("%s: quality %+v doesn't match the call JSON's errors %d, spikes %d, call_length_ms %d, freq_error %d",
+				label, *q, errs, spikes, j.CallLengthMS, j.FreqError)
+		}
+	}
+	if j.Signal != 999 || j.Noise != 999 {
+		t.Errorf("%s: the call JSON has signal %d and noise %d; a trunked call's were never measured in the pinned release (999)", label, j.Signal, j.Noise)
 	}
 }
 

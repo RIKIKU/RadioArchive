@@ -402,7 +402,7 @@ func (e *engine) callEnd(ce *rp.CallEnd) {
 	}
 	e.finish(c)
 	e.live.SendText(cp.CallEnd{Type: cp.TypeCallEnd, CallID: c.callID(), StopTimeMS: ce.StopTimeMS,
-		PatchedTalkgroups: c.patchedList()})
+		PatchedTalkgroups: c.patchedList(), Quality: callQuality(ce.Quality)})
 
 	meta := cp.RecordingMetadata{CallID: c.callID(), ShortName: ce.ShortName, Talkgroup: ce.Talkgroup,
 		PatchedTalkgroups: c.patchedList(), StartTimeMS: ce.StartTimeMS, StopTimeMS: ce.StopTimeMS,
@@ -493,7 +493,7 @@ func (e *engine) heartbeat() cp.Heartbeat {
 		hb.Plugin = cp.PluginState{LastHeartbeatMS: e.pluginAt.UnixMilli(), BootID: e.pluginBoot}
 		if now.Sub(e.pluginAt) < pluginSilent {
 			for _, s := range e.plugin.Systems {
-				hb.Systems = append(hb.Systems, cp.SystemRate(s))
+				hb.Systems = append(hb.Systems, systemRate(s))
 			}
 		}
 	}

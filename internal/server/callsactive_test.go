@@ -18,11 +18,11 @@ func TestCallActivityLostEnd(t *testing.T) {
 	a := newCallActivity()
 	t0 := time.Unix(1764000000, 0)
 	lost, talking, ended := cp.CallID{CallNum: 1}, cp.CallID{CallNum: 2}, cp.CallID{CallNum: 3}
-	a.start(7, lost, t0)
-	a.start(7, talking, t0)
-	a.start(7, ended, t0)
-	a.start(8, lost, t0)                     // another recorder's call 1
-	a.start(7, talking, t0.Add(time.Second)) // resent after a reconnect
+	a.start(7, lost, "ex", t0)
+	a.start(7, talking, "ex", t0)
+	a.start(7, ended, "ex", t0)
+	a.start(8, lost, "ex", t0)                     // another recorder's call 1
+	a.start(7, talking, "ex", t0.Add(time.Second)) // resent after a reconnect
 	check := func(at time.Time, want7, want8 int) {
 		t.Helper()
 		active, started := a.counts(at)
@@ -52,7 +52,7 @@ func TestCallActivityPrunesOnStart(t *testing.T) {
 	a := newCallActivity()
 	t0 := time.Unix(1764000000, 0)
 	for i := range 100 {
-		a.start(1, cp.CallID{CallNum: int64(i)}, t0.Add(time.Duration(i)*2*gate.LiveIdle))
+		a.start(1, cp.CallID{CallNum: int64(i)}, "ex", t0.Add(time.Duration(i)*2*gate.LiveIdle))
 	}
 	if n := len(a.seen[1]); n != 1 {
 		t.Errorf("%d calls held, want 1", n)

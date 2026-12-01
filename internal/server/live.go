@@ -205,6 +205,9 @@ type event struct {
 	OffsetMS          *int64  `json:"offset_ms"`
 	StopTimeMS        *int64  `json:"stop_time_ms"`
 	Withdrawn         bool    `json:"withdrawn"`
+	// Quality is read on its own (callQualityOf), so a bad one is dropped
+	// and counted, not a reason to close the socket (ADR 0069).
+	Quality json.RawMessage `json:"quality"`
 }
 
 func (s *session) text(ctx context.Context, b []byte) error {
@@ -263,9 +266,15 @@ const maxHeartbeatSystems = 64
 func (s *session) heartbeat(b []byte) error {
 	// host is decoded on its own, so a bad one is dropped and counted rather
 	// than closing the socket: it's only for the metrics (ADR 0067).
+	// So are each system's calls missed and encrypted (ADR 0069).
 	var hb struct {
 		cp.Heartbeat
-		Host json.RawMessage `json:"host"`
+		Host    json.RawMessage `json:"host"`
+		Systems []struct {
+			cp.SystemRate
+			CallsMissed    json.RawMessage `json:"calls_missed"`
+			CallsEncrypted json.RawMessage `json:"calls_encrypted"`
+		} `json:"systems"`
 	}
 	if err := json.Unmarshal(b, &hb); err != nil {
 		var te *json.UnmarshalTypeError
@@ -278,10 +287,15 @@ func (s *session) heartbeat(b []byte) error {
 		return protoErr(policyViolation, "heartbeat: more than %d systems", maxHeartbeatSystems)
 	}
 	systems := make([]cp.SystemRate, 0, len(hb.Systems))
-	for _, sr := range hb.Systems {
+	for _, w := range hb.Systems {
+		sr := w.SystemRate
 		if n := len(sr.ShortName); n < 1 || n > 64 || !utf8.ValidString(sr.ShortName) {
 			s.rs.Sig.BadHeartbeats.Add(1)
 			continue
+		}
+		var ok bool
+		if sr.CallsMissed, sr.CallsEncrypted, ok = systemCalls(w.CallsMissed, w.CallsEncrypted); !ok {
+			s.rs.Sig.BadHeartbeats.Add(1)
 		}
 		systems = append(systems, sr)
 	}
@@ -343,7 +357,7 @@ func (s *session) callStart(ctx context.Context, id cp.CallID, e event) error {
 	if err != nil {
 		return protoErr(websocket.StatusInternalError, "call_start: %v", err)
 	}
-	s.rs.active.start(s.rec.ID, id, s.rs.cfg.Now())
+	s.rs.active.start(s.rec.ID, id, *e.ShortName, s.rs.cfg.Now())
 	s.rs.Stat.admitted(adm)
 	s.rs.touchHeard(ctx, adm, *e.StartTimeMS)
 	if adm.Rejected != "" {
@@ -436,9 +450,17 @@ func (s *session) callEnd(ctx context.Context, id cp.CallID, e event) error {
 	if e.StopTimeMS == nil {
 		return protoErr(policyViolation, "call_end: missing field stop_time_ms")
 	}
-	s.rs.active.ended(s.rec.ID, id)
+	shortName := s.rs.active.ended(s.rec.ID, id)
 	if e.Withdrawn {
 		return s.withdraw(ctx, id)
+	}
+	// The call's quality counts whether the call was admitted or refused:
+	// the recorder decoded it all the same (ADR 0069). One for a call this
+	// recorder has no call_start for has no shortName to file it under.
+	if q, ok := callQualityOf(e.Quality); !ok {
+		s.rs.Stat.BadQuality.Add(1)
+	} else if q != nil && shortName != "" {
+		s.rs.quality.add(s.rec.ID, shortName, q)
 	}
 	c := s.calls[id]
 	if c == nil {

@@ -87,7 +87,7 @@ func newMetricsCache(fresh bool) *metricsCache {
 // signals and state (R6, R14), its client's queue (R5) from the last
 // heartbeat, rejected calls (R12, R17, R18), recordings missing (R19),
 // overlapping calls (R13), the live delay (R38), and each recorder's host
-// and calls in progress (ADR 0067).
+// and calls in progress (ADR 0067), and its call quality (ADR 0069).
 func (rs *Recorders) Collect(ctx context.Context, w *telemetry.Writer) {
 	c := &rs.Stat
 	w.Set(telemetry.ClientsTooOld, float64(c.ClientsTooOld.Load()))
@@ -97,7 +97,7 @@ func (rs *Recorders) Collect(ctx context.Context, w *telemetry.Writer) {
 		"frames_unstarted": c.FramesUnstarted.Load(), "unknown_types": c.UnknownTypes.Load(),
 		"protocol_closes": c.ProtocolCloses.Load(), "revoked": c.Revoked.Load(),
 		"bad_heartbeats": rs.Sig.BadHeartbeats.Load(), "signal_check_failed": rs.Sig.CheckFailed.Load(),
-		"calls_withdrawn": c.Withdrawn.Load(),
+		"calls_withdrawn": c.Withdrawn.Load(), "bad_call_quality": c.BadQuality.Load(),
 	} {
 		w.Set(telemetry.RecorderErrors, float64(n), kind)
 	}
@@ -170,8 +170,10 @@ func (rs *Recorders) collectRecorders(ctx context.Context, w *telemetry.Writer) 
 		}
 		if s.connected {
 			w.Set(telemetry.RecorderCallsActive, float64(active[r.ID]), name)
+			writeSystemCalls(w, name, s.systems)
 		}
 		w.Set(telemetry.RecorderCallsStarted, float64(started[r.ID]), name)
+		rs.quality.write(w, r.ID, name)
 	}
 }
 

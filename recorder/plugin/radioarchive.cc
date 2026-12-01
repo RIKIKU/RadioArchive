@@ -18,6 +18,11 @@
 // concluded, and the plugin sends call_withdraw for one of those, so the
 // server withdraws a call whose recording will never come (ADR 0053).
 //
+// For the recorder's call-quality metrics (ADR 0069), call_end also sends
+// how well the call was decoded, and each heartbeat says how many calls per
+// system the recorder heard granted but couldn't record (missed), and how
+// many were encrypted, since the plugin started.
+//
 // Built against trunk-recorder v5.2.1 (recorder/plugin/Dockerfile pins it).
 // trunk-recorder references below are to that release.
 
@@ -50,11 +55,19 @@
 #include <vector>
 
 #include "conclusion.h"
+#include "quality.h"
 #include "wire.h"
 
 #ifndef RADIOARCHIVE_PLUGIN_VERSION
-#define RADIOARCHIVE_PLUGIN_VERSION "0.2.0"
+#define RADIOARCHIVE_PLUGIN_VERSION "0.3.0"
 #endif
+
+// quality.h reads call states as plain numbers; they must be state.h's.
+static_assert(MONITORING == radioarchive::kStateMonitoring && RECORDING == radioarchive::kStateRecording,
+              "state.h's call states have changed");
+static_assert(UNSPECIFIED == radioarchive::kMonitoringUnspecified && NO_SOURCE == radioarchive::kMonitoringNoSource &&
+                  NO_RECORDER == radioarchive::kMonitoringNoRecorder && ENCRYPTED == radioarchive::kMonitoringEncrypted,
+              "state.h's monitoring states have changed");
 
 // formatter.h declares this global and Plugin_Api::init (inline in plugin_api.h)
 // sets it. trunk-recorder defines it in its static library, which isn't
@@ -223,7 +236,14 @@ class RadioArchivePlugin : public Plugin_Api {
   // isn't recording (:502-556), so only a RECORDING call counts.
   int call_start(Call *call) override {
     const SystemInfo *sys = system_of(call->get_sys_num());
-    if (!sys || !sys->supported || call->get_state() != RECORDING) return 0;
+    if (!sys || !sys->supported) return 0;
+    {
+      // A call can turn encrypted on a later grant; calls_active may not
+      // list it again before it's gone (ADR 0069).
+      std::lock_guard<std::mutex> lock(mu_);
+      observe(call);
+    }
+    if (call->get_state() != RECORDING) return 0;
 
     const long talkgroup = call->get_talkgroup();
     std::vector<long> patched;
@@ -341,6 +361,7 @@ class RadioArchivePlugin : public Plugin_Api {
         {"patched_talkgroups", others(info.patched_talkgroups, info.talkgroup)},
         {"filename", handoff(info.filename, *sys)},
         {"transmissions", transmissions},
+        {"quality", quality_json(info)},
     };
     std::string payload = j.dump();
     // A call with a great many transmissions could pass the datagram limit.
@@ -381,6 +402,18 @@ class RadioArchivePlugin : public Plugin_Api {
     std::vector<std::string> withdrawals;
     {
       std::lock_guard<std::mutex> lock(mu_);
+      // Missed and encrypted calls (ADR 0069). The recorder lists calls
+      // here right after each new grant, so a call it couldn't record is
+      // seen while it still holds it, in the state start_recorder left.
+      std::set<std::pair<int, long>> held;
+      for (Call *c : calls) {
+        const SystemInfo *sys = system_of(c->get_sys_num());
+        if (!sys || !sys->supported) continue;
+        observe(c);
+        held.insert({c->get_sys_num(), c->get_call_num()});
+      }
+      tally_.sweep(held);
+
       for (auto it = calls_.begin(); it != calls_.end();) {
         CallState &st = it->second;
         if (st.concluded || !st.recorder) {
@@ -450,10 +483,22 @@ class RadioArchivePlugin : public Plugin_Api {
       const SystemInfo *sys = system_of(s->get_sys_num());
       if (!sys || !sys->supported) continue;
       const double rate = timeDiff > 0 ? double(s->get_message_count()) / double(timeDiff) : 0.0;
+      radioarchive::SystemTally t;
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        t = tally_.system(s->get_sys_num());
+      }
+      // Totals since the plugin started (ADR 0069), so a lost heartbeat
+      // loses nothing.
       list.push_back({{"sys_num", s->get_sys_num()},
                       {"short_name", sys->short_name},
                       {"system_type", sys->type},
-                      {"decode_rate", std::round(rate * 10.0) / 10.0}});
+                      {"decode_rate", std::round(rate * 10.0) / 10.0},
+                      {"calls_missed",
+                       {{radioarchive::reason(radioarchive::Missed::kNoRecorder), t.no_recorder},
+                        {radioarchive::reason(radioarchive::Missed::kPriority), t.priority},
+                        {radioarchive::reason(radioarchive::Missed::kNoSource), t.no_source}}},
+                      {"calls_encrypted", t.encrypted}});
     }
     json j = {{"time_ms", now_ms()}, {"plugin_version", RADIOARCHIVE_PLUGIN_VERSION}, {"systems", list}};
     send(wire::kTypeHeartbeat, j.dump());
@@ -566,6 +611,26 @@ class RadioArchivePlugin : public Plugin_Api {
     st.encrypted = call->get_encrypted();
   }
 
+  // mu_ held, on the main thread: counts the call if it's missed or
+  // encrypted (ADR 0069), once.
+  void observe(Call *call) {
+    tally_.observe(call->get_sys_num(), call->get_call_num(), int(call->get_state()), int(call->get_monitoring_state()),
+                   call->get_encrypted());
+  }
+
+  // How well the recorder decoded a call (ADR 0069), from what it concluded:
+  // decode errors and spikes summed over the transmissions it kept, their
+  // length (call_length_ms), and the tuning error its FLL had when it
+  // stopped. Its signal and noise levels aren't sent: the pinned release
+  // measures them only for conventional calls, and leaves a trunked call's
+  // at its "unset" 999.
+  static json quality_json(const Call_Data_t &info) {
+    return {{"errors", std::max<long>(0, info.error_count)},
+            {"spikes", std::max<long>(0, info.spike_count)},
+            {"audio_ms", std::max<int64_t>(0, info.call_length_ms)},
+            {"freq_error_hz", info.freq_error}};
+  }
+
   // mu_ held.
   void forget_old(int64_t now) {
     for (auto it = calls_.begin(); it != calls_.end();) {
@@ -637,6 +702,7 @@ class RadioArchivePlugin : public Plugin_Api {
   std::mutex mu_;
   std::map<std::pair<int, long>, CallState> calls_;
   std::set<int> wrong_rate_logged_;  // systems already logged
+  radioarchive::CallTally tally_;    // missed and encrypted calls (ADR 0069)
 };
 
 }  // namespace
