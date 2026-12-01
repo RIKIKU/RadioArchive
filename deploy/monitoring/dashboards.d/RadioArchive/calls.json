@@ -1,6 +1,6 @@
 {
   "uid": "ra-calls",
-  "title": "RadioArchive: calls and listeners",
+  "title": "Calls and listeners",
   "description": "Recordings stored, calls rejected (R12, R17, R18), recordings missing (R19) and overlapping calls (R13); the live delay (R38); listeners' sockets and the limits they hit (R70-R73). Talkgroups appear only by their IDs (P1).",
   "tags": ["radioarchive"],
   "timezone": "browser",

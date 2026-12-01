@@ -1,6 +1,6 @@
 {
   "uid": "ra-operations",
-  "title": "RadioArchive: disk, backups and the server",
+  "title": "Disk, backups and the server",
   "description": "The recordings volume and retention (R88), the nightly backups (R89), and the API itself: up, its version, memory against the 256 MB budget (section 7), goroutines.",
   "tags": ["radioarchive"],
   "timezone": "browser",

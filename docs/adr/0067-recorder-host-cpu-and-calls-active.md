@@ -22,7 +22,7 @@ The owner wants to know how much CPU a recorder host needs, so cheap boxes can b
 | **Calls active** | `radioarchive_recorder_calls_active{recorder}`: calls started on the recorder's live connection and not yet ended, refused ones included (the decoder decodes them all the same). A call whose end was lost stops counting once nothing has been heard of it for a minute, the rule the live feed ends such a call by (`gate.LiveIdle`) |
 | **Calls started** | `radioarchive_recorder_calls_started_total{recorder}`, new: nothing counted calls per recorder before. A `call_start` resent after a reconnect isn't counted again |
 | **Disconnected** | The host series and calls active are written only while the recorder's client is connected (the host ones only once a heartbeat with a host has come), so they go stale when it disconnects, as the queue gauges do. Calls started stays |
-| **Dashboard** | "RadioArchive: recorder hosts" beside the other three. Its table of cores busy by calls active is the sizing answer |
+| **Dashboard** | "Recorder hosts" (in the RadioArchive folder) beside the other three. Its table of cores busy by calls active is the sizing answer |
 
 ## The wire
 
