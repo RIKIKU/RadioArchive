@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RadioArchive privacy policy</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<nav><a href="../">RadioArchive</a></nav>
+<h1>RadioArchive privacy policy</h1>
+<p class="meta">Last updated: 1 December 2026</p>
+
+<p>This policy covers the <strong>RadioArchive Android app</strong> and the <strong>RadioArchive server</strong> that the app connects to by default, including its sign-in service. RadioArchive is an independent community project, run by a volunteer ("we"). It isn't affiliated with, or endorsed by, any emergency service or government body.</p>
+<p>Contact: <a href="mailto:pagerarchive@gmail.com">pagerarchive@gmail.com</a></p>
+<p>RadioArchive is a radio archive and live listener for one community. The app plays radio calls the server has recorded, live and from recent recordings. Using it needs an account on the server.</p>
+
+<h2 id="what-we-collect">What we collect</h2>
+<h3>When you sign in</h3>
+<p>You sign in on the server's sign-in page in your phone's browser; the app never sees your password. The sign-in service keeps your account: your name, email address, username, a hash of your password, and a record of sign-ins (time, IP address and browser) for security. The app receives sign-in tokens, which it keeps on your phone, encrypted, and sends with each request so the server knows it's you.</p>
+<h3>Your listening set</h3>
+<p>When you're signed in, the talkgroups you choose to hear (and your marks on them, such as priority or avoid) are saved to your account on the server, so the website and the app match. The server also records when you first and last signed in.</p>
+<h3>Requests to the server, and search history</h3>
+<p>To play calls and show lists, the app asks the server for the talkgroups you've chosen, recent calls for a talkgroup and date range, unit searches, recordings and pictures. The server answers these and doesn't keep them.</p>
+<p>The web servers in front of it keep access logs for security and to enforce fair-use limits. Each log entry holds your IP address, the time, the address requested and the browser or app making the request. The address requested includes what you type into a unit search, so <strong>your in-app search history is kept in these logs</strong> for as long as the logs are kept (see <a href="#how-long">How long we keep it</a>).</p>
+<h3>What we don't collect</h3>
+<p>No location, contacts, photos, microphone, phone identifiers or advertising ID. The app has no advertising, no analytics and no crash reporting, and it doesn't track you across other apps or sites.</p>
+
+<h2 id="on-your-phone">What stays on your phone</h2>
+<p>Stories (calls you save, with their titles and notes), the app's settings, and a copy of the server's talkgroup list are kept only on your phone. Stories are left out of Android's cloud backup. If you share a story, it goes only to whoever you send it to through Android's share sheet.</p>
+
+<h2 id="how-we-use-it">How we use it</h2>
+<p>Only to run the service: to let you sign in, play the radio calls you've chosen, keep your listening set in step between your devices, keep the service secure, and enforce fair-use limits. We don't sell it, use it for advertising, or share it with anyone, except where the law requires us to.</p>
+
+<h2 id="who-handles-it">Who handles it for us</h2>
+<ul>
+<li><strong>Cloudflare</strong> carries the traffic between your phone and our server. It's our network provider; see <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</li>
+<li>The server, the sign-in service and their logs run on equipment we operate, in Australia.</li>
+</ul>
+
+<h2 id="security">Security</h2>
+<p>All traffic between the app and our server is encrypted (HTTPS). Sign-in tokens on your phone are encrypted with a key kept in Android's secure key store. Access to the server and its data is limited to its administrators. If you point the app at a different server yourself, that server's own operator and policy apply, and a plain <code>http://</code> address isn't encrypted.</p>
+
+<h2 id="how-long">How long we keep it</h2>
+<ul>
+<li><strong>Your account and saved listening set:</strong> until you ask us to delete them. You can clear your saved listening set yourself at any time with "Clear saved settings" on the website.</li>
+<li><strong>Sign-in records:</strong> kept for a limited time for security, then deleted.</li>
+<li><strong>Web server access logs</strong> (including unit search text): kept for a limited time for security and fair-use limits, then deleted.</li>
+<li><strong>Records of administrators' changes</strong> (the audit log, which doesn't hold your listening set): up to 2 years.</li>
+</ul>
+
+<h2 id="delete-account">Deleting your account</h2>
+<p>To delete your RadioArchive account, email <a href="mailto:pagerarchive@gmail.com?subject=Delete%20my%20RadioArchive%20account">pagerarchive@gmail.com</a> from the email address on your account and ask us to delete it. You don't need the app to do this.</p>
+<p>Within 30 days we delete:</p>
+<ul>
+<li>your account on the radio server, your saved listening set and your sessions</li>
+<li>your sign-in account (name, email address, username and password hash)</li>
+</ul>
+<p>and we reply to confirm. The same sign-in also works for our companion pager archive; if you use that too and want to keep it, say so in your email and we'll delete only your RadioArchive account and data.Sign-in records and web server access logs already written aren't removed one by one; they're deleted when their limited retention time runs out. The audit log keeps records of what administrators did, including that your account was deleted, for up to 2 years; it doesn't hold your listening set.</p>
+<p>Stories on your phone are yours: deleting them in the app, or uninstalling the app, removes them.</p>
+<p>If you only want your saved listening set gone, you can clear it yourself at any time with "Clear saved settings" on the website.</p>
+
+<h2 id="children">Children</h2>
+<p>RadioArchive isn't meant for children under 16, and we don't knowingly collect their data.</p>
+
+<h2 id="your-rights">Your rights</h2>
+<p>You can ask us what we hold about you, ask us to correct it, or ask us to delete it, at <a href="mailto:pagerarchive@gmail.com">pagerarchive@gmail.com</a>. If you're not happy with our answer, you can complain to the Office of the Australian Information Commissioner (<a href="https://www.oaic.gov.au/">oaic.gov.au</a>).</p>
+
+<h2 id="changes">Changes</h2>
+<p>If this policy changes, we'll update the date above and, for significant changes, say so in the app's release notes.</p>
+
+<footer>RadioArchive is an independent community project. Its source code is on <a href="https://github.com/RIKIKU/RadioArchive">GitHub</a>.</footer>
+</main>
+</body>
+</html>
