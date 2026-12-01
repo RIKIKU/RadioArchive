@@ -45,6 +45,30 @@ var (
 	Uploads = &Desc{Name: "radioarchive_recorder_uploads_total", Type: Counter, Labels: []string{"status"},
 		Help: "Recording uploads, by their answer."}
 
+	// The recorder host's size and load (ADR 0067), from the client's
+	// heartbeat, and the calls the recorder is decoding at once: together
+	// they say how much CPU a recorder host needs per simultaneous call.
+	// The host series are written only while the client is connected and
+	// sending them, so they go stale when it disconnects.
+	RecorderHostCPU = &Desc{Name: "radioarchive_recorder_host_cpu_seconds_total", Type: Counter, Labels: []string{"recorder", "mode"},
+		Help: "The recorder host's CPU time since it booted, summed over its CPUs: busy (every mode but idle and iowait) or total. rate(busy) / rate(total) * cpus is cores busy."}
+	RecorderHostCPUs = &Desc{Name: "radioarchive_recorder_host_cpus", Type: Gauge, Labels: []string{"recorder"},
+		Help: "CPUs the recorder host has."}
+	RecorderHostLoad1 = &Desc{Name: "radioarchive_recorder_host_load1", Type: Gauge, Labels: []string{"recorder"},
+		Help: "The recorder host's load average over 1 minute."}
+	RecorderHostLoad5 = &Desc{Name: "radioarchive_recorder_host_load5", Type: Gauge, Labels: []string{"recorder"},
+		Help: "The recorder host's load average over 5 minutes."}
+	RecorderHostLoad15 = &Desc{Name: "radioarchive_recorder_host_load15", Type: Gauge, Labels: []string{"recorder"},
+		Help: "The recorder host's load average over 15 minutes."}
+	RecorderHostMemory = &Desc{Name: "radioarchive_recorder_host_memory_bytes", Type: Gauge, Labels: []string{"recorder", "kind"},
+		Help: "The recorder host's memory: total, and available (MemAvailable)."}
+	RecorderHostInfo = &Desc{Name: "radioarchive_recorder_host_info", Type: Gauge, Labels: []string{"recorder", "cpu_model"},
+		Help: "Always 1: the recorder host's CPU model, as /proc/cpuinfo names it (unknown when it doesn't)."}
+	RecorderCallsActive = &Desc{Name: "radioarchive_recorder_calls_active", Type: Gauge, Labels: []string{"recorder"},
+		Help: "Calls the recorder is decoding now: started on its live connection, not ended, and heard of in the last minute (a call whose end was lost stops counting then). Refused calls count: the recorder decodes them all the same."}
+	RecorderCallsStarted = &Desc{Name: "radioarchive_recorder_calls_started_total", Type: Counter, Labels: []string{"recorder"},
+		Help: "Calls started on the recorder's live connection since the API started, refused ones included."}
+
 	// Calls.
 	CallsRejected = &Desc{Name: "radioarchive_calls_rejected_total", Type: Counter, Labels: []string{"reason"},
 		Help: "Calls refused since the API started (R12, R17, R18): not_attached, unknown_talkgroup or ignored_talkgroup."}
@@ -126,6 +150,8 @@ var All = []*Desc{
 	RecorderConnected, RecorderSignal, RecorderDeaf, RecorderQuietAfter, RecorderLastCall, RecorderLastConnected,
 	RecorderClient, RecorderOutOfDate, RecorderDecodeRate, RecorderQueueEntries, RecorderQueueOldest,
 	RecorderLastHeartbeat, SignalsTripped, RecorderNotice, ClientsTooOld, ClientsOutOfDate, RecorderErrors, Uploads,
+	RecorderHostCPU, RecorderHostCPUs, RecorderHostLoad1, RecorderHostLoad5, RecorderHostLoad15, RecorderHostMemory, RecorderHostInfo,
+	RecorderCallsActive, RecorderCallsStarted,
 	CallsRejected, FramesRefused, RejectedUnattached, RejectedTalkgroup, RecordingsMissing, OverlappingCalls,
 	LiveDelay, LiveFrames, LiveEvents, LiveSockets, LiveSocketsLimit, LiveFull, ZipsOpen, LimitHits,
 	DiskBytes, DiskFree, DiskState, DiskMinFree, Retention, VolumeFull, NightlyLast,

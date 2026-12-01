@@ -243,7 +243,7 @@ Frames carry only the identity. Talkgroup, `short_name` and the rest come from t
  "udp": {"lost": 0, "malformed": 0, "patch_copies": 0}}
 ```
 
-The client sends a heartbeat every 5 s whether or not the plugin's arrived. It relays the latest plugin heartbeat's systems. When the plugin has been silent for 10 s, `systems` is `[]` and `plugin.last_heartbeat_ms` shows since when, which is R14's "no heartbeat (trunk-recorder down)". `queue` is R5's queue (count and age of its oldest entry). The counters are totals since the client started.
+The client sends a heartbeat every 5 s whether or not the plugin's arrived. It relays the latest plugin heartbeat's systems. When the plugin has been silent for 10 s, `systems` is `[]` and `plugin.last_heartbeat_ms` shows since when, which is R14's "no heartbeat (trunk-recorder down)". `queue` is R5's queue (count and age of its oldest entry). The counters are totals since the client started. A client with ADR 0067 adds `host`, the recorder host's CPU, load and memory from `/proc`, for sizing (R125); an older server ignores it.
 
 **Server → client** sends only `welcome` today. The client ignores and counts any other `type`.
 

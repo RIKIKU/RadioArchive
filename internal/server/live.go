@@ -174,6 +174,7 @@ func (s *session) binary(b []byte) error {
 		s.unstarted(f.CallID)
 		return nil
 	}
+	s.rs.active.heard(s.rec.ID, f.CallID, s.rs.cfg.Now())
 	c.unflush++
 	if s.rs.cfg.Live != nil {
 		f.Packet = bytes.Clone(f.Packet)
@@ -260,7 +261,12 @@ const maxHeartbeatSystems = 64
 // counted; a heartbeat that isn't one closes the socket, as any bad event
 // does.
 func (s *session) heartbeat(b []byte) error {
-	var hb cp.Heartbeat
+	// host is decoded on its own, so a bad one is dropped and counted rather
+	// than closing the socket: it's only for the metrics (ADR 0067).
+	var hb struct {
+		cp.Heartbeat
+		Host json.RawMessage `json:"host"`
+	}
 	if err := json.Unmarshal(b, &hb); err != nil {
 		var te *json.UnmarshalTypeError
 		if errors.As(err, &te) {
@@ -279,7 +285,11 @@ func (s *session) heartbeat(b []byte) error {
 		}
 		systems = append(systems, sr)
 	}
-	s.rs.heartbeat(s, systems, hb.Queue)
+	host, ok := hostStats(hb.Host)
+	if !ok {
+		s.rs.Sig.BadHeartbeats.Add(1)
+	}
+	s.rs.heartbeat(s, systems, hb.Queue, host)
 	return nil
 }
 
@@ -333,6 +343,7 @@ func (s *session) callStart(ctx context.Context, id cp.CallID, e event) error {
 	if err != nil {
 		return protoErr(websocket.StatusInternalError, "call_start: %v", err)
 	}
+	s.rs.active.start(s.rec.ID, id, s.rs.cfg.Now())
 	s.rs.Stat.admitted(adm)
 	s.rs.touchHeard(ctx, adm, *e.StartTimeMS)
 	if adm.Rejected != "" {
@@ -361,6 +372,7 @@ func (s *session) callStart(ctx context.Context, id cp.CallID, e event) error {
 // refused, or one it never heard start.
 func (s *session) unstarted(id cp.CallID) {
 	if s.refused[id] {
+		s.rs.active.heard(s.rec.ID, id, s.rs.cfg.Now())
 		s.rs.Stat.FramesRefused.Add(1)
 		return
 	}
@@ -404,6 +416,7 @@ func (s *session) transmission(ctx context.Context, id cp.CallID, e event) error
 		s.unstarted(id)
 		return nil
 	}
+	s.rs.active.heard(s.rec.ID, id, s.rs.cfg.Now())
 	err := s.rs.st.AddLiveTransmission(ctx, db.AddLiveTransmissionParams{CallID: c.id, OffsetMs: int32(*e.OffsetMS), Unit: int64(*e.Unit)})
 	if err != nil {
 		return protoErr(websocket.StatusInternalError, "transmission: %s", store.SafeError(err))
@@ -423,6 +436,7 @@ func (s *session) callEnd(ctx context.Context, id cp.CallID, e event) error {
 	if e.StopTimeMS == nil {
 		return protoErr(policyViolation, "call_end: missing field stop_time_ms")
 	}
+	s.rs.active.ended(s.rec.ID, id)
 	if e.Withdrawn {
 		return s.withdraw(ctx, id)
 	}
