@@ -801,7 +801,8 @@ func TestA10HiddenEndToEnd(t *testing.T) {
 	if a.code != 200 || json.Unmarshal(a.body, &list) != nil || len(list.Calls) != 1 || list.Calls[0].ID != pub.id {
 		t.Fatalf("QUERY calls: %d %s", a.code, a.body)
 	}
-	for _, s := range []string{"1003", "Admin", "ADMIN"} {
+	// `"id":1003,`, not a bare 1003: a random system ID may contain those digits.
+	for _, s := range []string{`"id":1003,`, "Admin", "ADMIN"} {
 		if strings.Contains(strings.ReplaceAll(string(a.body), pub.id, ""), s) {
 			t.Errorf("the call list contains %q: %s", s, a.body)
 		}
