@@ -134,7 +134,7 @@ test('A39: the tiles switch a whole group or tag on and off; All on, All off; th
 	await namesNothingHidden(page);
 });
 
-test('A15: a fireground link adds its talkgroup to the listening set, saved as any change is', async ({ page, context }) => {
+test('A15: a fireground link adds its talkgroup to the listening set, marked priority, saved as any change is', async ({ page, context }) => {
 	const live = await watchLive(page);
 	await page.goto('/');
 	await pick(page, '1001', 'Dispatch North');
@@ -142,14 +142,16 @@ test('A15: a fireground link adds its talkgroup to the listening set, saved as a
 
 	// Leading zeros don't count.
 	await page.goto('/?fireground=041');
-	await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set.' })).toBeVisible();
-	// No list apart from the set: the talkgroup is on, as a chip.
+	await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set as priority.' })).toBeVisible();
+	// No list apart from the set: the talkgroup is on, as a chip, marked
+	// priority (ADR 0068).
 	await expect(page.getByRole('heading', { name: 'Added for this session' })).toHaveCount(0);
 	await expectOn(page, ['Dispatch North', 'Fireground 41']);
+	await expect(star(page.getByRole('list', { name: 'Priority talkgroups' }), 'Fireground 41')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByRole('button', { name: 'Start listening' })).toBeVisible();
 	// The live feed hears both.
 	await expect.poll(live).toEqual([{ id: 1001 }, { id: 1002 }]);
-	const after = JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002 }] });
+	const after = JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002, priority: true }] });
 	expect(await saved(page)).toBe(after);
 
 	// The tab closes: the set keeps it.
@@ -159,14 +161,19 @@ test('A15: a fireground link adds its talkgroup to the listening set, saved as a
 	await expectOn(next, ['Dispatch North', 'Fireground 41']);
 	expect(await saved(next)).toBe(after);
 
-	// A talkgroup already in the set is unchanged, priority mark and all.
+	// A talkgroup already in the set without the mark gains it (ADR 0068).
 	await openSet(next);
-	await star(onList(next), 'Fireground 41').click();
-	await expect.poll(() => saved(next)).toContain('"priority":true');
+	await star(next.getByRole('list', { name: 'Priority talkgroups' }), 'Fireground 41').click();
+	await expect.poll(() => saved(next)).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002 }] }));
 	await next.goto('/?fireground=41');
-	await expect(next.getByText('Fireground 41 is in your listening set.')).toBeVisible();
+	await expect(next.getByText('Fireground 41 is in your listening set, now priority.')).toBeVisible();
 	await expect(star(next.getByRole('list', { name: 'Priority talkgroups' }), 'Fireground 41')).toHaveAttribute('aria-pressed', 'true');
-	expect(await saved(next)).toBe(JSON.stringify({ v: 1, talkgroups: [{ id: 1001 }, { id: 1002, priority: true }] }));
+	expect(await saved(next)).toBe(after);
+
+	// One already marked stays as it is.
+	await next.goto('/?fireground=41');
+	await expect(next.getByText('Fireground 41 is in your listening set as priority.')).toBeVisible();
+	expect(await saved(next)).toBe(after);
 });
 
 test("A15, R33: an unknown, hidden or ignored number shows one \"This channel isn't available\" and adds nothing", async ({ page }) => {

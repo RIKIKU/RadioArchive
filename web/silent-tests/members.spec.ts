@@ -91,7 +91,7 @@ test('someone else is refused with the notice, and stays signed out; their silen
 		await context.clearCookies({ name: 'ra_session' });
 		await context.clearCookies({ name: 'ra_silent' });
 		await page.goto('/?fireground=41');
-		await expect(page.getByText('Fireground 41 is added to your listening set.')).toBeVisible({ timeout: 60_000 });
+		await expect(page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible({ timeout: 60_000 });
 		await expect(menu(page)).toHaveAccessibleName('Account menu, signed out');
 		await expect(page.getByRole('alert')).toHaveCount(0);
 		expect(seen).toEqual({ hops: 1, asked: 0 });

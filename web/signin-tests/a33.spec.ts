@@ -157,11 +157,11 @@ test("signed in, changes are saved to the account, a fireground link's too", asy
 	await closeMenu(page);
 	await expect.poll(async () => (await account(page)).profile, { timeout: 15_000 }).toMatchObject({ talkgroups: [{ id: 1001, priority: true }], look: 'console' });
 
-	// A fireground link's talkgroup joins the set, and the account saves it
+	// A fireground link's talkgroup joins the set marked priority (ADR 0068), and the account saves it
 	// (ADR 0059).
 	await page.goto('/?fireground=41');
-	await expect(page.getByText('Fireground 41 is added to your listening set.')).toBeVisible();
-	await expect.poll(async () => (await account(page)).profile?.talkgroups, { timeout: 15_000 }).toEqual([{ id: 1001, priority: true }, { id: 1002 }]);
+	await expect(page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible();
+	await expect.poll(async () => (await account(page)).profile?.talkgroups, { timeout: 15_000 }).toEqual([{ id: 1001, priority: true }, { id: 1002, priority: true }]);
 });
 
 test('signed in or not, the catalogue and the public API answer the same (P3, R111)', async ({ browser, request, baseURL }) => {

@@ -15,9 +15,9 @@
 	//   one offers to replace this browser's set. What isn't public any more
 	//   is dropped without a word (R33).
 	// - A fireground link (R101): /?fireground=41 adds that channel's
-	//   talkgroup to the listening set (ADR 0059), saved as any change is,
-	//   then offers Start listening. A
-	//   number that names no public talkgroup, hidden, ignored or unknown,
+	//   talkgroup to the listening set (ADR 0059) marked priority (R43, ADR
+	//   0068), saved as any change is; one already in the set gains the
+	//   mark. Then it offers Start listening. A number that names no public talkgroup, hidden, ignored or unknown,
 	//   shows one "This channel isn't available", names nothing and adds
 	//   nothing. One link can name several, ?fireground=8&fireground=41
 	//   (ADR 0057): every one available is added at once, in one notice
@@ -70,8 +70,8 @@
 	// A fireground link's outcome: one channel, as ever; several, what was
 	// added, what was in the set already and how many aren't available.
 	type Fireground =
-		| { kind: 'added' | 'in-set'; talkgroup: Talkgroup }
-		| { kind: 'several'; added: Talkgroup[]; inSet: Talkgroup[]; unavailable: number }
+		| { kind: 'added' | 'marked' | 'in-set'; talkgroup: Talkgroup }
+		| { kind: 'several'; added: Talkgroup[]; marked: Talkgroup[]; inSet: Talkgroup[]; unavailable: number }
 		| { kind: 'unavailable' }
 		| { kind: 'failed' };
 	let fireground: Fireground | undefined = $state();
@@ -159,7 +159,8 @@
 				fireground = { kind: 'unavailable' };
 				return;
 			}
-			const kinds = found.map((t) => listening.addFromLink(t));
+			// Marked priority too (ADR 0068): the job's channels come first.
+			const kinds = found.map((t) => listening.addFromLink(t, { priority: true }));
 			if (asked === 1) {
 				fireground = { kind: kinds[0], talkgroup: found[0] };
 				return;
@@ -167,6 +168,7 @@
 			fireground = {
 				kind: 'several',
 				added: found.filter((_, i) => kinds[i] === 'added'),
+				marked: found.filter((_, i) => kinds[i] === 'marked'),
 				inSet: found.filter((_, i) => kinds[i] === 'in-set'),
 				unavailable: asked - found.length
 			};
@@ -277,20 +279,22 @@
 {:else if fireground?.kind === 'failed'}
 	<p class="error" role="alert">{limited ?? "Couldn't look up that channel. Reload the page to try again."}</p>
 {:else if fireground?.kind === 'several'}
-	{@const heard = fireground.added.length + fireground.inSet.length}
+	{@const heard = fireground.added.length + fireground.marked.length + fireground.inSet.length}
 	<div class="ok" role="status">
 		<!-- One line each, so no stray space lands in the sentence. -->
 		<p>
-			{#if fireground.added.length}Added to your listening set: {#each fireground.added as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}{#if fireground.inSet.length}Already in your listening set: {#each fireground.inSet as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}Start listening to hear {heard === 1 ? 'it' : 'them'}.
+			{#if fireground.added.length}Added to your listening set as priority: {#each fireground.added as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}{#if fireground.marked.length}Already in your listening set, now priority: {#each fireground.marked as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}{#if fireground.inSet.length}Already in your listening set as priority: {#each fireground.inSet as t, i (`${t.system ?? 0}.${t.id}`)}{#if i}{', '}{/if}<strong>{t.name}</strong>{/each}.{' '}{/if}Start listening to hear {heard === 1 ? 'it' : 'them'}.
 		</p>
 		{#if fireground.unavailable}<p class="note">{notAvailable(fireground.unavailable)}</p>{/if}
 	</div>
 {:else if fireground}
 	<p class="ok" role="status">
 		{#if fireground.kind === 'added'}
-			<strong>{fireground.talkgroup.name}</strong> is added to your listening set. Start listening to hear it.
+			<strong>{fireground.talkgroup.name}</strong> is added to your listening set as priority. Start listening to hear it.
+		{:else if fireground.kind === 'marked'}
+			<strong>{fireground.talkgroup.name}</strong> is in your listening set, now priority. Start listening to hear it.
 		{:else}
-			<strong>{fireground.talkgroup.name}</strong> is in your listening set. Start listening to hear it.
+			<strong>{fireground.talkgroup.name}</strong> is in your listening set as priority. Start listening to hear it.
 		{/if}
 	</p>
 {/if}

@@ -83,7 +83,7 @@ test('signed in at Authentik, a fireground link signs in on the hop and adds its
 	await page.goto('/?fireground=41');
 	await settled(page, baseURL!);
 	await expect(menu(page)).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
-	await expect(page.getByText('Fireground 41 is added to your listening set.')).toBeVisible();
+	await expect(page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible();
 	expect(seen).toEqual({ hops: 1, asked: 0 });
 	await expect.poll(() => savedIDs(page)).toEqual([1002]);
 	await expect(page.getByRole('button', { name: 'Start listening' })).toBeEnabled();
@@ -96,7 +96,7 @@ test('no Authentik session: a fireground link survives the hop, signed out, and 
 	const page = await context.newPage();
 	await page.goto('/?fireground=41');
 	await settled(page, baseURL!);
-	await expect(page.getByText('Fireground 41 is added to your listening set.')).toBeVisible();
+	await expect(page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible();
 	await expect(menu(page)).toHaveAccessibleName('Account menu, signed out');
 	expect(seen).toEqual({ hops: 1, asked: 0 });
 	expect(await savedIDs(page)).toEqual([1002]);
@@ -123,7 +123,7 @@ test("cookies blocked for the radio's page: no hop, no loop, and the page works"
 	const page = await context.newPage();
 	await page.goto('/?fireground=41');
 	await settled(page, baseURL!);
-	await expect(page.getByText('Fireground 41 is added to your listening set.')).toBeVisible();
+	await expect(page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible();
 	await page.reload();
 	await settled(page, baseURL!);
 	await page.waitForTimeout(1000);
