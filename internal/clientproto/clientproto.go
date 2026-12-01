@@ -148,6 +148,26 @@ type Heartbeat struct {
 	Systems       []SystemRate `json:"systems"`
 	Queue         QueueState   `json:"queue"`
 	UDP           UDPCounters  `json:"udp"`
+	// Host is the recorder host's CPU, load and memory (ADR 0067), absent
+	// when the client can't read them. A server from before ADR 0067
+	// ignores it; a client from before it sends none.
+	Host *HostStats `json:"host,omitempty"`
+}
+
+// HostStats is the recorder host's CPU, load and memory, read from /proc
+// at each heartbeat (ADR 0067). The CPU times are cumulative since the
+// host booted, summed over every CPU, so the server can take rates: busy
+// seconds a second is cores busy.
+type HostStats struct {
+	CPUBusyS          float64 `json:"cpu_busy_s"`  // every mode but idle and iowait
+	CPUTotalS         float64 `json:"cpu_total_s"` // every mode
+	CPUs              int     `json:"cpus"`
+	Load1             float64 `json:"load1"`
+	Load5             float64 `json:"load5"`
+	Load15            float64 `json:"load15"`
+	MemTotalBytes     uint64  `json:"mem_total_bytes"`
+	MemAvailableBytes uint64  `json:"mem_available_bytes"`
+	CPUModel          string  `json:"cpu_model,omitempty"`
 }
 
 // PluginState is what the client last heard from the recorder plugin.

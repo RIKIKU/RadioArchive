@@ -1,0 +1,12 @@
+processor	: 0
+BogoMIPS	: 108.00
+Features	: fp asimd evtstrm crc32 cpuid
+CPU implementer	: 0x41
+CPU part	: 0xd08
+
+processor	: 1
+BogoMIPS	: 108.00
+
+Revision	: a00000
+Serial		: 0000000000000000
+Model		: Example Board Rev 1.0

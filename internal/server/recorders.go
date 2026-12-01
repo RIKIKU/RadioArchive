@@ -132,6 +132,7 @@ type Recorders struct {
 
 	sig     *signals
 	metrics *metricsCache
+	active  *callActivity // calls in progress and started, by recorder (ADR 0067)
 
 	receivingMu sync.Mutex // one RecordReceiving at a time
 	pruned      time.Time  // when RecordReceiving last pruned the spans
@@ -165,7 +166,7 @@ func NewRecorders(st *store.Store, log *slog.Logger, cfg RecordersConfig) (*Reco
 		cfg.Now = time.Now
 	}
 	return &Recorders{st: st, log: log, cfg: cfg, sessions: map[int64]*session{}, listening: make(chan struct{}),
-		sig: newSignals(cfg.Now, cfg.NoticeAfter), metrics: newMetricsCache(cfg.FreshMetrics), Stat: Counters{LiveDelay: telemetry.NewHist(telemetry.LiveDelay)}}, nil
+		sig: newSignals(cfg.Now, cfg.NoticeAfter), active: newCallActivity(), metrics: newMetricsCache(cfg.FreshMetrics), Stat: Counters{LiveDelay: telemetry.NewHist(telemetry.LiveDelay)}}, nil
 }
 
 // Listening is closed once Run is listening for key changes.
@@ -276,11 +277,11 @@ func (rs *Recorders) unregister(s *session) {
 
 // heartbeat takes the client's heartbeat for the recorder's signals, if s
 // is still its socket.
-func (rs *Recorders) heartbeat(s *session, systems []cp.SystemRate, queue cp.QueueState) {
+func (rs *Recorders) heartbeat(s *session, systems []cp.SystemRate, queue cp.QueueState, host *cp.HostStats) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if rs.sessions[s.rec.ID] == s {
-		rs.sig.heartbeat(s.rec.ID, systems, queue)
+		rs.sig.heartbeat(s.rec.ID, systems, queue, host)
 	}
 }
 

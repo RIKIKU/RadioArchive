@@ -70,6 +70,8 @@ var LabelKeys = []string{
 	"kind",           // a fixed word naming a kind of event
 	"state",          // a fixed word naming a state
 	"version",        // a version number
+	"mode",           // a fixed word naming a CPU time's mode (busy, total)
+	"cpu_model",      // a recorder host's CPU model, as /proc/cpuinfo names it (ADR 0067)
 }
 
 // Collector writes its samples to w at each scrape.
@@ -306,7 +308,7 @@ func validValue(key, v string) bool {
 	case "system", "talkgroup":
 		_, err := strconv.ParseInt(v, 10, 64)
 		return err == nil
-	case "recorder", "other_recorder", "short_name":
+	case "recorder", "other_recorder", "short_name", "cpu_model":
 		if v == "" || len(v) > 100 || !utf8.ValidString(v) {
 			return false
 		}

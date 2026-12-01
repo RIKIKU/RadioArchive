@@ -100,6 +100,7 @@ type recState struct {
 	heartbeat bool                     // one has come
 	beatAt    time.Time                // when the last one came
 	queue     cp.QueueState            // the last one's queue (R5), for the metrics
+	host      *cp.HostStats            // the last one's host (ADR 0067), for the metrics; nil if it had none
 	systems   map[string]cp.SystemRate // the last one's, by short_name
 	downSince time.Time                // relaying no systems since
 	zeroSince map[string]time.Time     // by short_name: a trunked system's rate near 0 since
@@ -146,8 +147,8 @@ func (g *signals) disconnected(id int64) {
 }
 
 // heartbeat takes a client's heartbeat (ADR 0002), relayed from the
-// plugin's, with the client's queue.
-func (g *signals) heartbeat(id int64, systems []cp.SystemRate, queue cp.QueueState) {
+// plugin's, with the client's queue and its host's stats (ADR 0067).
+func (g *signals) heartbeat(id int64, systems []cp.SystemRate, queue cp.QueueState, host *cp.HostStats) {
 	now := g.now()
 	g.mu.Lock()
 	st := g.recs[id]
@@ -155,7 +156,7 @@ func (g *signals) heartbeat(id int64, systems []cp.SystemRate, queue cp.QueueSta
 		g.mu.Unlock()
 		return
 	}
-	st.heartbeat, st.beatAt, st.queue = true, now, queue
+	st.heartbeat, st.beatAt, st.queue, st.host = true, now, queue, host
 	st.systems = make(map[string]cp.SystemRate, len(systems))
 	for _, s := range systems {
 		st.systems[s.ShortName] = s

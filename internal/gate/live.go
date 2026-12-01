@@ -70,10 +70,11 @@ const (
 	// liveTick is how often Live checks the catalogue's generation, releases
 	// delayed calls and forgets old ones. R31's deadline is 1 s.
 	liveTick = 200 * time.Millisecond
-	// liveIdle ends a live call nothing has been heard of for this long: its
+	// LiveIdle ends a live call nothing has been heard of for this long: its
 	// recorder lost it (ADR 0002: the client ends a call's live audio after
-	// 30 s without packets, and may send no call_end).
-	liveIdle = time.Minute
+	// 30 s without packets, and may send no call_end). The recorder
+	// metrics count calls in progress by the same rule (ADR 0067).
+	LiveIdle = time.Minute
 	// recordingWait is how long past its delay a delayed call waits for its
 	// recording before it's dropped from the live feed (R19 alerts at 10
 	// minutes).
@@ -700,7 +701,7 @@ func (l *Live) prune() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for id, c := range l.calls {
-		idle := real.Sub(c.lastSeen) > liveIdle
+		idle := real.Sub(c.lastSeen) > LiveIdle
 		switch c.phase {
 		case phaseLive:
 			if idle {

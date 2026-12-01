@@ -1,0 +1,127 @@
+{
+  "uid": "ra-recorder-hosts",
+  "title": "RadioArchive: recorder hosts",
+  "description": "How much CPU a recorder host needs (ADR 0067): each recorder host's cores busy, load and memory, from its client's heartbeat, against the calls the recorder is decoding at once. The table \"Cores busy by calls active\" is the sizing answer: the step from one row to the next is what one more call at once costs, and the 0 row is the host idling with the decoder running. Hosts show only while their client is connected and is a version that sends them.",
+  "tags": ["radioarchive"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "refresh": "30s",
+  "time": {"from": "now-24h", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "datasource", "label": "Data source", "type": "datasource", "query": "prometheus",
+        "current": {}, "hide": 0, "refresh": 1, "regex": "", "options": []
+      },
+      {
+        "name": "recorder", "label": "Recorder", "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "definition": "label_values(radioarchive_recorder_host_cpus{job=\"radioarchive\"}, recorder)",
+        "query": {"query": "label_values(radioarchive_recorder_host_cpus{job=\"radioarchive\"}, recorder)", "refId": "recorders"},
+        "multi": true, "includeAll": true, "allValue": ".*", "current": {"text": "All", "value": "$__all"},
+        "refresh": 2, "sort": 1, "hide": 0, "regex": "", "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "$recorder: cores busy and calls active",
+      "description": "Left axis: the host's CPU cores busy (busy CPU time over total, times its CPUs, over 2 minutes) and the CPUs it has. Right axis: the calls the recorder is decoding at once, refused ones included. One graph per recorder.",
+      "repeat": "recorder", "repeatDirection": "h", "maxPerRow": 2,
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "legendFormat": "cores busy", "expr": "sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"busy\",recorder=~\"$recorder\"}[2m])) / sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"total\",recorder=~\"$recorder\"}[2m])) * max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "B", "legendFormat": "CPUs", "expr": "max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "C", "legendFormat": "calls active", "expr": "max by (recorder) (radioarchive_recorder_calls_active{job=\"radioarchive\",recorder=~\"$recorder\"})"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "min": 0, "decimals": 2, "custom": {"axisLabel": "cores"}},
+        "overrides": [
+          {"matcher": {"id": "byFrameRefID", "options": "B"}, "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}, {"id": "custom.fillOpacity", "value": 0}]},
+          {"matcher": {"id": "byFrameRefID", "options": "C"}, "properties": [{"id": "custom.axisPlacement", "value": "right"}, {"id": "custom.axisLabel", "value": "calls"}, {"id": "decimals", "value": 0}, {"id": "custom.drawStyle", "value": "line"}, {"id": "custom.lineInterpolation", "value": "stepAfter"}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 2, "type": "table", "title": "Cores busy by calls active (last 7 days)",
+      "description": "The sizing answer. Each minute of the last 7 days, the host's cores busy (over 2 minutes) is filed under the calls the recorder was decoding at once (averaged over the same 2 minutes, rounded). Average and 95th percentile per recorder and number of calls; minutes seen says how much data a row rests on. The step between rows is what one more call at once costs; size a host for the most calls you expect at once, from the p95.",
+      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 9},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "format": "table", "instant": true, "expr": "avg_over_time((sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"busy\",recorder=~\"$recorder\"}[2m])) / sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"total\",recorder=~\"$recorder\"}[2m])) * max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"}) * on (recorder) group_left (calls) count_values by (recorder) (\"calls\", round(max by (recorder) (avg_over_time(radioarchive_recorder_calls_active{job=\"radioarchive\",recorder=~\"$recorder\"}[2m])))))[7d:1m])"},
+        {"refId": "B", "format": "table", "instant": true, "expr": "quantile_over_time(0.95, (sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"busy\",recorder=~\"$recorder\"}[2m])) / sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"total\",recorder=~\"$recorder\"}[2m])) * max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"}) * on (recorder) group_left (calls) count_values by (recorder) (\"calls\", round(max by (recorder) (avg_over_time(radioarchive_recorder_calls_active{job=\"radioarchive\",recorder=~\"$recorder\"}[2m])))))[7d:1m])"},
+        {"refId": "C", "format": "table", "instant": true, "expr": "count_over_time((sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"busy\",recorder=~\"$recorder\"}[2m])) / sum by (recorder) (rate(radioarchive_recorder_host_cpu_seconds_total{job=\"radioarchive\",mode=\"total\",recorder=~\"$recorder\"}[2m])) * max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"}) * on (recorder) group_left (calls) count_values by (recorder) (\"calls\", round(max by (recorder) (avg_over_time(radioarchive_recorder_calls_active{job=\"radioarchive\",recorder=~\"$recorder\"}[2m])))))[7d:1m])"}
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {"id": "convertFieldType", "options": {"conversions": [{"targetField": "calls", "destinationType": "number"}], "fields": {}}},
+        {"id": "sortBy", "options": {"fields": {}, "sort": [{"field": "calls"}]}},
+        {"id": "organize", "options": {"excludeByName": {"Time": true}, "indexByName": {"recorder": 0, "calls": 1, "Value #A": 2, "Value #B": 3, "Value #C": 4}, "renameByName": {"recorder": "Recorder", "calls": "Calls active", "Value #A": "Average cores busy", "Value #B": "p95 cores busy", "Value #C": "Minutes seen"}}}
+      ],
+      "fieldConfig": {
+        "defaults": {"decimals": 2},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Calls active"}, "properties": [{"id": "decimals", "value": 0}]},
+          {"matcher": {"id": "byName", "options": "Minutes seen"}, "properties": [{"id": "decimals", "value": 0}]}
+        ]
+      }
+    },
+    {
+      "id": 3, "type": "table", "title": "Hosts",
+      "description": "Each recorder host's CPU model (as /proc/cpuinfo names it), CPUs and memory, from its client's last heartbeat.",
+      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 9},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "format": "table", "instant": true, "expr": "max by (recorder, cpu_model) (radioarchive_recorder_host_info{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "B", "format": "table", "instant": true, "expr": "max by (recorder) (radioarchive_recorder_host_cpus{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "C", "format": "table", "instant": true, "expr": "max by (recorder) (radioarchive_recorder_host_memory_bytes{job=\"radioarchive\",kind=\"total\",recorder=~\"$recorder\"})"}
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {"excludeByName": {"Time": true, "Value #A": true}, "indexByName": {"recorder": 0, "cpu_model": 1, "Value #B": 2, "Value #C": 3}, "renameByName": {"recorder": "Recorder", "cpu_model": "CPU model", "Value #B": "CPUs", "Value #C": "Memory"}}}
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [{"matcher": {"id": "byName", "options": "Memory"}, "properties": [{"id": "unit", "value": "bytes"}]}]
+      }
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Load average",
+      "description": "Each recorder host's load average over 1, 5 and 15 minutes. Load above the host's CPUs means work is waiting for a core.",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 19},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "legendFormat": "{{recorder}} 1m", "expr": "max by (recorder) (radioarchive_recorder_host_load1{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "B", "legendFormat": "{{recorder}} 5m", "expr": "max by (recorder) (radioarchive_recorder_host_load5{job=\"radioarchive\",recorder=~\"$recorder\"})"},
+        {"refId": "C", "legendFormat": "{{recorder}} 15m", "expr": "max by (recorder) (radioarchive_recorder_host_load15{job=\"radioarchive\",recorder=~\"$recorder\"})"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0, "decimals": 2}, "overrides": []}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Memory",
+      "description": "Each recorder host's memory in use (total less MemAvailable) and its total.",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 19},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "legendFormat": "{{recorder}} in use", "expr": "max by (recorder) (radioarchive_recorder_host_memory_bytes{job=\"radioarchive\",kind=\"total\",recorder=~\"$recorder\"}) - max by (recorder) (radioarchive_recorder_host_memory_bytes{job=\"radioarchive\",kind=\"available\",recorder=~\"$recorder\"})"},
+        {"refId": "B", "legendFormat": "{{recorder}} total", "expr": "max by (recorder) (radioarchive_recorder_host_memory_bytes{job=\"radioarchive\",kind=\"total\",recorder=~\"$recorder\"})"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "bytes", "min": 0},
+        "overrides": [{"matcher": {"id": "byFrameRefID", "options": "B"}, "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}, {"id": "custom.fillOpacity", "value": 0}]}]
+      }
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Calls started",
+      "description": "Calls each recorder started on its live connection, in each 5 minutes, refused ones included.",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 27},
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "targets": [
+        {"refId": "A", "legendFormat": "{{recorder}}", "expr": "sum by (recorder) (increase(radioarchive_recorder_calls_started_total{job=\"radioarchive\",recorder=~\"$recorder\"}[5m]))"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []}
+    }
+  ]
+}

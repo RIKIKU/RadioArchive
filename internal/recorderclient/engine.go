@@ -121,11 +121,13 @@ type engine struct {
 	plugin     *rp.Heartbeat
 	pluginBoot uint32
 	pluginAt   time.Time
+
+	host *hostReader // the host's CPU, load and memory, for the heartbeat (ADR 0067)
 }
 
 func newEngine(log *slog.Logger, m *Metrics, live Live, up Uploader, newEnc NewEncoder, now func() time.Time) *engine {
 	return &engine{log: log, m: m, live: live, up: up, newEnc: newEnc, now: now, remove: os.Remove, version: version.Version,
-		calls: map[rp.Identity]*call{}, copies: map[rp.Identity]time.Time{}, logged: map[string]time.Time{}}
+		host: newHostReader(), calls: map[rp.Identity]*call{}, copies: map[rp.Identity]time.Time{}, logged: map[string]time.Time{}}
 }
 
 func (e *engine) malformed(reason, detail string) {
@@ -486,6 +488,7 @@ func (e *engine) heartbeat() cp.Heartbeat {
 		Systems: []cp.SystemRate{}, Queue: e.up.Queue(),
 		UDP: cp.UDPCounters{Lost: e.m.Sum(MetricLost), Malformed: e.m.Sum(MetricMalformed),
 			PatchCopies: e.m.Sum(MetricPatchCopies)}}
+	hb.Host = e.host.read()
 	if e.plugin != nil {
 		hb.Plugin = cp.PluginState{LastHeartbeatMS: e.pluginAt.UnixMilli(), BootID: e.pluginBoot}
 		if now.Sub(e.pluginAt) < pluginSilent {

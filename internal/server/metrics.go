@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	cp "github.com/RIKIKU/RadioArchive/internal/clientproto"
 	"github.com/RIKIKU/RadioArchive/internal/store/db"
 	"github.com/RIKIKU/RadioArchive/internal/telemetry"
 )
@@ -85,7 +86,8 @@ func newMetricsCache(fresh bool) *metricsCache {
 // Collect writes the recorder endpoints' metrics (R90): each recorder's
 // signals and state (R6, R14), its client's queue (R5) from the last
 // heartbeat, rejected calls (R12, R17, R18), recordings missing (R19),
-// overlapping calls (R13) and the live delay (R38).
+// overlapping calls (R13), the live delay (R38), and each recorder's host
+// and calls in progress (ADR 0067).
 func (rs *Recorders) Collect(ctx context.Context, w *telemetry.Writer) {
 	c := &rs.Stat
 	w.Set(telemetry.ClientsTooOld, float64(c.ClientsTooOld.Load()))
@@ -123,6 +125,7 @@ func (rs *Recorders) collectRecorders(ctx context.Context, w *telemetry.Writer) 
 		at      time.Time
 		entries int
 		oldest  int64
+		host    *cp.HostStats
 	}
 	g := rs.sig
 	now := g.now()
@@ -131,10 +134,11 @@ func (rs *Recorders) collectRecorders(ctx context.Context, w *telemetry.Writer) 
 	beats := map[int64]beat{}
 	for id, st := range g.recs {
 		if st.connected && st.heartbeat {
-			beats[id] = beat{st.beatAt, st.queue.Count, st.queue.OldestAgeS}
+			beats[id] = beat{st.beatAt, st.queue.Count, st.queue.OldestAgeS, st.host}
 		}
 	}
 	g.mu.Unlock()
+	active, started := rs.active.counts(now)
 	for _, s := range ss {
 		r, name := s.row, s.row.Name
 		w.Bool(telemetry.RecorderConnected, s.connected, name)
@@ -160,8 +164,29 @@ func (rs *Recorders) collectRecorders(ctx context.Context, w *telemetry.Writer) 
 			w.Set(telemetry.RecorderQueueEntries, float64(b.entries), name)
 			w.Set(telemetry.RecorderQueueOldest, float64(b.oldest), name)
 			w.Time(telemetry.RecorderLastHeartbeat, b.at, name)
+			if h := b.host; h != nil {
+				writeHost(w, name, h)
+			}
 		}
+		if s.connected {
+			w.Set(telemetry.RecorderCallsActive, float64(active[r.ID]), name)
+		}
+		w.Set(telemetry.RecorderCallsStarted, float64(started[r.ID]), name)
 	}
+}
+
+// writeHost writes a recorder host's stats from its client's last heartbeat
+// (ADR 0067).
+func writeHost(w *telemetry.Writer, name string, h *cp.HostStats) {
+	w.Set(telemetry.RecorderHostCPU, h.CPUBusyS, name, "busy")
+	w.Set(telemetry.RecorderHostCPU, h.CPUTotalS, name, "total")
+	w.Set(telemetry.RecorderHostCPUs, float64(h.CPUs), name)
+	w.Set(telemetry.RecorderHostLoad1, h.Load1, name)
+	w.Set(telemetry.RecorderHostLoad5, h.Load5, name)
+	w.Set(telemetry.RecorderHostLoad15, h.Load15, name)
+	w.Set(telemetry.RecorderHostMemory, float64(h.MemTotalBytes), name, "total")
+	w.Set(telemetry.RecorderHostMemory, float64(h.MemAvailableBytes), name, "available")
+	w.Set(telemetry.RecorderHostInfo, 1, name, h.CPUModel)
 }
 
 // collectCalls writes what the database says of calls: rejections over

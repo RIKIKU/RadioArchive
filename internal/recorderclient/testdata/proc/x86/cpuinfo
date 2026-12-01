@@ -1,0 +1,9 @@
+processor	: 0
+vendor_id	: ExampleVendor
+model name	: Example CPU  1000 @ 2.00GHz
+cpu MHz		: 2000.000
+
+processor	: 1
+vendor_id	: ExampleVendor
+model name	: Example CPU  1000 @ 2.00GHz
+cpu MHz		: 2000.000
