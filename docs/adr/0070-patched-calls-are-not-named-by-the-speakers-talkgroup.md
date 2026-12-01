@@ -6,7 +6,7 @@ status: accepted
 
 Date: 2026-12-02
 
-When a dispatcher patches talkgroups together, the system grants every transmission on the patch's supergroup, so a recorded call doesn't say which member talkgroup the speaker was on. [ADR 0060](0060-naming-a-patched-call.md) names a patched call by the listening set instead, and lists "guessing from the unit" under Considered. The open question was whether the radios' **group affiliations**, which the control channel carries, could name the speaker's side often enough to be worth building. Each radio affiliates to the talkgroup it has selected, and keeps that selection while it's patched.
+When a dispatcher patches talkgroups together, the system grants every transmission on the patch's supergroup, so a recorded call doesn't say which member talkgroup the speaker was on. [ADR 0060](0060-naming-a-patched-call-by-the-listening-set.md) names a patched call by the listening set instead, and lists "guessing from the unit" under Considered. The open question was whether the radios' **group affiliations**, which the control channel carries, could name the speaker's side often enough to be worth building. Each radio affiliates to the talkgroup it has selected, and keeps that selection while it's patched.
 
 We measured before deciding. The owner approved a temporary measuring plugin on the production recorder (2026-11-30). It recorded every affiliation and location registration it decoded and, for each transmission on a patched call, whether the speaker's last known talkgroup was one of the patch's members. The bar set beforehand: build it only if the speaker's side was known for **over 50%** of transmissions by non-dispatch speakers.
 
