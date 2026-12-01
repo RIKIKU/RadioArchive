@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-29
 
+> **Partly superseded by [ADR 0068](0068-fireground-links-mark-priority.md) (2026-12-01).** A fireground link marks its talkgroups priority too, including one already in the set, and its notice says so ("Added to your listening set as priority: A, B."). A call link's **Listen live** is unchanged. The rest stands. The text below is as it was decided.
+
 A fireground link (R101, [ADR 0057](0057-several-fireground-channels-in-one-link.md)) and an in-progress call link's **Listen live** (R61, [ADR 0017](0017-call-links-the-page-route-and-the-preview.md)) added their talkgroups "for the session": kept in the tab's `sessionStorage`, listed apart on Listen under "Added for this session" with **Keep**, and gone when the tab closed (R47, [ADR 0008](0008-the-listening-set-and-its-share-link.md)). The owner, 2026-11-29: "it does say added for this session, which I thought was confusing. I don't know where to manage that session. it would be better to just go into the normal session." Asked whether the website should match the Android app, which is changing the same way: "yes, make the website match". So the session additions go, and a link adds to the listening set itself. This supersedes the session part of ADR 0057 and rewrites R47; A15, A16 and A49 check it.
 
 ## Summary

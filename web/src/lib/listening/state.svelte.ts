@@ -2,7 +2,7 @@
 // priority marks, kept in localStorage, so it's there next time, and saved
 // to the account too when signed in (ADR 0009). A fireground link (R101) or
 // an in-progress call link (R61) adds its talkgroups to it, as any other
-// change does (ADR 0059).
+// change does (ADR 0059); a fireground link marks them priority too (ADR 0068).
 //
 // Hold (R44) is the player's and is never kept here.
 import { entryOf, formatKept, keyOf, parseKept, resolve, type Entry, type Index, type Talkgroup } from './set.ts';
@@ -42,7 +42,7 @@ export class ListeningState {
 
 	/** What links added on this page (ADR 0059), for the account's set to
 	 * take back in if it takes the browser's place. */
-	#fromLinks: Talkgroup[] = [];
+	#fromLinks: { talkgroup: Talkgroup; priority: boolean }[] = [];
 
 	#saveSet() {
 		write(SAVED, this.saved);
@@ -127,25 +127,59 @@ export class ListeningState {
 
 	/**
 	 * Adds a link's talkgroup to the set (a fireground link, R101, or an
-	 * in-progress call link, R61; ADR 0059). One already in the set is left
-	 * as it is, priority mark and all. Says whether it was in the set.
+	 * in-progress call link, R61; ADR 0059). Without `priority` (a call
+	 * link), one already in the set is left as it is, priority mark and all.
+	 * With `priority` (a fireground link, ADR 0068), the talkgroup is marked
+	 * priority too, whether it was in the set or not. Says what happened:
+	 * added; already in the set (with `priority`, already marked); or in the
+	 * set and now marked priority.
 	 */
-	addFromLink(t: Talkgroup): 'in-set' | 'added' {
-		if (this.inSet(t)) return 'in-set';
-		this.add(t);
-		this.#fromLinks.push(t);
+	addFromLink(t: Talkgroup): 'in-set' | 'added';
+	addFromLink(t: Talkgroup, opts: { priority: true }): 'in-set' | 'added' | 'marked';
+	addFromLink(t: Talkgroup, opts: { priority?: boolean } = {}): 'in-set' | 'added' | 'marked' {
+		const priority = !!opts.priority;
+		const was = this.inSet(t);
+		if (was && (!priority || this.isPriority(t))) {
+			// Kept, so the account's set taking the browser's place keeps the mark.
+			if (priority) this.#fromLinks.push({ talkgroup: t, priority });
+			return 'in-set';
+		}
+		this.#fromLinks.push({ talkgroup: t, priority });
+		if (was) {
+			this.setPriority(t, true);
+			return 'marked';
+		}
+		this.saved = [...this.saved, entryOf(t, priority)];
+		this.#saveSet();
 		return 'added';
 	}
 
 	/**
 	 * The account's set has just taken the browser's place (ADR 0009): what
 	 * links added on this page joins it again, so a link opened while the
-	 * account was being read isn't lost. Says whether any did.
+	 * account was being read isn't lost, and a fireground link's priority
+	 * mark with it (ADR 0068). Says whether anything changed.
 	 */
 	keepLinks(): boolean {
-		const back = this.#fromLinks.filter((t) => !this.inSet(t));
-		if (back.length) this.add(...back);
-		return back.length > 0;
+		// Each talkgroup once, marked if any link marked it.
+		const want = new Map<string, Entry>();
+		for (const { talkgroup, priority } of this.#fromLinks) {
+			const k = keyOf(talkgroup);
+			want.set(k, entryOf(talkgroup, priority || !!want.get(k)?.priority));
+		}
+		let changed = false;
+		const next = this.saved.map((e) => {
+			const k = keyOf(e);
+			const w = want.get(k);
+			want.delete(k);
+			if (!w?.priority || e.priority) return e;
+			changed = true;
+			return { system: e.system, id: e.id, priority: true };
+		});
+		if (!changed && !want.size) return false;
+		this.saved = [...next, ...want.values()];
+		this.#saveSet();
+		return true;
 	}
 
 	/**

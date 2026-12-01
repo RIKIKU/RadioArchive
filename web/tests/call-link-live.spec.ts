@@ -37,7 +37,8 @@ test('@live A16: a call in progress, then ended, then deleted by retention, thro
 	const hidden = (await fixture('call', 'Bench', env('RA_RECORDINGS'), '1003', '9301')).split(' ')[0];
 
 	// In progress: the card says so and offers live listening, which adds
-	// 1001 to the listening set and starts listening.
+	// 1001 to the listening set, unmarked (only a fireground link marks it
+	// priority, ADR 0068), and starts listening.
 	await page.goto(`/calls/${id}`);
 	await expect(page.getByRole('heading', { level: 1, name: 'Dispatch North' })).toBeVisible();
 	await expect(card(page).locator('.progress')).toHaveText('In progress');

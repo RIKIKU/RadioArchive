@@ -249,7 +249,7 @@ test('A34 2: with no Authentik session the radio opens signed out, and listening
 	await expect(menu(anon.page)).toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
 	expect(anon.seen, 'one silent hop, no sign-in page').toEqual({ hops: 1, asked: 0 });
 	expect(await radioAccount(anon.page)).toBeNull();
-	await expect(anon.page.getByText('Fireground 41 is added to your listening set.')).toBeVisible();
+	await expect(anon.page.getByText('Fireground 41 is added to your listening set as priority.')).toBeVisible();
 	const player = anon.page.getByRole('region', { name: 'Player' });
 	await player.getByRole('button', { name: 'Start listening' }).click();
 	await expect(player.getByRole('button', { name: 'Stop listening' })).toBeVisible({ timeout: 15_000 });

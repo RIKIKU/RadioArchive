@@ -13,6 +13,12 @@ const SAVED = 'radioarchive.listening-set';
 const notice = (page: Page) => page.getByRole('status').filter({ hasText: /to your listening set|in your listening set/ });
 const savedIds = (page: Page) =>
 	page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? 'null')?.talkgroups ?? []).map((e: { id: number }) => e.id), SAVED);
+/** The saved set's talkgroups marked priority (ADR 0068), by ID. */
+const savedPriority = (page: Page) =>
+	page.evaluate(
+		(k) => (JSON.parse(localStorage.getItem(k) ?? 'null')?.talkgroups ?? []).filter((e: { priority?: boolean }) => e.priority).map((e: { id: number }) => e.id),
+		SAVED
+	);
 
 /** The requests the page makes for fireground numbers, as their n= values. */
 function lookups(page: Page) {
@@ -34,8 +40,9 @@ test.describe('the fixture', () => {
 	test('A49: available channels are added at once and the rest counted, never named; the link leaves the address', async ({ page }) => {
 		const asked = lookups(page);
 		await page.goto('/?fireground=43&fireground=41&fireground=44&fireground=99&fireground=x41');
-		await expect(notice(page)).toHaveText(/^Added to your listening set: Fireground 41\. Start listening to hear it\.\s*4 channels aren't available\.$/);
+		await expect(notice(page)).toHaveText(/^Added to your listening set as priority: Fireground 41\. Start listening to hear it\.\s*4 channels aren't available\.$/);
 		expect(await savedIds(page)).toEqual([1002]);
+		expect(await savedPriority(page)).toEqual([1002]);
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 		await namesNothingHidden(page);
 		// One request for them all, the malformed one not sent.
@@ -50,7 +57,7 @@ test.describe('the fixture', () => {
 	test('A49: a number twice, leading zeros not counting, is one channel, as a single link is', async ({ page }) => {
 		const asked = lookups(page);
 		await page.goto('/?fireground=41&fireground=041&fireground=0041');
-		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set.' })).toBeVisible();
+		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set as priority.' })).toBeVisible();
 		expect(asked).toEqual([['41']]);
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 	});
@@ -79,7 +86,7 @@ test.describe('the fixture', () => {
 
 	test('R101: a single number still reads as it did, and leaves the address', async ({ page }) => {
 		await page.goto('/?fireground=041');
-		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set. Start listening to hear it.' })).toBeVisible();
+		await expect(page.getByRole('status').filter({ hasText: 'Fireground 41 is added to your listening set as priority. Start listening to hear it.' })).toBeVisible();
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 	});
 });
@@ -103,7 +110,7 @@ const catalogue = {
 };
 
 /** Serves the made-up catalogue and its fireground lookup, as the server does. */
-async function madeUp(page: Page, set: { id: number }[] = []) {
+async function madeUp(page: Page, set: { id: number; priority?: boolean }[] = []) {
 	await page.route('**/api/v1/catalogue', (r) => r.fulfill({ json: catalogue }));
 	await page.route(
 		(u) => u.pathname === '/api/v1/fireground',
@@ -136,8 +143,9 @@ test.describe('a page naming several channels', () => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('508', '540', '542'));
-		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540, CH 542. Start listening to hear them.');
+		await expect(notice(page)).toHaveText('Added to your listening set as priority: VF08 – Dispatch, CH 540, CH 542. Start listening to hear them.');
 		expect(await savedIds(page)).toEqual([3508, 3540, 3542]);
+		expect(await savedPriority(page)).toEqual([3508, 3540, 3542]);
 		expect(asked).toEqual([['508', '540', '542']]);
 		// One button starts it all: the dock's, as on every page.
 		await expect(page.getByRole('button', { name: 'Start listening' })).toHaveCount(1);
@@ -145,20 +153,38 @@ test.describe('a page naming several channels', () => {
 		await expect(page).toHaveURL((u) => !u.searchParams.has('fireground'));
 	});
 
-	test('A49: one in the set already, and some not available', async ({ page }) => {
+	test('A49, ADR 0068: one in the set already gains the priority mark, and some not available', async ({ page }) => {
 		await madeUp(page, [{ id: 3540 }]);
 		await page.goto(link('508', '540', '999', 'abc'));
 		await expect(notice(page)).toHaveText(
-			/^Added to your listening set: VF08 – Dispatch\. Already in your listening set: CH 540\. Start listening to hear them\.\s*2 channels aren't available\.$/
+			/^Added to your listening set as priority: VF08 – Dispatch\. Already in your listening set, now priority: CH 540\. Start listening to hear them\.\s*2 channels aren't available\.$/
 		);
 		expect(await savedIds(page)).toEqual([3540, 3508]);
+		expect(await savedPriority(page)).toEqual([3540, 3508]);
+	});
+
+	test('ADR 0068: one already marked priority stays as it is, and the rest of the set is left alone', async ({ page }) => {
+		await madeUp(page, [{ id: 3001 }, { id: 3540, priority: true }, { id: 3542 }]);
+		await page.goto(link('508', '540', '542'));
+		await expect(notice(page)).toHaveText(
+			'Added to your listening set as priority: VF08 – Dispatch. Already in your listening set, now priority: CH 542. Already in your listening set as priority: CH 540. Start listening to hear them.'
+		);
+		expect(await savedIds(page)).toEqual([3001, 3540, 3542, 3508]);
+		expect(await savedPriority(page)).toEqual([3540, 3542, 3508]);
+	});
+
+	test('ADR 0068: one channel, already marked priority', async ({ page }) => {
+		await madeUp(page, [{ id: 3540, priority: true }]);
+		await page.goto(link('540'));
+		await expect(notice(page)).toHaveText('CH 540 is in your listening set as priority. Start listening to hear it.');
+		expect(await savedPriority(page)).toEqual([3540]);
 	});
 
 	test('A49: duplicates are one channel each', async ({ page }) => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('508', '0508', '540', '540'));
-		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect(notice(page)).toHaveText('Added to your listening set as priority: VF08 – Dispatch, CH 540. Start listening to hear them.');
 		expect(asked).toEqual([['508', '540']]);
 	});
 
@@ -166,7 +192,7 @@ test.describe('a page naming several channels', () => {
 		await madeUp(page);
 		const asked = lookups(page);
 		await page.goto(link('901', '902', '903', '904', '905', '906', '907', '908', '909', '508', '540'));
-		await expect(notice(page)).toHaveText(/^Added to your listening set: VF08 – Dispatch\. Start listening to hear it\.\s*9 channels aren't available\.$/);
+		await expect(notice(page)).toHaveText(/^Added to your listening set as priority: VF08 – Dispatch\. Start listening to hear it\.\s*9 channels aren't available\.$/);
 		expect(asked[0]).toHaveLength(10);
 		expect(await savedIds(page)).toEqual([3508]);
 	});
@@ -184,9 +210,10 @@ test.describe('a page naming several channels', () => {
 // set-prompt.spec.ts; its real round trip is signin-tests/a33.spec.ts's.
 const ACCOUNT = 'made-up-account-7';
 
-/** Serves an account, matched with this browser, holding `set`; records what the page saves to it. */
-async function signedIn(page: Page, set: { id: number }[], opts: { slow?: boolean } = {}) {
-	const puts: number[][] = [];
+/** Serves an account, matched with this browser, holding `set`; records
+ * what the page saves to it, as IDs, with "p" after one marked priority. */
+async function signedIn(page: Page, set: { id: number; priority?: boolean }[], opts: { slow?: boolean } = {}) {
+	const puts: string[][] = [];
 	await page.route('**/api/v1/account', async (r) => {
 		// Slow: the account answers only once the link has added its
 		// talkgroups to the browser's set, so the account's set takes the
@@ -195,7 +222,7 @@ async function signedIn(page: Page, set: { id: number }[], opts: { slow?: boolea
 		await r.fulfill({ json: { signin: true, account: { id: ACCOUNT, name: 'Made-up Listener' }, saves: true, profile: { v: 1, talkgroups: set, alerts: false } } });
 	});
 	await page.route('**/api/v1/account/profile', async (r) => {
-		if (r.request().method() === 'PUT') puts.push((r.request().postDataJSON() as { talkgroups: { id: number }[] }).talkgroups.map((e) => e.id));
+		if (r.request().method() === 'PUT') puts.push((r.request().postDataJSON() as { talkgroups: { id: number; priority?: boolean }[] }).talkgroups.map((e) => `${e.id}${e.priority ? 'p' : ''}`));
 		await r.fulfill({ status: 204 });
 	});
 	await page.addInitScript(([k, id]) => localStorage.setItem(k, id), ['radioarchive.account', ACCOUNT] as const);
@@ -207,8 +234,8 @@ test.describe('signed in', () => {
 		await madeUp(page, [{ id: 3001 }]);
 		const puts = await signedIn(page, [{ id: 3001 }]);
 		await page.goto(link('508', '540'));
-		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
-		await expect.poll(() => puts.at(-1)).toEqual([3001, 3508, 3540]);
+		await expect(notice(page)).toHaveText('Added to your listening set as priority: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect.poll(() => puts.at(-1)).toEqual(['3001', '3508p', '3540p']);
 		expect(await savedIds(page)).toEqual([3001, 3508, 3540]);
 	});
 
@@ -216,9 +243,18 @@ test.describe('signed in', () => {
 		await madeUp(page);
 		const puts = await signedIn(page, [{ id: 3001 }], { slow: true });
 		await page.goto(link('508', '540'));
-		await expect(notice(page)).toHaveText('Added to your listening set: VF08 – Dispatch, CH 540. Start listening to hear them.');
-		await expect.poll(() => puts.at(-1)).toEqual([3001, 3508, 3540]);
+		await expect(notice(page)).toHaveText('Added to your listening set as priority: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect.poll(() => puts.at(-1)).toEqual(['3001', '3508p', '3540p']);
 		expect(await savedIds(page)).toEqual([3001, 3508, 3540]);
+	});
+
+	test("ADR 0068: the priority mark isn't lost when the account's set, holding the channel unmarked, takes the browser's place", async ({ page }) => {
+		await madeUp(page);
+		const puts = await signedIn(page, [{ id: 3001 }, { id: 3540 }], { slow: true });
+		await page.goto(link('508', '540'));
+		await expect(notice(page)).toHaveText('Added to your listening set as priority: VF08 – Dispatch, CH 540. Start listening to hear them.');
+		await expect.poll(() => puts.at(-1)).toEqual(['3001', '3540p', '3508p']);
+		expect(await savedPriority(page)).toEqual([3540, 3508]);
 	});
 });
 
