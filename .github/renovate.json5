@@ -2,8 +2,9 @@
 // PagerArchive's: base images and actions pinned by digest, base images
 // held 3 days after their release, vulnerability fixes at once and labelled
 // "security", which security-release.yml releases 30 minutes after they
-// merge. Renovate reads this once the owner turns it on for the repository
-// (the Renovate app, or a workflow of PagerArchive's kind).
+// merge. .github/workflows/maintenance.yml runs Renovate on this, self-hosted
+// with the maintenance app's token, as PagerArchive does: daily, and after
+// every push to main.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: [],
@@ -13,6 +14,8 @@
   labels: ["maintenance"],
   assignees: ["RIKIKU"],
   postUpdateOptions: ["gomodTidy"],
+  // Commits through GitHub's API, so they're the app's and verified.
+  platformCommit: "enabled",
   // A fix for a known vulnerability gets its own pull request at once,
   // labelled "security": its merge starts a release (security-release.yml).
   vulnerabilityAlerts: {addLabels: ["security"], minimumReleaseAge: null},
@@ -44,6 +47,19 @@
       // Our own images are named :main in the repository and stamped by the
       // release (scripts/ci/release-assets.sh).
       matchPackageNames: ["!ghcr.io/rikiku/radioarchive", "!ghcr.io/rikiku/radioarchive-client", "!ghcr.io/rikiku/radioarchive-recorder"],
+    },
+    // ArchiveUx, the shared design system, pinned by its tag in web/package.json:
+    // a new release can change the look, so the app moves to one by hand, after
+    // reading its changelog; never in a maintenance pull request.
+    {
+      matchPackageNames: ["archiveux", "RIKIKU/ArchiveUx"],
+      enabled: false,
+    },
+    // Renovate's own image (maintenance.yml's renovate-version) has no release
+    // dates, so it would otherwise wait forever.
+    {
+      matchPackageNames: ["ghcr.io/renovatebot/renovate"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
     },
   ],
   // PagerArchive's release whose monitoring stack CI checks against.
