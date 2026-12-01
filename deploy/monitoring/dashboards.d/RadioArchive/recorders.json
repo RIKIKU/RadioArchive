@@ -1,6 +1,6 @@
 {
   "uid": "ra-recorders",
-  "title": "RadioArchive: recorders",
+  "title": "Recorders",
   "description": "Each recorder's signals (R14): connected, deaf or down, quiet; its client's version and queue (R5, R6); the decode rate per system; calls rejected from a recorder and shortName not attached to a system (R12). Recorders are named as admins named them; no talkgroup or unit is named.",
   "tags": ["radioarchive"],
   "timezone": "browser",
