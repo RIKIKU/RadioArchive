@@ -4,6 +4,7 @@
   "description": "Each recorder's signals (R14): connected, deaf or down, quiet; its client's version and queue (R5, R6); the decode rate per system; calls rejected from a recorder and shortName not attached to a system (R12); and its call quality per system: decode errors, tuning error, calls missed and encrypted (R126). Recorders are named as admins named them; no talkgroup or unit is named.",
   "tags": ["radioarchive"],
   "timezone": "browser",
+  "graphTooltip": 1,
   "schemaVersion": 41,
   "refresh": "30s",
   "time": {"from": "now-24h", "to": "now"},

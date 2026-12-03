@@ -4,6 +4,7 @@
   "description": "Recordings stored, calls rejected (R12, R17, R18), recordings missing (R19) and overlapping calls (R13); the live delay (R38); listeners' sockets and the limits they hit (R70-R73). Talkgroups appear only by their IDs (P1).",
   "tags": ["radioarchive"],
   "timezone": "browser",
+  "graphTooltip": 1,
   "schemaVersion": 41,
   "refresh": "30s",
   "time": {"from": "now-24h", "to": "now"},

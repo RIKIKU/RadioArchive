@@ -4,6 +4,7 @@
   "description": "The recordings volume and retention (R88), the nightly backups (R89), and the API itself: up, its version, memory against the 256 MB budget (section 7), goroutines.",
   "tags": ["radioarchive"],
   "timezone": "browser",
+  "graphTooltip": 1,
   "schemaVersion": 41,
   "refresh": "1m",
   "time": {"from": "now-7d", "to": "now"},
