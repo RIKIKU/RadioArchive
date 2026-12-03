@@ -92,6 +92,11 @@ var (
 	RecorderCallsEncrypted = &Desc{Name: "radioarchive_recorder_calls_encrypted_total", Type: Counter, Labels: []string{"recorder", "short_name"},
 		Help: "Encrypted calls the recorder heard, recorded or not, since its plugin started."}
 
+	// Each call's reception record (ADR 0073), sent over OTLP to the
+	// monitoring stack's Loki.
+	ReceptionRecords = &Desc{Name: "radioarchive_reception_records_total", Type: Counter, Labels: []string{"result"},
+		Help: "Calls' reception records (ADR 0073) sent to OTLP_LOGS_ENDPOINT (sent), dropped from the exporter's full queue (dropped), or lost to a send the endpoint refused or that failed (failed)."}
+
 	// Calls.
 	CallsRejected = &Desc{Name: "radioarchive_calls_rejected_total", Type: Counter, Labels: []string{"reason"},
 		Help: "Calls refused since the API started (R12, R17, R18): not_attached, unknown_talkgroup or ignored_talkgroup."}
@@ -176,7 +181,7 @@ var All = []*Desc{
 	RecorderHostCPU, RecorderHostCPUs, RecorderHostLoad1, RecorderHostLoad5, RecorderHostLoad15, RecorderHostMemory, RecorderHostInfo,
 	RecorderCallsActive, RecorderCallsStarted,
 	RecorderCallAudio, RecorderCallErrors, RecorderCallSpikes, RecorderCallErrorRate, RecorderCallFreqError,
-	RecorderCallsMissed, RecorderCallsEncrypted,
+	RecorderCallsMissed, RecorderCallsEncrypted, ReceptionRecords,
 	CallsRejected, FramesRefused, RejectedUnattached, RejectedTalkgroup, RecordingsMissing, OverlappingCalls,
 	LiveDelay, LiveFrames, LiveEvents, LiveSockets, LiveSocketsLimit, LiveFull, ZipsOpen, LimitHits,
 	DiskBytes, DiskFree, DiskState, DiskMinFree, Retention, VolumeFull, NightlyLast,

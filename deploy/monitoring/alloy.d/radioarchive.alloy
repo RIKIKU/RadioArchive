@@ -1,5 +1,6 @@
-// RadioArchive's API, scraped by PagerArchive's monitoring stack (SPEC.md
-// R90, R91; ADR 0042). Copy this file, and the token file beside it, into
+// RadioArchive's API, scraped by the shared monitoring stack (SPEC.md R90,
+// R91; ADR 0042), and its calls' reception records taken in (R128; ADR
+// 0073, at the end). Copy this file, and the token file beside it, into
 // the stack's include/alloy.d/ folder, then `docker compose restart alloy`
 // there. docs/deploy.md, "Monitoring", says how.
 //
@@ -28,4 +29,46 @@ prometheus.scrape "radioarchive" {
     credentials = local.file.radioarchive_metrics_token.content
   }
   forward_to = [prometheus.remote_write.prometheus.receiver]
+}
+
+// Each call's reception record (SPEC.md R128; ADR 0073): one OTLP log record
+// a call, sent by the API when OTLP_LOGS_ENDPOINT is
+// http://alloy:4319/v1/logs (the stack's Alloy on the `monitoring` network).
+// A receiver of RadioArchive's own, on a port of its own that nothing
+// publishes, so the stack's allowlist for its own app needn't know these
+// keys. Every component here starts "radioarchive": it shares one
+// configuration with the stack's.
+otelcol.receiver.otlp "radioarchive" {
+  http {
+    endpoint = "0.0.0.0:4319"
+  }
+  output {
+    logs = [otelcol.processor.transform.radioarchive_allowlist.input]
+  }
+}
+
+// Only what a reception record holds goes on (internal/telemetry/reception.go):
+// service.name, and its seven attributes. Anything else is dropped, so a
+// later API, or anything else that finds the port, can't put more in Loki.
+otelcol.processor.transform "radioarchive_allowlist" {
+  error_mode = "ignore"
+
+  log_statements {
+    context    = "resource"
+    statements = [
+      `keep_keys(resource.attributes, ["service.name"])`,
+    ]
+  }
+  log_statements {
+    context    = "log"
+    statements = [
+      `keep_keys(log.attributes, ["radioarchive.call_id", "radioarchive.recorder", "radioarchive.short_name", "radioarchive.decode_errors", "radioarchive.spikes", "radioarchive.audio_ms", "radioarchive.freq_error_hz"])`,
+    ]
+  }
+
+  // Into the stack's Loki, which keeps service.name as the service_name
+  // label and each attribute as structured metadata (radioarchive_call_id).
+  output {
+    logs = [otelcol.exporter.otlphttp.loki.input]
+  }
 }

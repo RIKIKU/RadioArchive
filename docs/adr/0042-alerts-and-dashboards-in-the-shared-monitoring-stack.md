@@ -2,9 +2,11 @@
 status: proposed
 ---
 
-# 42. Alerts and dashboards in PagerArchive's monitoring stack
+# 42. Alerts and dashboards in the shared monitoring stack
 
 Date: 2026-11-26
+
+> **Amended 2026-12-04 ([ADR 0073](0073-each-calls-reception-in-loki.md)).** The monitoring stack is a shared site service that RadioArchive and PagerArchive both use (PagerArchive's SPEC R76 and R76a), not PagerArchive's alone; this ADR was titled "Alerts and dashboards in PagerArchive's monitoring stack" until then. Its files still come from PagerArchive's release, and companion apps still drop theirs into its include folders. RadioArchive's `alloy.d/radioarchive.alloy` now also holds a pipeline of its own for its calls' reception records: an OTLP/HTTP receiver on port 4319, an allowlist keeping exactly the records' keys, and the stack's Loki exporter. Every component in it is named `radioarchive...`, since it shares one configuration with the stack's. CI's monitoring job sends a record through it and finds it in Loki. The rest stands.
 
 RadioArchive ships no monitoring stack of its own. Its scrape, alert rules and dashboards drop into **PagerArchive's** (`SPEC.md` R91), through the include folders PagerArchive's stack has had since its v1.23.0 (#128): `include/alloy.d/`, `include/alerts.d/` and `include/dashboards.d/`. A deployment without PagerArchive downloads that stack from PagerArchive's release. These are the implementer's choices where R91 leaves room (spec "How to use this spec", item 6). Built in [Alerts and dashboards for PagerArchive's monitoring stack](https://github.com/RIKIKU/RadioArchive/issues/151).
 

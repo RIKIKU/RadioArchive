@@ -296,7 +296,7 @@ It never runs while a backup runs, or while another app on the host upgrades: it
 
 ## Monitoring
 
-RadioArchive exports metrics and ships alert rules and dashboards for **PagerArchive's example monitoring stack** (Grafana Alloy, Prometheus, Grafana, and more). Run that stack beside PagerArchive, or on its own from [PagerArchive's release](https://github.com/RIKIKU/PagerArchive/releases/latest) (v1.23.0 or later), as its `docs/monitoring.md` says.
+RadioArchive exports metrics and ships alert rules and dashboards for the **shared monitoring stack** (Grafana Alloy, Prometheus, Loki, Grafana, and more), a site service that RadioArchive and PagerArchive both use ([ADR 0042](adr/0042-alerts-and-dashboards-in-the-shared-monitoring-stack.md)). Its files come from [PagerArchive's release](https://github.com/RIKIKU/PagerArchive/releases/latest) (v1.23.0 or later); run it beside PagerArchive, or on its own, as PagerArchive's `docs/monitoring.md` says.
 
 1. Set `METRICS_TOKEN` in RadioArchive's `.env` (at least 16 characters).
 2. Join RadioArchive's API to the stack's `monitoring` network, in `compose.override.yaml`:
@@ -325,10 +325,18 @@ RadioArchive exports metrics and ships alert rules and dashboards for **PagerArc
    cp -R $ra/dashboards.d/RadioArchive include/dashboards.d/
    docker compose restart alloy grafana
    ```
+4. Optionally, keep each call's reception (R128, [ADR 0073](adr/0073-each-calls-reception-in-loki.md)): set these in RadioArchive's `.env`, then `docker compose up -d`:
+
+   ```sh
+   OTLP_LOGS_ENDPOINT=http://alloy:4319/v1/logs
+   GRAFANA_URL=https://grafana.example.org
+   ```
+
+   For each call a recorder concluded with its quality, the API then sends one log record to the stack's Alloy: the call's ID, the recorder and system, its decode errors and spikes, its seconds of audio and the recorder's tuning error. `radioarchive.alloy`'s own receiver (port 4319, on the `monitoring` network only; nothing publishes it) keeps exactly those and passes them to the stack's Loki, for as long as Loki keeps logs (7 days in PagerArchive's stack as released). An older call's link opens Explore and finds nothing. An admin's call page then has **Reception in Grafana**, which opens Grafana's Explore on that call's record: many decode errors say a recording's odd sound was reception; none, that it was in the transmission itself. `GRAFANA_URL` is the address admins open Grafana at; if its Loki data source's UID isn't `loki`, set `GRAFANA_LOKI_DATASOURCE`. Listeners never see the link, and the API tells only admins where Grafana is. The records need the recorder's plugin and client to be releases that send each call's quality (ADR 0069). The API never waits for Alloy: records queue (1,024 at most) and go in batches every 2 seconds; a full queue drops them, and a send that fails loses its batch, both counted in `radioarchive_reception_records_total`.
 
 Grafana then has a **RadioArchive** folder with four dashboards and the alert rules, which go to the stack's default notification policy. **Recorder hosts** (`recorder-hosts.json`) is for sizing a recorder host: each host's cores busy, load and memory against the calls its recorder is decoding at once, and a table of cores busy by calls active over the last 7 days (R125, [ADR 0067](adr/0067-recorder-host-cpu-and-calls-active.md)). **Recorders** (`recorders.json`) also shows how well each recorder hears, per system: decode errors per second of audio, the share of calls decoded without an error, its tuning error, and the calls it missed (no recorder free, too few for a talkgroup's priority, or no source covering the frequency) and heard encrypted (R126, [ADR 0069](adr/0069-recorder-call-quality.md)); these need the recorder's plugin and client to be releases that send them. Each recorder client reports its host over its own connection, so remote sites need nothing more; a host shows once its client is a release that sends it. The dashboard picks its data source from a variable, so it works with a Prometheus of any UID. The rules: recorder disconnected or deaf for 2 minutes, quiet (where set), calls from an unattached recorder system, recordings missing, live delay over 2 s, the recordings disk and retention shortened or the volume full, a client's queue over an hour old, the API unreachable, backups failing, an upgrade failed, and the radio full for 10 minutes. Thresholds are each rule's `params:`. Copy the files again after an upgrade that changes them.
 
-Nothing exported names a talkgroup or a unit, or holds a listener's address.
+Nothing exported, metric or reception record, names a talkgroup or a unit, or holds a listener's address.
 
 ## Beside PagerArchive
 

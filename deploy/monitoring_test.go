@@ -182,3 +182,71 @@ func TestAlloySnippet(t *testing.T) {
 		}
 	}
 }
+
+// block is the body of the snippet's component kind "label", up to its
+// closing brace at the start of a line.
+func block(t *testing.T, src, kind, label string) string {
+	t.Helper()
+	head := kind + ` "` + label + `" {` + "\n"
+	i := strings.Index(src, head)
+	if i < 0 {
+		t.Fatalf("radioarchive.alloy has no %s", strings.TrimSuffix(head, " {\n"))
+	}
+	body := src[i+len(head):]
+	end := strings.Index(body, "\n}\n")
+	if end < 0 {
+		t.Fatalf("%s %q doesn't end", kind, label)
+	}
+	return body[:end]
+}
+
+var keepKeys = regexp.MustCompile("`" + `keep_keys\((resource|log)\.attributes, (\[[^\]]*\])\)` + "`")
+
+// TestAlloyReceptionPipeline (R128, ADR 0073): the snippet's own OTLP
+// receiver on 4319, an allowlist keeping exactly service.name and the
+// reception record's seven attributes (internal/telemetry), and the stack's
+// Loki exporter after it. Every component's label starts "radioarchive",
+// since it shares one configuration with the stack's.
+func TestAlloyReceptionPipeline(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("monitoring", "alloy.d", "radioarchive.alloy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, m := range regexp.MustCompile(`(?m)^([a-z_.]+) "([^"]*)" \{`).FindAllStringSubmatch(src, -1) {
+		if !strings.HasPrefix(m[2], "radioarchive") {
+			t.Errorf("%s %q: its label doesn't start radioarchive", m[1], m[2])
+		}
+	}
+
+	recv := block(t, src, "otelcol.receiver.otlp", "radioarchive")
+	if !strings.Contains(recv, `endpoint = "0.0.0.0:4319"`) || strings.Contains(recv, "grpc") {
+		t.Errorf("the receiver isn't OTLP/HTTP on 4319 alone:\n%s", recv)
+	}
+	if !regexp.MustCompile(`logs\s*=\s*\[otelcol\.processor\.transform\.radioarchive_allowlist\.input\]`).MatchString(recv) ||
+		strings.Contains(recv, "traces") || strings.Contains(recv, "metrics") {
+		t.Errorf("the receiver doesn't send logs, and logs alone, to the allowlist:\n%s", recv)
+	}
+
+	tr := block(t, src, "otelcol.processor.transform", "radioarchive_allowlist")
+	kept := map[string][]string{}
+	for _, m := range keepKeys.FindAllStringSubmatch(tr, -1) {
+		var keys []string
+		if err := json.Unmarshal([]byte(m[2]), &keys); err != nil {
+			t.Fatalf("keep_keys(%s.attributes, %s): %v", m[1], m[2], err)
+		}
+		kept[m[1]] = keys
+	}
+	if want := []string{"service.name"}; !slices.Equal(kept["resource"], want) {
+		t.Errorf("resource attributes kept: %v; want %v", kept["resource"], want)
+	}
+	if !slices.Equal(kept["log"], telemetry.ReceptionKeys) {
+		t.Errorf("log attributes kept: %v; want exactly %v", kept["log"], telemetry.ReceptionKeys)
+	}
+	if n := strings.Count(tr, "statements = ["); n != 2 {
+		t.Errorf("%d statement lists; want the two keep_keys alone", n)
+	}
+	if !regexp.MustCompile(`logs\s*=\s*\[otelcol\.exporter\.otlphttp\.loki\.input\]`).MatchString(tr) {
+		t.Errorf("the allowlist doesn't send to the stack's Loki exporter:\n%s", tr)
+	}
+}

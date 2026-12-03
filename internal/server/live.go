@@ -54,9 +54,12 @@ type session struct {
 }
 
 type liveCall struct {
-	id      pgtype.UUID
-	idText  string
-	unflush int64 // frames not yet added to the call's live_frames
+	id     pgtype.UUID
+	idText string
+	// shortName is the system's, as the call_start named it: the
+	// reception record's (ADR 0073).
+	shortName string
+	unflush   int64 // frames not yet added to the call's live_frames
 	// firstPCM is when the recorder's plugin sent the call's first PCM,
 	// in Unix milliseconds (0 when the client didn't say), until the
 	// call's first frame is passed on: the live delay's start (R38).
@@ -406,7 +409,7 @@ func (s *session) callStart(ctx context.Context, id cp.CallID, e event) error {
 		return nil
 	}
 	s.rs.touchCall(ctx, s.rec, *e.StartTimeMS)
-	c := &liveCall{id: callID, idText: uuidString(callID)}
+	c := &liveCall{id: callID, idText: uuidString(callID), shortName: *e.ShortName}
 	if e.FirstPCMMS != nil {
 		c.firstPCM = *e.FirstPCMMS
 	}
@@ -496,7 +499,8 @@ func (s *session) callEnd(ctx context.Context, id cp.CallID, e event) error {
 	// The call's quality counts whether the call was admitted or refused:
 	// the recorder decoded it all the same (ADR 0069). One for a call this
 	// recorder has no call_start for has no shortName to file it under.
-	if q, ok := callQualityOf(e.Quality); !ok {
+	q, ok := callQualityOf(e.Quality)
+	if !ok {
 		s.rs.Stat.BadQuality.Add(1)
 	} else if q != nil && shortName != "" {
 		s.rs.quality.add(s.rec.ID, shortName, q)
@@ -522,11 +526,20 @@ func (s *session) callEnd(ctx context.Context, id cp.CallID, e event) error {
 		}
 		return nil
 	}
-	err := s.rs.st.EndLiveCall(ctx, db.EndLiveCallParams{ID: c.id, EndedAt: tsMS(*e.StopTimeMS), Frames: c.unflush})
+	n, err := s.rs.st.EndLiveCall(ctx, db.EndLiveCallParams{ID: c.id, EndedAt: tsMS(*e.StopTimeMS), Frames: c.unflush})
 	if err != nil {
 		return protoErr(websocket.StatusInternalError, "call_end: %s", store.SafeError(err))
 	}
 	delete(s.calls, id)
+	// Its reception record (R128; ADR 0073): only for a call admitted on
+	// this socket whose row is still there. A refused call has no row to
+	// look the record up from, a withdrawn one (above) no quality, and one
+	// deleted meanwhile (its patch became ignored) nothing to look at.
+	// It's timed at the call's end, so the admin's link to it (the call's
+	// own times) finds it however late it was sent.
+	if q != nil && n == 1 && s.rs.cfg.Reception != nil {
+		s.rs.cfg.Reception.Emit(receptionRecord(time.UnixMilli(*e.StopTimeMS), c.idText, s.rec.Name, c.shortName, q))
+	}
 	if live != nil {
 		live.CallEnded(c.idText)
 	}

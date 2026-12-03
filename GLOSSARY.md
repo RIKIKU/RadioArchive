@@ -241,3 +241,11 @@ _Avoid_: Mapping, binding, assignment
 **Overlapping calls**:
 Two recorders' calls on the same system and talkgroup whose times overlap: both recorded the same call, so their coverage overlaps. The Recorders page counts them over the last 24 hours; both copies are kept.
 _Avoid_: Duplicates, double calls
+
+**Monitoring stack**:
+The shared site service (Alloy, Prometheus, Loki, Grafana) that RadioArchive and PagerArchive both send their metrics, alerts and logs to. Its files come from PagerArchive's release; each app drops its own into its include folders ([ADR 0042](docs/adr/0042-alerts-and-dashboards-in-the-shared-monitoring-stack.md)).
+_Avoid_: PagerArchive's monitoring stack, Grafana stack
+
+**Reception record**:
+One log record in the monitoring stack's Loki for one call, saying how well its recorder decoded it: decode errors, spikes, seconds of audio and tuning error, with the call's ID. Admins open it from the call's card. Many errors mean an odd sound was reception; none, that it was in the transmission itself ([ADR 0073](docs/adr/0073-each-calls-reception-in-loki.md)).
+_Avoid_: Call quality row, signal report

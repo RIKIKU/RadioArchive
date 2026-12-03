@@ -137,6 +137,9 @@ type Admin struct {
 	quiet QuietSource
 	// art draws the admin's previews of pictures (ADR 0061).
 	art *artwork.Renderer
+	// grafana is where calls' reception records are looked at (ADR 0073);
+	// its URL is empty when there's none.
+	grafana Grafana
 }
 
 // WithClock gives the admin API its clock, for the talkgroup table's 30

@@ -122,6 +122,12 @@ services:
       LIMIT_ZIP_SPEED_TOTAL: ${LIMIT_ZIP_SPEED_TOTAL:-}
       # The bearer token /metrics asks for (R90). Unset, /metrics answers 404.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # Each call's reception record (R128, ADR 0073), over OTLP to the
+      # monitoring stack's Alloy, such as http://alloy:4319/v1/logs. Unset, none
+      # is sent. GRAFANA_URL gives admins' calls a link to it.
+      OTLP_LOGS_ENDPOINT: ${OTLP_LOGS_ENDPOINT:-}
+      GRAFANA_URL: ${GRAFANA_URL:-}
+      GRAFANA_LOKI_DATASOURCE: ${GRAFANA_LOKI_DATASOURCE:-}
       # The backup's state, for admins and /metrics, and the setup export it
       # keeps beside each night's dumps (R89).
       BACKUP_STATUS_FILE: /var/lib/radioarchive/backup-status/status.json

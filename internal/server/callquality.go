@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"slices"
 	"sync"
 
@@ -35,7 +36,10 @@ func callQualityOf(raw json.RawMessage) (*cp.CallQuality, bool) {
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return nil, false
 	}
-	if q.AudioMS < 0 || q.AudioMS > maxQualityAudioMS || q.FreqErrorHz < -maxFreqErrorHz || q.FreqErrorHz > maxFreqErrorHz {
+	// A count past int64 can't be a reception record's integer (ADR 0073),
+	// nor any real call's.
+	if q.AudioMS < 0 || q.AudioMS > maxQualityAudioMS || q.FreqErrorHz < -maxFreqErrorHz || q.FreqErrorHz > maxFreqErrorHz ||
+		q.Errors > math.MaxInt64 || q.Spikes > math.MaxInt64 {
 		return nil, false
 	}
 	return &q, true

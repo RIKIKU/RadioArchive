@@ -115,6 +115,8 @@ type env struct {
 	// The gate, on the test's clock, and its live feed, running.
 	gate *gate.Gate
 	live *gate.Live
+	// The calls' reception records (ADR 0073) the server emits.
+	reception *receptionSink
 }
 
 func newEnv(t *testing.T) *env {
@@ -141,7 +143,7 @@ func newEnvWith(t *testing.T, serverVersion string, tweak func(*server.Recorders
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{st: st, dir: t.TempDir(), sink: &sink{}, clock: &testClock{}, disk: &testDisk{}}
+	e := &env{st: st, dir: t.TempDir(), sink: &sink{}, clock: &testClock{}, disk: &testDisk{}, reception: &receptionSink{}}
 	log := slog.New(slog.DiscardHandler)
 	e.job, err = retention.New(retention.Config{Store: st, Dir: e.dir, Log: log, Now: e.clock.now,
 		FreeSpace: e.disk.space, Location: time.UTC})
@@ -155,7 +157,7 @@ func newEnvWith(t *testing.T, serverVersion string, tweak func(*server.Recorders
 	go e.live.Run(ctx)
 	rc := server.RecordersConfig{
 		RecordingsDir: e.dir, Live: tee{e.sink, e.live}, ServerVersion: serverVersion,
-		Notice: e.live, Now: e.clock.now, FreshMetrics: true, Heard: e.gate}
+		Notice: e.live, Now: e.clock.now, FreshMetrics: true, Heard: e.gate, Reception: e.reception}
 	if tweak != nil {
 		tweak(&rc)
 	}

@@ -27,6 +27,9 @@ func TestCallQualityOf(t *testing.T) {
 		{`{"errors":1,"spikes":0,"audio_ms":1,"freq_error_hz":100001}`, nil, false},
 		{`{"errors":1,"spikes":0,"audio_ms":1,"freq_error_hz":-100001}`, nil, false},
 		{`"good"`, nil, false},
+		// Past int64, which a reception record's integers are (ADR 0073).
+		{`{"errors":9223372036854775808,"spikes":0,"audio_ms":1,"freq_error_hz":0}`, nil, false},
+		{`{"errors":0,"spikes":9223372036854775808,"audio_ms":1,"freq_error_hz":0}`, nil, false},
 	} {
 		got, ok := callQualityOf(json.RawMessage(c.raw))
 		if ok != c.ok || !reflect.DeepEqual(got, c.want) {

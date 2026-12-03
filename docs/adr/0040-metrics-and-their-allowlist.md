@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-26
 
+> **Amended 2026-12-04 ([ADR 0073](0073-each-calls-reception-in-loki.md)).** "No traces, no OTLP" has one exception: each call's reception record, one OTLP log record per call (its ID, recorder, system, and four numbers), sent to the monitoring stack's Alloy when `OTLP_LOGS_ENDPOINT` is set. A small exporter of RadioArchive's own sends it, not the OpenTelemetry SDK, for the reason below. There are still no traces, and the API's own logs still stay the container's JSON lines on stderr. The rest stands.
+
 The API exports metrics for the monitoring stack (`SPEC.md` R90), as PagerArchive does: Prometheus text at `/metrics`, behind `METRICS_TOKEN`, scraped by Alloy. These are the implementer's choices where R90 leaves room (spec "How to use this spec", item 6). Built in [Telemetry: /metrics behind METRICS_TOKEN](https://github.com/RIKIKU/RadioArchive/issues/149).
 
 ## Summary
@@ -19,7 +21,7 @@ The API exports metrics for the monitoring stack (`SPEC.md` R90), as PagerArchiv
 | **Label values** | `system` and `talkgroup` are numbers. `recorder`, `other_recorder` and `short_name` are the names admins and trunk-recorder gave them: printable, at most 100 bytes. `version` is a version. Every other key takes a lower-case fixed word. No key names a talkgroup or a unit, or holds an address, a key or a token |
 | **Collectors** | Each package writes its own: the recorder endpoints (signals, the client's queue, versions, uploads, rejected calls, missing recordings, overlaps, the live delay), the live feed, the limits, the retention job and the recordings volume, and the process |
 | **Database reads** | The rejections and the missing recordings are read at most once a minute, the overlaps once in 5 minutes: a 15-second scrape doesn't repeat them |
-| **No traces, no OTLP** | RadioArchive sends no traces and no logs anywhere. Its logs stay the container's JSON lines on stderr |
+| **No traces, no OTLP** | RadioArchive sends no traces and no logs anywhere. Its logs stay the container's JSON lines on stderr. Amended 2026-12-04: except each call's reception record, over OTLP ([ADR 0073](0073-each-calls-reception-in-loki.md)) |
 
 ## What's exported
 
