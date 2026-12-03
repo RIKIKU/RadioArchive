@@ -12,7 +12,7 @@ The API watches each active recorder for three signals: **disconnected** (it has
 
 | Part | Choice |
 |---|---|
-| **Disconnected** | No live socket on this server, for a recorder whose client has connected at least once (`client_seen_at` set). Since the socket closed, or since this server started if it hasn't connected to it since. A recorder that has never connected isn't counted: it was never receiving anything |
+| **Disconnected** | No live socket on this server, for a recorder whose client has connected at least once (`client_seen_at` set). Since the socket closed, or since this server started if it hasn't connected to it since. A recorder that has never connected isn't counted: it was never receiving anything. **Amended by [ADR 0072](0072-a-silent-live-socket-is-closed.md) (2026-12-04):** a socket that sends nothing for 30 s is closed, so a client that vanished without a close is disconnected too |
 | **Deaf: down** | The client's heartbeat relays no systems (`systems: []`, ADR 0002: the plugin silent for 10 s) |
 | **Deaf: decode rate** | An **attached** shortName whose relayed `decode_rate` is below `DecodeRateNearZero` (1.0 message/s; a healthy P25 control channel decodes about 40). Conventional system types (`conventional*`) have no control channel and are never watched. A shortName that isn't attached, or that's attached but not in the heartbeat, is never deaf |
 | **Deaf since** | By the server's clock, at the first heartbeat that showed it. Until a connection's first heartbeat, a recorder is neither deaf nor well |

@@ -56,6 +56,10 @@ type RecordersConfig struct {
 	// disconnected or deaf before the notice goes on. Default
 	// DefaultNoticeAfter.
 	NoticeAfter time.Duration
+	// HeartbeatWindow is how long a live socket may send nothing before
+	// the server closes it as dead (default DefaultHeartbeatWindow; ADR
+	// 0072). It's on the real clock, not Now. Tests shorten it.
+	HeartbeatWindow time.Duration
 	// Now is the signals' clock (default time.Now). Tests control it.
 	Now func() time.Time
 	// FreshMetrics makes every scrape read the database afresh, rather
@@ -78,6 +82,7 @@ type Counters struct {
 	UnknownTypes     atomic.Uint64 // unknown text type or binary kind
 	ProtocolCloses   atomic.Uint64 // sockets closed with 1007 or 1008 for bad input
 	Revoked          atomic.Uint64 // sockets closed because their key was rotated or retired
+	SilentCloses     atomic.Uint64 // sockets closed after sending nothing for the heartbeat window (ADR 0072)
 	Withdrawn        atomic.Uint64 // calls deleted because trunk-recorder concluded them without a recording (ADR 0053)
 	BadQuality       atomic.Uint64 // call_end qualities dropped as invalid (ADR 0069)
 	FramesRefused    atomic.Uint64 // frames of live calls refused by R12, R17 or R18
@@ -166,6 +171,12 @@ func NewRecorders(st *store.Store, log *slog.Logger, cfg RecordersConfig) (*Reco
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.HeartbeatWindow < 0 {
+		return nil, errors.New("the heartbeat window can't be negative")
+	}
+	if cfg.HeartbeatWindow == 0 {
+		cfg.HeartbeatWindow = DefaultHeartbeatWindow
 	}
 	return &Recorders{st: st, log: log, cfg: cfg, sessions: map[int64]*session{}, listening: make(chan struct{}),
 		sig: newSignals(cfg.Now, cfg.NoticeAfter), active: newCallActivity(), quality: newCallQuality(), metrics: newMetricsCache(cfg.FreshMetrics), Stat: Counters{LiveDelay: telemetry.NewHist(telemetry.LiveDelay)}}, nil

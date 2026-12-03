@@ -121,6 +121,9 @@ type engine struct {
 	plugin     *rp.Heartbeat
 	pluginBoot uint32
 	pluginAt   time.Time
+	// pluginGone is set once the plugin has been silent for pluginSilent,
+	// so the client warns once per silence (issue #236).
+	pluginGone bool
 
 	host *hostReader // the host's CPU, load and memory, for the heartbeat (ADR 0067)
 }
@@ -176,6 +179,10 @@ func (e *engine) handle(b []byte) {
 		e.callWithdraw(msg.CallWithdraw)
 	case msg.Heartbeat != nil:
 		e.plugin, e.pluginBoot, e.pluginAt = msg.Heartbeat, msg.Header.BootID, e.now()
+		if e.pluginGone {
+			e.pluginGone = false
+			e.log.Info("the recorder plugin's heartbeat is back")
+		}
 	}
 }
 
@@ -495,6 +502,10 @@ func (e *engine) heartbeat() cp.Heartbeat {
 			for _, s := range e.plugin.Systems {
 				hb.Systems = append(hb.Systems, systemRate(s))
 			}
+		} else if !e.pluginGone {
+			e.pluginGone = true
+			e.log.Warn("no heartbeat from the recorder plugin; relaying no systems until it's back",
+				"silent_for", now.Sub(e.pluginAt).Round(time.Second).String())
 		}
 	}
 	return hb

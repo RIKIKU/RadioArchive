@@ -338,3 +338,65 @@ func TestIntegrationRecordersList(t *testing.T) {
 		t.Errorf("connected, no heartbeat yet = %+v", s)
 	}
 }
+
+// A half-open socket (issue #236): the client's side vanishes without a
+// close or a reset, so the server's read never ends by itself. Once the
+// socket has sent nothing for the heartbeat window, the server closes it,
+// and the recorder is disconnected, so the notice follows 2 minutes later.
+func TestIntegrationSilentSocketIsClosed(t *testing.T) {
+	const window = 500 * time.Millisecond
+	e := newEnvWith(t, "0.1.0-test", func(c *server.RecordersConfig) { c.HeartbeatWindow = window })
+	name, key := e.recorder(t)
+	c := e.open(t, key)
+	l := e.listen(t, []any{1001}, nil)
+	send(t, c, heartbeat(rate("ex", "p25", 38.5)))
+	e.waitStatus(t, name, "connected and decoding", func(s server.RecorderStatus) bool {
+		return s.Connected && len(s.Systems) == 1 && s.Systems[0].DecodeRate != nil
+	})
+
+	// Silent from here, and never closed from this end.
+	quiet := time.Now()
+	s := e.waitStatus(t, name, "disconnected", func(s server.RecorderStatus) bool { return s.Signals.Disconnected })
+	if took := time.Since(quiet); took > window+3*time.Second {
+		t.Errorf("disconnected after %s, want about %s", took, window)
+	}
+	if s.Connected || s.Signals.Deaf {
+		t.Errorf("silent recorder = %+v", s)
+	}
+	if got := e.rs.Sig.TrippedCount(server.SignalDisconnected); got != 1 {
+		t.Errorf("disconnected tripped %d times, want 1", got)
+	}
+	if got := e.rs.Stat.SilentCloses.Load(); got != 1 {
+		t.Errorf("%d silent closes counted, want 1", got)
+	}
+	// The server has closed the socket.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := c.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Errorf("the silent socket is still open: %v", err)
+	}
+	e.later(2*time.Minute + time.Second)
+	l.waitNotices(1, noticeOn)
+}
+
+// A recorder that sends only heartbeats, with no calls, is never cut off.
+func TestIntegrationHeartbeatsKeepAnIdleSocket(t *testing.T) {
+	const window = 500 * time.Millisecond
+	e := newEnvWith(t, "0.1.0-test", func(c *server.RecordersConfig) { c.HeartbeatWindow = window })
+	name, key := e.recorder(t)
+	c := e.open(t, key)
+	for end := time.Now().Add(4 * window); time.Now().Before(end); {
+		send(t, c, heartbeat(rate("ex", "p25", 38.5)))
+		time.Sleep(window / 5)
+	}
+	s := e.recorderStatus(t, name)
+	if !s.Connected || s.Signals.Disconnected || s.Signals.Deaf {
+		t.Errorf("idle, heartbeating recorder = %+v", s)
+	}
+	if got := e.rs.Sig.TrippedCount(server.SignalDisconnected); got != 0 {
+		t.Errorf("disconnected tripped %d times, want 0", got)
+	}
+	if got := e.rs.Stat.SilentCloses.Load(); got != 0 {
+		t.Errorf("%d silent closes counted, want 0", got)
+	}
+}

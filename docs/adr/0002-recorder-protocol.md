@@ -297,6 +297,7 @@ The server writes the file to a temporary name, checks its SHA-256 and size agai
 - **Undecodable** (invalid UTF-8, not JSON, binary shorter than 24 bytes): close `1007` (invalid payload data).
 - **Decodable but invalid** (a known `type` missing a required field or with a wrong type, an Opus packet over 1,275 bytes, a text message over 64 KB): close `1008` (policy violation), with the reason naming the field.
 - **Frames for a call the socket hasn't started** (no `call_start`): dropped and counted. Not a close, because the race is harmless.
+- **Silence** (since [ADR 0072](0072-a-silent-live-socket-is-closed.md)): a socket that sends no message for 30 s, six heartbeats, is taken as dead and closed with `1008`, so a client that vanished without a close shows as disconnected.
 - **Any close**: the client reconnects with exponential backoff from 1 s to 60 s with jitter, and resends `call_start` for calls still live. Recordings are safe in the disk queue (R5), and live audio missed meanwhile is lost, as R5 says.
 
 ### Why two connections

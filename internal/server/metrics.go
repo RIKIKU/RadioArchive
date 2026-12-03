@@ -98,6 +98,7 @@ func (rs *Recorders) Collect(ctx context.Context, w *telemetry.Writer) {
 		"protocol_closes": c.ProtocolCloses.Load(), "revoked": c.Revoked.Load(),
 		"bad_heartbeats": rs.Sig.BadHeartbeats.Load(), "signal_check_failed": rs.Sig.CheckFailed.Load(),
 		"calls_withdrawn": c.Withdrawn.Load(), "bad_call_quality": c.BadQuality.Load(),
+		"silent_closes": c.SilentCloses.Load(),
 	} {
 		w.Set(telemetry.RecorderErrors, float64(n), kind)
 	}

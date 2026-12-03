@@ -1,6 +1,7 @@
 package recorderclient
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -490,5 +492,34 @@ func TestEngineChannelReuseIsNotACopy(t *testing.T) {
 	r.e.handle(mk(1, 2, 1002))
 	if len(r.live.events(cp.TypeCallStart)) != 2 || r.m.Get(MetricPatchCopies) != 0 {
 		t.Errorf("channel reuse dropped a call")
+	}
+}
+
+// The plugin going silent is logged once, as a warning, and its return
+// once (issue #236).
+func TestEnginePluginSilenceIsLogged(t *testing.T) {
+	r := newRig()
+	var logs bytes.Buffer
+	r.e.log = slog.New(slog.NewTextHandler(&logs, nil))
+	beat := func(seq uint32) {
+		b, _ := rp.EncodeControl(1, seq, rp.Heartbeat{TimeMS: 1, Systems: []rp.SystemRate{}})
+		r.e.handle(b)
+	}
+	beat(0)
+	r.e.heartbeat()
+	if logs.Len() != 0 {
+		t.Fatalf("logged with the plugin heard: %s", logs.String())
+	}
+	r.now = r.now.Add(11 * time.Second)
+	r.e.heartbeat()
+	r.now = r.now.Add(5 * time.Second)
+	r.e.heartbeat()
+	if n := strings.Count(logs.String(), "level=WARN msg=\"no heartbeat from the recorder plugin"); n != 1 {
+		t.Errorf("%d warnings for one silence, want 1: %s", n, logs.String())
+	}
+	beat(1)
+	beat(2)
+	if n := strings.Count(logs.String(), "heartbeat is back"); n != 1 {
+		t.Errorf("%d notes of its return, want 1: %s", n, logs.String())
 	}
 }

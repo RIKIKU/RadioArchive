@@ -127,6 +127,13 @@ func newEnv(t *testing.T) *env {
 // listener's or a proxy's would (ADR 0036).
 func newEnvAt(t *testing.T, serverVersion string, more ...server.Option) *env {
 	t.Helper()
+	return newEnvWith(t, serverVersion, nil, more...)
+}
+
+// newEnvWith is newEnvAt with tweak changing the recorders' config first
+// (a shorter heartbeat window, say).
+func newEnvWith(t *testing.T, serverVersion string, tweak func(*server.RecordersConfig), more ...server.Option) *env {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	// A database of its own: the catalogue and fireground channel numbers
 	// are the whole deployment's.
@@ -146,9 +153,13 @@ func newEnvAt(t *testing.T, serverVersion string, more ...server.Option) *env {
 	e.gate = gate.New(st, e.dir, log, gate.WithClock(e.clock.now), gate.WithRetention(e.job))
 	e.live = e.gate.Live()
 	go e.live.Run(ctx)
-	e.rs, err = server.NewRecorders(st, log, server.RecordersConfig{
+	rc := server.RecordersConfig{
 		RecordingsDir: e.dir, Live: tee{e.sink, e.live}, ServerVersion: serverVersion,
-		Notice: e.live, Now: e.clock.now, FreshMetrics: true, Heard: e.gate})
+		Notice: e.live, Now: e.clock.now, FreshMetrics: true, Heard: e.gate}
+	if tweak != nil {
+		tweak(&rc)
+	}
+	e.rs, err = server.NewRecorders(st, log, rc)
 	if err != nil {
 		t.Fatal(err)
 	}
