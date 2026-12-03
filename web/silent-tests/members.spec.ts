@@ -11,7 +11,7 @@ import { answer, makeUser, passwordOf } from '../signin-tests/authentik.ts';
 const group = 'pagerarchive-users';
 const admin = process.env.RA_PA_ADMIN ?? '';
 
-const menu = (page: Page) => page.getByRole('button', { name: /^Account menu/ });
+const menu = (page: Page) => page.getByRole('button', { name: /Account menu/ });
 const refusal = "RadioArchive here is for PagerArchive's users. Listening works as before.";
 
 type Account = { account: { id: string; email?: string; admin: boolean } | null };

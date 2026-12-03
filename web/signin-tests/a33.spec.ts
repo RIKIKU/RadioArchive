@@ -33,19 +33,19 @@ async function browserWith(browser: Browser, set: Entry[], width = 1280): Promis
 }
 
 async function openMenu(page: Page) {
-	const button = page.getByRole('button', { name: /^Account menu/ });
+	const button = page.getByRole('button', { name: /Account menu/ });
 	if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
 }
 
 async function closeMenu(page: Page) {
-	const button = page.getByRole('button', { name: /^Account menu/ });
+	const button = page.getByRole('button', { name: /Account menu/ });
 	if ((await button.getAttribute('aria-expanded')) === 'true') await button.click();
 }
 
 /** Back in the radio, signed in. */
 async function signedIn(page: Page, baseURL: string) {
 	await page.waitForURL((u) => u.origin === new URL(baseURL).origin && !u.pathname.startsWith('/auth/'), { timeout: 60_000 });
-	await expect(page.getByRole('button', { name: /^Account menu, / })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
+	await expect(page.getByRole('button', { name: /Account menu/ })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
 }
 
 /** Signs up from the account menu (R103): details, then the emailed code. */

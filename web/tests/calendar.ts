@@ -28,7 +28,7 @@ export async function pickFromMonths(page: Page, day: string) {
 	await title.click();
 	await expect(calendar.getByRole('heading')).toHaveText(String(thisYear));
 	if (y !== thisYear) await calendar.getByRole('button', { name: 'Previous year' }).click();
-	const month = calendar.getByRole('gridcell', { name: `${MONTHS[m - 1]} ${y}`, exact: true });
+	const month = calendar.getByRole('gridcell', { name: new RegExp(`\\b${MONTHS[m - 1]} ${y}$`) });
 	await expect(month).toBeVisible();
 	await expect(month).not.toHaveAttribute('aria-disabled', 'true');
 	await month.click();

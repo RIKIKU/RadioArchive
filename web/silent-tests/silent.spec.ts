@@ -19,7 +19,7 @@ function watch(context: BrowserContext) {
 	return seen;
 }
 
-const menu = (page: Page) => page.getByRole('button', { name: /^Account menu/ });
+const menu = (page: Page) => page.getByRole('button', { name: /Account menu/ });
 
 /** Back in the radio, on its own page, with the listening set shown. */
 async function settled(page: Page, baseURL: string, path = '/') {

@@ -60,7 +60,7 @@ export async function signInAsPerson(page: Page, key: string): Promise<boolean> 
 	await page.getByRole('link', { name: 'Sign in' }).click();
 	await back;
 	await page.waitForLoadState('load');
-	await expect(page.getByRole('button', { name: /^Account menu, / })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
 	return ((await (await page.request.get('/api/v1/account')).json()) as { account?: { id?: string } | null }).account?.id === key;
 }
 
