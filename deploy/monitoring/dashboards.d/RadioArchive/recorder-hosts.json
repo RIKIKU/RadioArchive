@@ -4,6 +4,7 @@
   "description": "How much CPU a recorder host needs (ADR 0067): each recorder host's cores busy, load and memory, from its client's heartbeat, against the calls the recorder is decoding at once. The table \"Cores busy by calls active\" is the sizing answer: the step from one row to the next is what one more call at once costs, and the 0 row is the host idling with the decoder running. Hosts show only while their client is connected and is a version that sends them.",
   "tags": ["radioarchive"],
   "timezone": "browser",
+  "graphTooltip": 1,
   "schemaVersion": 41,
   "refresh": "30s",
   "time": {"from": "now-24h", "to": "now"},

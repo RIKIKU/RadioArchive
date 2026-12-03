@@ -4,6 +4,7 @@
   "description": "Each recorder's signals (R14): connected, deaf or down, quiet; its client's version and queue (R5, R6); the decode rate per system; calls rejected from a recorder and shortName not attached to a system (R12); and its call quality per system: decode errors, tuning error, calls missed and encrypted (R126). Recorders are named as admins named them; no talkgroup or unit is named.",
   "tags": ["radioarchive"],
   "timezone": "browser",
+  "graphTooltip": 1,
   "schemaVersion": 41,
   "refresh": "30s",
   "time": {"from": "now-24h", "to": "now"},
@@ -93,11 +94,12 @@
     },
     {
       "id": 10, "type": "timeseries", "title": "Tuning error",
-      "description": "How far off frequency each recorder was tuned when its calls ended, in Hz, over each hour (R126): the mean and the median. A steady offset away from 0 is a tuning correction (ppm) to make in the recorder's source settings; one that drifts follows the radio's temperature.",
+      "description": "How far off frequency each recorder was tuned when its calls ended, in Hz, over each hour (R126): the median, with the 10th and 90th percentiles either side. Read from the histogram's buckets only: its running sum goes down as well as up (an error can be negative), which rate() and increase() take for restarts, so no mean is shown. A steady offset away from 0 is a tuning correction (ppm) to make in the recorder's source settings; one that drifts follows the radio's temperature.",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 29},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"refId": "A", "expr": "sum by (recorder, short_name) (increase(radioarchive_recorder_call_frequency_error_hz_sum{job=\"radioarchive\"}[1h])) / sum by (recorder, short_name) (increase(radioarchive_recorder_call_frequency_error_hz_count{job=\"radioarchive\"}[1h]))", "legendFormat": "{{recorder}} / {{short_name}} mean"},
+        {"refId": "A", "expr": "histogram_quantile(0.1, sum by (recorder, short_name, le) (rate(radioarchive_recorder_call_frequency_error_hz_bucket{job=\"radioarchive\"}[1h])))", "legendFormat": "{{recorder}} / {{short_name}} 10th percentile"},
+        {"refId": "C", "expr": "histogram_quantile(0.9, sum by (recorder, short_name, le) (rate(radioarchive_recorder_call_frequency_error_hz_bucket{job=\"radioarchive\"}[1h])))", "legendFormat": "{{recorder}} / {{short_name}} 90th percentile"},
         {"refId": "B", "expr": "histogram_quantile(0.5, sum by (recorder, short_name, le) (rate(radioarchive_recorder_call_frequency_error_hz_bucket{job=\"radioarchive\"}[1h])))", "legendFormat": "{{recorder}} / {{short_name}} median"}
       ],
       "fieldConfig": {"defaults": {"unit": "hertz"}, "overrides": []}
