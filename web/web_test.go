@@ -86,6 +86,36 @@ func TestRobots(t *testing.T) {
 	}
 }
 
+// R127: the home-screen app's manifest and icons are the build's static
+// files, the manifest with its own media type, standalone and beside
+// PagerArchive alike; never the app's page in their place.
+func TestManifestAndIcons(t *testing.T) {
+	root := fstest.MapFS{
+		"index.html":                  {Data: []byte(page)},
+		"manifest.webmanifest":        {Data: []byte(`{"name":"RadioArchive"}`)},
+		"apple-touch-icon.png":        {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"icons/icon-192.png":          {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"icons/icon-512.png":          {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"icons/icon-maskable-512.png": {Data: []byte("\x89PNG\r\n\x1a\n")},
+	}
+	for name, a := range map[string]*App{
+		"standalone": Serve(root),
+		"combined":   Serve(root).Combined(Combined{PagerArchiveName: "Pager", PagerArchiveURL: "https://pager.example.test/", LookDomain: "example.test", Secure: true}),
+	} {
+		h := serveMux(a)
+		res, body := get(t, h, "/manifest.webmanifest")
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != ManifestType || body != `{"name":"RadioArchive"}` {
+			t.Errorf("%s manifest: %d %q %q", name, res.StatusCode, res.Header.Get("Content-Type"), body)
+		}
+		for _, p := range []string{"/apple-touch-icon.png", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png"} {
+			res, _ := get(t, h, p)
+			if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" || res.Header.Get("Cache-Control") != "no-cache" {
+				t.Errorf("%s %s: %d %v", name, p, res.StatusCode, res.Header)
+			}
+		}
+	}
+}
+
 // A Go-only build without the app says so, rather than serving nothing.
 func TestNotBuilt(t *testing.T) {
 	if res, body := get(t, serveMux(Serve(fstest.MapFS{})), "/"); res.StatusCode != 503 || !strings.Contains(body, "npm run build") {

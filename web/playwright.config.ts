@@ -17,8 +17,9 @@ export default defineConfig({
 	globalTimeout: process.env.CI ? 30 * 60_000 : 0,
 	reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
 	use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
-	// A7: Chrome (Chromium), Firefox and WebKit. WebKit stays though iOS
-	// isn't supported (R40): it's Safari on other platforms.
+	// A7: Chrome (Chromium), Firefox and WebKit. WebKit is Safari on other
+	// platforms, not iOS: the home-screen app's tests (R127) are an iPhone
+	// by its user agent, and iOS itself needs a real iPhone (ADR 0071).
 	projects: [
 		{ name: 'chromium', use: { ...devices['Desktop Chrome'] } },
 		{ name: 'firefox', use: { ...devices['Desktop Firefox'] } },

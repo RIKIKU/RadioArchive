@@ -7,7 +7,9 @@
 // Its own AudioContext, because pausing live listening suspends the live
 // output's (ADR 0012): the replay has to go on while that clock is stopped.
 // It's made from the press, as browsers let audio start only from a
-// gesture.
+// gesture. Its output is the speakers, or on an iPhone or iPad an <audio>
+// element that carries it (output.ts; R127, ADR 0071), played from each
+// press and paused once replaying is over.
 //
 // Several calls play one after another on the same output: a
 // conversation's Play all, and play from here (ADR 0023), whose calls are
@@ -22,6 +24,7 @@
 //   radioarchive:ended        {call_id, how: 'stopped', replay, at}   stopped before its end
 
 import { decoding, type OpusStream, type Pcm } from './decoder.ts';
+import { Output } from './output.ts';
 import { readOggOpus } from './ogg.ts';
 import type { CallInfo } from './player.svelte.ts';
 import { limitText, refusedBy } from '../limits.ts';
@@ -52,6 +55,7 @@ export class Replay {
 	failure = $state('');
 
 	#ctx: AudioContext | undefined;
+	#output: Output | undefined;
 	#out: GainNode | undefined;
 	#meter: AnalyserNode | undefined;
 	#meterBuf: Float32Array<ArrayBuffer> | undefined;
@@ -174,7 +178,7 @@ export class Replay {
 		this.#begin();
 		this.list = undefined;
 		if (failed) this.failure = "Couldn't load the calls after that one.";
-		this.onend?.();
+		this.#over();
 	}
 
 	#start(info: CallInfo, url: string) {
@@ -183,14 +187,17 @@ export class Replay {
 		if (!this.#ctx) {
 			const ctx = new AudioContext({ latencyHint: 'interactive' });
 			this.#ctx = ctx;
+			this.#output = new Output(ctx, 'replay');
 			this.#out = ctx.createGain();
 			this.#meter = ctx.createAnalyser();
 			this.#meter.fftSize = 2048;
 			this.#meterBuf = new Float32Array(this.#meter.fftSize);
 			this.#out.connect(this.#meter);
-			this.#meter.connect(ctx.destination);
+			this.#meter.connect(this.#output.node);
 		}
-		// Resumed inside the gesture, before any await.
+		// Played and resumed inside the gesture, before any await. (The next
+		// call of a list comes here too, with the element still playing.)
+		this.#output?.play();
 		const resumed = this.#ctx.resume().catch(() => undefined);
 		this.call = { ...info, source: 'recording', delayMinutes: undefined };
 		this.elapsed = 0;
@@ -204,7 +211,13 @@ export class Replay {
 		this.#begin();
 		this.list = undefined;
 		this.#stopCurrent();
-		if (replaying) this.onend?.();
+		if (replaying) this.#over();
+	}
+
+	/** Replaying is over: the carrying element pauses (nothing more plays through it), and onend. */
+	#over() {
+		this.#output?.pause();
+		this.onend?.();
 	}
 
 	#stopCurrent() {
@@ -238,7 +251,7 @@ export class Replay {
 			this.#begin();
 			this.list = undefined;
 			this.failure = limitText(err) ?? (String(err).includes('404') ? "This call isn't available any more." : "Couldn't play that call. Try again.");
-			this.onend?.();
+			this.#over();
 			return;
 		}
 		this.#timer = setInterval(() => this.#tick(), 50);
@@ -263,7 +276,7 @@ export class Replay {
 			this.#halt();
 			// A list: the next call, on the output the press started.
 			if (this.list) void this.#advance();
-			else this.onend?.();
+			else this.#over();
 		};
 		wait();
 	}

@@ -7,6 +7,15 @@
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex" />
 		<title>RadioArchive</title>
+		<!-- The home-screen app (R127; ADR 0071): the same site, installable.
+		     The manifest is fetched with the page's cookies, so it passes a
+		     sign-in gate as the page does. -->
+		<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-title" content="RadioArchive" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

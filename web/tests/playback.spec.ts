@@ -97,6 +97,35 @@ test('@live the feed reconnects after a drop and resumes from the last event ID 
 	await playedFrom(page, 5006);
 });
 
+test('@live after a drop the feed keeps trying while the server can\'t be reached, then resumes by itself (#201)', async ({ page }) => {
+	// A phone that's locked or between networks: the connection drops, and
+	// the next two tries fail before they open (a path of the same server that
+	// isn't a WebSocket, so the page's CSP lets it be tried, and it fails as an
+	// unreachable server's would).
+	await page.addInitScript(() => {
+		const w = window as unknown as { tries: string[] };
+		w.tries = [];
+		const Native = window.WebSocket;
+		window.WebSocket = class extends Native {
+			constructor(url: string | URL, protocols?: string | string[]) {
+				const n = w.tries.length;
+				const to = n === 1 || n === 2 ? String(url).replace('/api/v1/live', '/api/v1/not-live') : url;
+				w.tries.push(String(to));
+				super(to, protocols);
+				if (n === 0) (w as unknown as { first: WebSocket }).first = this;
+			}
+		};
+	});
+	await listen(page, 'webcodecs');
+	await page.evaluate(() => (window as unknown as { first: WebSocket }).first.close());
+	await expect(display(page)).not.toHaveAttribute('data-state', 'waiting', { timeout: 5_000 });
+	// Two failed tries, then the fourth socket gets in, with no press.
+	await expect.poll(() => page.evaluate(() => (window as unknown as { tries: string[] }).tries.length), { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+	await waiting(page, 30_000);
+	await sendCalls([{ unit: 5010, atMs: 200, pcm: [bursts] }]);
+	await playedFrom(page, 5010);
+});
+
 test('@live A6: the delay, first PCM packet to first decoded frame, has p95 under 2 s over 50 calls', async ({ page }, info) => {
 	test.setTimeout(5 * 60_000);
 	await listen(page, 'webcodecs');

@@ -40,6 +40,10 @@ var (
 // RobotsTxt is /robots.txt (R74).
 const RobotsTxt = "User-agent: *\nDisallow: /\n"
 
+// ManifestType is the web app manifest's media type (R127; ADR 0071): the
+// home-screen app's /manifest.webmanifest, one of the build's static files.
+const ManifestType = "application/manifest+json"
+
 // Route is one of the app's routes.
 type Route struct {
 	Pattern string
@@ -105,6 +109,11 @@ func (a *App) shell(root fs.FS) http.Handler {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
 				w.Header().Set("Content-Security-Policy", csp)
+				// The web app manifest (R127): Go's MIME table doesn't know
+				// .webmanifest, and a host's may not either.
+				if path.Ext(p) == ".webmanifest" {
+					w.Header().Set("Content-Type", ManifestType)
+				}
 				fileServer.ServeHTTP(w, r)
 				return
 			}

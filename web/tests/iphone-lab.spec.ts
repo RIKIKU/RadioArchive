@@ -3,8 +3,8 @@
 // an iPhone, against the binary with the test fixture's made-up recent
 // calls (silent recordings). It plays calls one after another with no
 // press between them, logs them with times, keeps the log over a reload,
-// sets the Media Session, and offers Add to Home Screen's manifest and
-// icon. Remove it with the page.
+// and sets the Media Session. Add to Home Screen is the app's own now
+// (R127, home-screen.spec.ts). Remove it with the page.
 //
 // With RA_SHOTS set to a folder, it saves phone screenshots there.
 import { test, expect, devices, type Page } from '@playwright/test';
@@ -102,22 +102,10 @@ test('waiting between calls: the gap is logged, and the next call needs no press
 	await page.getByRole('button', { name: 'Stop', exact: true }).click();
 });
 
-test("Add to Home Screen: the manifest, its icons and Apple's tags; the page passes axe", async ({ page }) => {
+test("Add to Home Screen is the app's own (R127): one manifest on this page too; the page passes axe", async ({ page }) => {
 	await page.goto('/lab/iphone');
-	await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/lab/manifest.json');
-	await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', /\/lab\/icon-180\.png$/);
-	await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
-	const m = await (await page.request.get('/lab/manifest.json')).json();
-	expect(m).toMatchObject({ name: 'RadioArchive', display: 'standalone', start_url: '/lab/iphone' });
-	for (const i of m.icons as { src: string }[]) {
-		const r = await page.request.get(i.src);
-		expect(r.status(), i.src).toBe(200);
-		expect(r.headers()['content-type']).toBe('image/png');
-	}
-	// Only this page offers it: the app's own pages don't.
-	await page.goto('/recent');
-	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-	await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+	await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+	await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
 
 	await page.goto('/lab/iphone');
 	await expect(page.getByRole('list', { name: 'Log' })).toContainText(/recent calls with recordings/);
