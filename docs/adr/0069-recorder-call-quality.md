@@ -84,7 +84,7 @@ Client → server: the same `quality` object on the live `call_end`, and the sam
 
 - **Decode errors a second of audio**: `rate(errors[15m]) / rate(audio[15m])`, and spikes the same way.
 - **Calls decoded without an error**: the 0 bucket of the error-rate histogram over its count, in 1 hour windows.
-- **Tuning error**: the mean (`sum / count` over 1 hour), which a steady offset turns into a tuning correction, beside the median.
+- **Tuning error**: the median, with the 10th and 90th percentiles, all from the buckets. (A mean from `sum / count` was shown at first. A negative error makes the running sum go down, and `increase()` reads every fall as a counter reset, so the mean climbed with the running sum to about 100 kHz over two days and dropped to 0 when the server restarted. It was removed on 2026-12-04.)
 - **Calls missed and encrypted**: increases in each 5 minutes, missed by reason.
 
 ## Consequences
