@@ -125,7 +125,7 @@ To keep the radio private for a while, for example behind Authentik's forward au
 - `/.well-known/assetlinks.json`, if `ANDROID_APP_LINKS` is set ([Android App Links](#android-app-links)). Android fetches it with no sign-in and refuses a redirect, so a gate's redirect to its sign-in page breaks the app's links.
 - `/api/v1/fireground/available`, only if PagerArchive reaches the radio through the gated proxy. It's better to give PagerArchive the radio's internal address instead ([PagerArchive's Listen links](#pagerarchives-listen-links)).
 
-Everything else, the live socket and zips included, can sit behind the gate. A gate that signs people in to the same Authentik as the radio means one sign-in: the radio's own **Sign in** then completes without a second password. A recorder host on your network can skip the proxy and reach the API directly, through a port that serves only `/api/v1/recorder/`.
+Everything else, the live socket and zips included, can sit behind the gate. So can the home-screen app's `/manifest.webmanifest`, `/apple-touch-icon.png` and `/icons/` (R127): the page asks for the manifest with its cookies, and Safari fetches the icon in the same signed-in session when a listener adds the radio to their Home Screen. A gate that signs people in to the same Authentik as the radio means one sign-in: the radio's own **Sign in** then completes without a second password. A recorder host on your network can skip the proxy and reach the API directly, through a port that serves only `/api/v1/recorder/`.
 
 ### Checking it
 

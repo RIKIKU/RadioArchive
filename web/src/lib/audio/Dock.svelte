@@ -51,10 +51,18 @@
 	import { basketState } from '#lib/basket/state.svelte.ts';
 	import { pageTheme } from '#lib/artwork.svelte.ts';
 	import { ledFill, ledName, lit } from '#lib/led.ts';
+	import type { ResumeListening } from '#lib/homescreen/resume.svelte.ts';
 
 	const look = pageTheme();
 
-	let { player, avoid }: { player: Player; avoid: Avoid } = $props();
+	let { player, avoid, resume }: { player: Player; avoid: Avoid; resume?: ResumeListening } = $props();
+
+	// Stop listening, by the listener: on an iPhone, nothing to resume when
+	// the app opens again (R127; ADR 0071).
+	function stopListening() {
+		player.stop();
+		resume?.stopped();
+	}
 
 	const basket = basketState();
 	// Behind the radio: calls waiting, or the call playing further back than
@@ -134,9 +142,13 @@
 {/if}
 {#if player.phase === 'stopped'}
 	<div class="idle">
-		<button type="button" class="start" onclick={() => player.start()}><Icon name="play" />Start listening</button>
+		<!-- Live listening went away unasked (iOS closed the app, R127): one
+		     tap starts it again, as Start listening does. -->
+		<button type="button" class="start" onclick={() => player.start()}><Icon name="play" />{resume?.offered ? 'Resume listening' : 'Start listening'}</button>
 		{#if player.failure}
 			<p class="error" role="alert">{player.failure}</p>
+		{:else if resume?.offered}
+			<p class="meta">You were listening when the app closed.</p>
 		{:else}
 			<p class="meta">Hear your listening set live.</p>
 		{/if}
@@ -169,7 +181,7 @@
 				<button type="button" class="secondary" disabled={!c} onclick={() => avoid.avoid()}
 					><Icon svg={dockIcons.avoid} /><span class="label">Avoid<span class="visually-hidden">{c ? ` ${cName}` : ''}</span></span></button
 				>
-				<button type="button" class="secondary bar-stop" onclick={() => player.stop()}
+				<button type="button" class="secondary bar-stop" onclick={stopListening}
 					><Icon svg={dockIcons.stop} /><span class="label">Stop<span class="long">{' listening'}</span></span></button
 				>
 				<!-- Share and Add to basket in the bar while there's room for
@@ -184,7 +196,7 @@
 								><Icon svg={dockIcons.basket} />{basket.has(c.callId) ? 'Take out of basket' : 'Add to basket'}</button
 							>
 						{/if}
-						<button type="button" class="menu-stop" onclick={() => player.stop()}><Icon svg={dockIcons.stop} />Stop listening</button>
+						<button type="button" class="menu-stop" onclick={stopListening}><Icon svg={dockIcons.stop} />Stop listening</button>
 					</MoreActions>
 				</span>
 			</div>

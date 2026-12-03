@@ -541,13 +541,7 @@
 
 <svelte:head>
 	<title>iPhone test · RadioArchive</title>
-	<!-- Add to Home Screen, for this test only (#201): not the app's own. -->
-	<link rel="manifest" href="/lab/manifest.json" crossorigin="use-credentials" />
-	<link rel="apple-touch-icon" href="/lab/icon-180.png" />
-	<meta name="apple-mobile-web-app-capable" content="yes" />
-	<meta name="mobile-web-app-capable" content="yes" />
-	<meta name="apple-mobile-web-app-title" content="RadioArchive" />
-	<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+	<!-- Add to Home Screen is the app's own now (R127, app.html). -->
 </svelte:head>
 
 <div class="lab">
@@ -565,7 +559,7 @@
 			<li>Switch to another app for a few minutes, then come back.</li>
 			<li>Repeat with the 20–40 s wait ticked, and each way of playing.</li>
 			<li><strong>Copy results</strong> (or Share) and send them to the owner.</li>
-			<li>Share → <strong>Add to Home Screen</strong>, open it from the icon and repeat. Sign in if asked, and note whether that works. It keeps its own log: send both.</li>
+			<li>Share → <strong>Add to Home Screen</strong>, open it from the icon (it opens the Listen page: come back to /lab/iphone) and repeat. Sign in if asked, and note whether that works. It keeps its own log: send both.</li>
 		</ol>
 	</section>
 

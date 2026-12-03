@@ -156,6 +156,10 @@ _Avoid_: Playback (that's any call's audio), rewind, catch-up
 A replay of a call and then the calls that started after it, in time order, until the moment it was pressed.
 _Avoid_: Play next, autoplay, continue
 
+**Home-screen app**:
+The radio's own website added to an iPhone's or iPad's Home Screen from Safari: the same address and pages, opened full screen from its icon, playing on in the background with the lock screen's controls.
+_Avoid_: iOS app, iPhone app (there's none), PWA (in what listeners read)
+
 **Download basket**:
 The calls a listener has marked, and the conversations they've grouped them into, kept to download later.
 _Avoid_: Cart, queue, playlist

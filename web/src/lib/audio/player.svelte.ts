@@ -2,6 +2,9 @@
 // the live feed's calls, decoded (decoder.ts) and played into Web Audio,
 // one at a time, and a finished call played from its recording through the
 // same output. The dock (Dock.svelte) shows it and holds its controls.
+// The output is the speakers, or on an iPhone or iPad an <audio> element
+// that carries it, so iOS keeps playing it in the background (output.ts;
+// R127, ADR 0071).
 //
 // The queue (R43; the rules are queue.ts's):
 // - One call plays at a time; the rest wait in order of start time. A
@@ -47,6 +50,7 @@ import { readOggOpus } from './ogg.ts';
 import { heardBy, heldThrough, keyIn, nextIndex, type TalkgroupKey } from './queue.ts';
 import { playAlert } from './alerts.ts';
 import { Replay, type MoreCalls, type ReplayItem } from './replay.svelte.ts';
+import { Output } from './output.ts';
 import { LIVE_WITHIN } from 'archiveux/live.js';
 import type { Artwork } from '#lib/listening/set.ts';
 
@@ -187,6 +191,8 @@ export class Player {
 
 	#opts: PlayerOptions;
 	#ctx: AudioContext | undefined;
+	/** Where the audio goes: the speakers, or an <audio> element on an iPhone (output.ts; ADR 0071). */
+	#output: Output | undefined;
 	#out: GainNode | undefined;
 	#alertOut: GainNode | undefined;
 	#meter: AnalyserNode | undefined;
@@ -272,16 +278,19 @@ export class Player {
 		const ctx = new AudioContext({ latencyHint: 'interactive' });
 		const resumed = ctx.resume().catch(() => undefined);
 		this.#ctx = ctx;
+		// The element that carries it on an iPhone plays from this press too.
+		const output = new Output(ctx, 'live');
+		this.#output = output;
 		this.#out = ctx.createGain();
 		this.#meter = ctx.createAnalyser();
 		this.#meter.fftSize = 2048;
 		this.#meterBuf = new Float32Array(this.#meter.fftSize);
 		this.#out.connect(this.#meter);
-		this.#meter.connect(ctx.destination);
-		// Alerts go to the speakers beside the calls, not through the meter,
+		this.#meter.connect(output.node);
+		// Alerts go to the output beside the calls, not through the meter,
 		// so they never count as a call's audio.
 		this.#alertOut = ctx.createGain();
-		this.#alertOut.connect(ctx.destination);
+		this.#alertOut.connect(output.node);
 		try {
 			this.#dec = await decoding();
 		} catch {
@@ -359,6 +368,8 @@ export class Player {
 		this.#gone.clear();
 		this.#queue = [];
 		this.#current = undefined;
+		this.#output?.close();
+		this.#output = undefined;
 		this.#ctx?.close().catch(() => undefined);
 		this.#ctx = undefined;
 		this.playing = undefined;
@@ -410,21 +421,44 @@ export class Player {
 		this.#tick();
 	}
 
-	/** Pause (R44): nothing is heard; calls keep queuing, and the call playing keeps its frames. */
+	/**
+	 * Pause (R44): nothing is heard; calls keep queuing, and the call
+	 * playing keeps its frames. The element carrying the audio, if one
+	 * does, pauses too: iOS would repeat its last buffered audio (ADR 0071).
+	 */
 	async pause() {
 		if (this.phase !== 'listening' || this.paused) return;
 		this.paused = true;
+		this.#output?.pause();
 		await this.#ctx?.suspend().catch(() => undefined);
 	}
 
-	/** Resume: carries on where it paused, then through the queue. A call being replayed stops. */
+	/**
+	 * Resume: carries on where it paused, then through the queue. A call
+	 * being replayed stops. The carrying element plays first, inside the
+	 * press (or the lock screen's play).
+	 */
 	async resume() {
 		if (!this.paused) return;
 		this.#pausedForReplay = false;
 		this.replay.stop();
 		this.paused = false;
+		this.#output?.play();
 		await this.#ctx?.resume().catch(() => undefined);
 		this.#pump();
+	}
+
+	/**
+	 * The lock screen's pause (R127; ADR 0071): nothing is heard. A call
+	 * being replayed stops, and live listening, paused for it, stays paused
+	 * rather than resuming; otherwise as Pause.
+	 */
+	pauseAll() {
+		if (this.replay.call || this.replay.list) {
+			this.#pausedForReplay = false;
+			this.replay.stop();
+		}
+		void this.pause();
 	}
 
 	/**

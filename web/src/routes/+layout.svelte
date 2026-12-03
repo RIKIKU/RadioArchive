@@ -34,6 +34,13 @@
 	import { tryingAgain } from '#lib/limits.ts';
 	import { NoticeDismissal } from '#lib/live/dismissal.svelte.ts';
 	import TimedNotice from '#lib/live/TimedNotice.svelte';
+	// The home-screen app on an iPhone or iPad (R127; ADR 0071): the lock
+	// screen's controls, the install hint in Safari, and Resume listening
+	// after iOS has closed the app.
+	import { mediaSession } from '#lib/audio/media-session.svelte.ts';
+	import InstallHint from '#lib/homescreen/InstallHint.svelte';
+	import { ResumeListening } from '#lib/homescreen/resume.svelte.ts';
+	import { appleMobile, whereNow } from '#lib/homescreen/platform.ts';
 
 	let { children } = $props();
 
@@ -68,6 +75,30 @@
 	// Avoid (ADR 0055): the dock's button, and its toast with Undo in the
 	// notice place.
 	const avoid = new Avoid(player, listening);
+
+	// The lock screen's play, pause and next, and the call playing on it,
+	// where an element carries the audio (an iPhone or iPad).
+	mediaSession(player);
+	// On an iPhone or iPad, live listening is noted while it's on, every
+	// minute and as the page is hidden, so the dock offers Resume listening
+	// if iOS closes the app; Stop listening clears it (the dock).
+	const resume = new ResumeListening(appleMobile(whereNow()));
+	$effect(() => {
+		if (player.phase !== 'listening') return;
+		const note = () => resume.listening();
+		note();
+		const timer = setInterval(note, 60_000);
+		const hidden = () => {
+			if (document.visibilityState === 'hidden') note();
+		};
+		document.addEventListener('visibilitychange', hidden);
+		window.addEventListener('pagehide', note);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', hidden);
+			window.removeEventListener('pagehide', note);
+		};
+	});
 
 	function chooseAlerts(on: boolean) {
 		alerts = on;
@@ -210,7 +241,7 @@
 <Frame dockLabel="Player" {otherApp}>
 	{#snippet menu()}<Menu {brand} current={page.url.pathname} {top} {groups} open={opened} ontoggle={(id, was) => (opened = { ...opened, [id]: !was })} />{/snippet}
 	{#snippet start()}<a class="brand" href="/">RadioArchive</a>{/snippet}
-	{#snippet dock()}<Dock {player} {avoid} />{/snippet}
+	{#snippet dock()}<Dock {player} {avoid} {resume} />{/snippet}
 	{#snippet notices()}
 		<!-- The live feed's notices (R15, R81), above the dock, while they're
 		     on, each announced once as it comes. The recorder notice can be put
@@ -274,6 +305,10 @@
 			<p class="hint">Keeping this browser's set saves it to your account in place of the one there. The look, playback settings and basket go with the set.</p>
 		</section>
 	{/if}
+
+	<!-- In Safari on an iPhone or iPad, not from the home screen: how to add
+	     it there, until dismissed (R127; ADR 0071). -->
+	<InstallHint />
 
 	<!-- Now playing at the top (R45, R113; ADR 0051): the whole display on the
 	     Listen page, idle too when not listening; a slim line on the others
