@@ -48,7 +48,7 @@ test('step 2: the first admin signs up, creates EX, imports the setup and attach
 	const code = /\b\d{6}\b/.exec(await mail(request, ADMIN, since))?.[0];
 	expect(code, 'a code in the email').toBeTruthy();
 	await answer(page, { code: code! });
-	await expect(page.getByRole('button', { name: /^Account menu, / })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 60_000 });
+	await expect(page.getByRole('button', { name: /Account menu/ })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 60_000 });
 	const me = (await (await page.request.get('/api/v1/account')).json()) as { account?: { admin?: boolean } };
 	expect(me.account?.admin, 'INITIAL_ADMIN_EMAIL is made the first admin').toBe(true);
 

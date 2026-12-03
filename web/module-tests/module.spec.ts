@@ -51,13 +51,13 @@ async function answer(page: Page, fields: Record<string, string>) {
 }
 
 async function openMenu(page: Page) {
-	const button = page.getByRole('button', { name: /^Account menu/ });
+	const button = page.getByRole('button', { name: /Account menu/ });
 	if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
 }
 
 async function backInTheRadio(page: Page) {
 	await page.waitForURL((u) => u.origin === new URL(RADIO).origin && !u.pathname.startsWith('/auth/'), { timeout: 60_000 });
-	await expect(page.getByRole('button', { name: /^Account menu, / })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
+	await expect(page.getByRole('button', { name: /Account menu/ })).not.toHaveAccessibleName('Account menu, signed out', { timeout: 30_000 });
 }
 
 /** A person: a browser of their own, signed in to the radio. */

@@ -33,13 +33,13 @@ async function quietFeed(page: Page) {
 }
 
 async function chooseLook(page: Page, look: 'harbour' | 'console') {
-	await page.getByRole('button', { name: /^Account menu/ }).click();
+	await page.getByRole('button', { name: /Account menu/ }).click();
 	await page.getByLabel('Look').selectOption(look);
 	await page.keyboard.press('Escape');
 }
 
 async function chooseTheme(page: Page, theme: 'system' | 'light' | 'dark') {
-	await page.getByRole('button', { name: /^Account menu/ }).click();
+	await page.getByRole('button', { name: /Account menu/ }).click();
 	await page.getByLabel('Colour theme').selectOption(theme);
 	await page.keyboard.press('Escape');
 }
@@ -74,7 +74,7 @@ test.describe('standalone', () => {
 			await quietFeed(page);
 			const res = await page.goto('/');
 			expect(await res!.text()).not.toMatch(/data-look-shared|data-pagerarchive/);
-			await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible({ timeout: 15_000 });
+			await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
 			await expect(page.locator('[data-app-switcher]')).toHaveCount(0);
 			await expect(page.getByRole('link', { name: /^Switch to / })).toHaveCount(0);
 		});
@@ -141,7 +141,7 @@ test.describe('beside PagerArchive @combined', () => {
 					// In the top bar, before the account menu, on desktops and phones.
 					const top = page.locator('header.top');
 					await expect(top.getByRole('link', { name: 'Switch to Pager' })).toBeVisible();
-					const [s, a] = await Promise.all([sw.boundingBox(), page.getByRole('button', { name: /^Account menu/ }).boundingBox()]);
+					const [s, a] = await Promise.all([sw.boundingBox(), page.getByRole('button', { name: /Account menu/ }).boundingBox()]);
 					expect(s!.x + s!.width).toBeLessThanOrEqual(a!.x + 1);
 					await axe(page, width);
 					await shot(page, `switcher-${look}-${theme}-${width}`);
@@ -160,7 +160,7 @@ test.describe('beside PagerArchive @combined', () => {
 		await quietFeed(page);
 		const res = await page.goto('/');
 		expect(await res!.text()).toContain('<html data-look-shared="example.test" data-look="console"');
-		await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
 		await expect(page.locator('html')).toHaveAttribute('data-look', 'console');
 		// The shared cookie is the only look cookie.
 		expect(await lookCookies(context)).toEqual([expect.objectContaining({ value: 'console', domain: '.example.test', path: '/' })]);
@@ -203,7 +203,7 @@ test.describe('beside PagerArchive @combined', () => {
 		await quietFeed(page);
 		const res = await page.goto('/');
 		expect(await res!.text()).toContain('<html data-look-shared="example.test" data-theme="dark"');
-		await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 		expect(where(await themeCookies(context))).toEqual(['.example.test dark']);
 	});

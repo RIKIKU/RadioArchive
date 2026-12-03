@@ -142,7 +142,7 @@ async function radioAccount(page: Page): Promise<Account['account']> {
 	return ((await r.json()) as Account).account;
 }
 
-const menu = (page: Page) => page.getByRole('button', { name: /^Account menu/ });
+const menu = (page: Page) => page.getByRole('button', { name: /Account menu/ });
 
 /** On the radio's Listen page, settled after its own silent check. */
 async function inRadio(page: Page) {
