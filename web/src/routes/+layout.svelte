@@ -17,6 +17,7 @@
 	import Dock from '#lib/audio/Dock.svelte';
 	import NowPlaying from '#lib/audio/NowPlaying.svelte';
 	import { providePlayer } from '#lib/audio/context.ts';
+	import { provideAccount } from '#lib/account/context.ts';
 	import { keyOf } from '#lib/listening/set.ts';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
@@ -126,6 +127,8 @@
 			setAlerts(alerts);
 		}
 	});
+	// For a call's link to its reception, for admins (ADR 0073).
+	provideAccount(acct);
 
 	// The account menu's choices: shown at once, and saved.
 	function chooseTheme(t: Theme) {

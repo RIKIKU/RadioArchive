@@ -142,12 +142,14 @@ JSON
 # The deployment's time zone isn't the browsers' (UTC), so the Recent calls
 # page's tests show its times are TZ's (section 13). Every test comes from
 # 127.0.0.1, so the heavy-use limits are raised (SPEC.md section 6.11, ADR
-# 0036).
+# 0036). A made-up Grafana, so an admin's call links to its reception there
+# (ADR 0073); nothing is ever fetched from it.
 TZ=Australia/Melbourne DATABASE_URL=$DATABASE_URL LISTEN_ADDR="127.0.0.1:$port" RECORDINGS_DIR="$tmp/recordings" RECORDER_NOTICE_AFTER=3s \
 	LIMIT_REQUESTS=100000 LIMIT_PLAYBACK=100000 LIMIT_LIVE_PER_CLIENT=100000 LIMIT_LIVE_TOTAL=100000 \
 	LIMIT_ZIPS_PER_CLIENT=100000 LIMIT_ZIPS_TOTAL=100000 LIMIT_ZIP_SPEED=100000 LIMIT_ZIP_SPEED_TOTAL=100000 \
 	APP_URL="http://127.0.0.1:$port" AUTHENTIK_URL="http://127.0.0.1:$akport" OIDC_CLIENT_SECRET="$secret" INITIAL_ADMIN_EMAIL="$admin_email" \
-	AUTHENTIK_API_TOKEN="$api_token" BACKUP_STATUS_FILE="$tmp/backup-status.json" "$tmp/radioarchive" serve >"$tmp/api.log" 2>&1 &
+	AUTHENTIK_API_TOKEN="$api_token" BACKUP_STATUS_FILE="$tmp/backup-status.json" GRAFANA_URL=https://grafana.example.test \
+	"$tmp/radioarchive" serve >"$tmp/api.log" 2>&1 &
 pid=$!
 # Node, not curl: Playwright's image may have no curl.
 wait_for 120 "the API" node -e "fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" \

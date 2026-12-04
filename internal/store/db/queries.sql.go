@@ -971,7 +971,7 @@ func (q *Queries) Detach(ctx context.Context, arg DetachParams) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const endLiveCall = `-- name: EndLiveCall :exec
+const endLiveCall = `-- name: EndLiveCall :execrows
 UPDATE calls
 SET ended_at = CASE WHEN recording_path IS NULL THEN $1 ELSE ended_at END,
     live_frames = live_frames + $2
@@ -985,9 +985,12 @@ type EndLiveCallParams struct {
 }
 
 // The recording's end time wins over the live one.
-func (q *Queries) EndLiveCall(ctx context.Context, arg EndLiveCallParams) error {
-	_, err := q.db.Exec(ctx, endLiveCall, arg.EndedAt, arg.Frames, arg.ID)
-	return err
+func (q *Queries) EndLiveCall(ctx context.Context, arg EndLiveCallParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endLiveCall, arg.EndedAt, arg.Frames, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ensureGroup = `-- name: EnsureGroup :one

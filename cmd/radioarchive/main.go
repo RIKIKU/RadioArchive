@@ -50,6 +50,12 @@
 //	                METRICS_TOKEN_FILE naming a file holding it. Unset, /metrics
 //	                answers 404. The reverse proxy denies /metrics
 //	                (docs/deploy.md); Alloy scrapes it from inside
+//	OTLP_LOGS_ENDPOINT  where each call's reception record goes (R128, ADR 0073):
+//	                an OTLP/HTTP logs URL, such as http://alloy:4319/v1/logs (the
+//	                monitoring snippet's receiver). Unset, none is sent
+//	GRAFANA_URL     the monitoring stack's Grafana, such as https://grafana.example.org:
+//	                admins' calls link to their reception there. Unset, no link
+//	GRAFANA_LOKI_DATASOURCE  the UID of that Grafana's Loki data source (default loki)
 //
 // Backups (SPEC.md R89, ADR 0041), by the backup service:
 //
@@ -103,6 +109,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -114,6 +121,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/backup"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/limits"
+	"github.com/RIKIKU/RadioArchive/internal/otlplog"
 	"github.com/RIKIKU/RadioArchive/internal/public"
 	"github.com/RIKIKU/RadioArchive/internal/retention"
 	"github.com/RIKIKU/RadioArchive/internal/server"
@@ -219,6 +227,18 @@ func serve(log *slog.Logger) error {
 	// will be deleted (ADR 0018).
 	g := gate.New(st, recordingsDir(), log, gate.WithRetention(job))
 	go g.Live().Run(ctx)
+	// Each call's reception record (R128, ADR 0073), when there's somewhere
+	// to send it.
+	reception, err := receptionFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	var receptionLog server.ReceptionLog
+	if reception != nil {
+		go reception.Run(ctx)
+		receptionLog = reception
+		log.Info("calls' reception records are sent over OTLP (OTLP_LOGS_ENDPOINT)")
+	}
 	rs, err := server.NewRecorders(st, log, server.RecordersConfig{
 		RecordingsDir: recordingsDir(),
 		Live:          g.Live(),
@@ -227,7 +247,8 @@ func serve(log *slog.Logger) error {
 		Notice:      g.Live(),
 		NoticeAfter: noticeAfter,
 		// A quiet talkgroup comes back at its first call (R117).
-		Heard: g,
+		Heard:     g,
+		Reception: receptionLog,
 	})
 	if err != nil {
 		return err
@@ -249,6 +270,7 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	ops.reception = reception
 	if ops.metricsToken == "" {
 		log.Info("metrics are off: METRICS_TOKEN isn't set, so /metrics answers 404")
 	}
@@ -328,6 +350,12 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		admin.WithUpgrade(ops.upgrade)
 		reg.Add(ops.upgrade)
 	}
+	if ops.reception != nil {
+		reg.Add(ops.reception)
+	}
+	if ops.grafana.URL != "" {
+		admin.WithGrafana(ops.grafana)
+	}
 	return server.New(st, log, server.WithRecorders(rs), server.WithPublic(public.New(g, log, public.WithLocation(deploymentZone()),
 		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName))),
 		server.WithAccount(acc), server.WithAdmin(admin), server.WithApp(web.New().Combined(ops.combined).AppLinks(ops.appLinks)),
@@ -346,6 +374,47 @@ type operations struct {
 	upgrade      *upgrade.Reader
 	combined     web.Combined
 	appLinks     []web.AppLink
+	// reception sends each call's reception record (ADR 0073); grafana is
+	// where admins' calls link to it.
+	reception *otlplog.Exporter
+	grafana   server.Grafana
+}
+
+// receptionFromEnv is the exporter for OTLP_LOGS_ENDPOINT (R128, ADR 0073):
+// nil, and nothing sent, when it's unset.
+func receptionFromEnv(getenv func(string) string) (*otlplog.Exporter, error) {
+	endpoint := strings.TrimSpace(getenv("OTLP_LOGS_ENDPOINT"))
+	if endpoint == "" {
+		return nil, nil
+	}
+	e, err := otlplog.New(otlplog.Config{Endpoint: endpoint, Service: telemetry.ReceptionService, Metric: telemetry.ReceptionRecords})
+	if err != nil {
+		return nil, fmt.Errorf("OTLP_LOGS_ENDPOINT: %w", err)
+	}
+	return e, nil
+}
+
+// grafanaFromEnv is GRAFANA_URL and GRAFANA_LOKI_DATASOURCE (ADR 0073): the
+// URL with no trailing slash, or none, and no link, when it's unset.
+func grafanaFromEnv(getenv func(string) string) (server.Grafana, error) {
+	raw := strings.TrimSpace(getenv("GRAFANA_URL"))
+	if raw == "" {
+		return server.Grafana{}, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return server.Grafana{}, fmt.Errorf("GRAFANA_URL: %q isn't an http or https URL with no query, like https://grafana.example.org", raw)
+	}
+	loki := strings.TrimSpace(getenv("GRAFANA_LOKI_DATASOURCE"))
+	if loki == "" {
+		loki = "loki"
+	}
+	if len(loki) > 40 || strings.ContainsFunc(loki, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}) {
+		return server.Grafana{}, fmt.Errorf("GRAFANA_LOKI_DATASOURCE: %q isn't a Grafana data source UID (letters, digits, - and _)", loki)
+	}
+	return server.Grafana{URL: strings.TrimRight(raw, "/"), LokiDatasource: loki}, nil
 }
 
 // operationsFromEnv reads METRICS_TOKEN (or its file), BACKUP_STATUS_FILE,
@@ -364,7 +433,11 @@ func operationsFromEnv(getenv func(string) string) (operations, error) {
 	if err != nil {
 		return operations{}, err
 	}
-	ops := operations{metricsToken: mt, exportDir: getenv("SETUP_EXPORT_DIR"), combined: cb, appLinks: al}
+	gf, err := grafanaFromEnv(getenv)
+	if err != nil {
+		return operations{}, err
+	}
+	ops := operations{metricsToken: mt, exportDir: getenv("SETUP_EXPORT_DIR"), combined: cb, appLinks: al, grafana: gf}
 	if f := getenv("BACKUP_STATUS_FILE"); f != "" {
 		ops.backup = backup.New(f, nil)
 	}

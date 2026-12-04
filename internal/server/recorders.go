@@ -69,6 +69,9 @@ type RecordersConfig struct {
 	// public, so a quiet one comes back at once (R117). The gate is the
 	// one in the binary. Optional.
 	Heard HeardSink
+	// Reception takes each admitted call's reception record (R128; ADR
+	// 0073). Optional: with none, nothing is sent.
+	Reception ReceptionLog
 }
 
 // HeardSink is told of talkgroups heard publicly.

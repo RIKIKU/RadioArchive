@@ -45,6 +45,25 @@ type Me struct {
 	Role  string `json:"role"`
 	// Via is "browser" or "module".
 	Via string `json:"via"`
+	// Grafana is the monitoring stack's Grafana, where an admin's call
+	// links to its reception record (ADR 0073). Absent when GRAFANA_URL
+	// isn't set. Only admins are told where it is.
+	Grafana *Grafana `json:"grafana,omitempty"`
+}
+
+// Grafana is the monitoring stack's Grafana (GRAFANA_URL, ADR 0073): its
+// URL, with no trailing slash, and its Loki data source's UID
+// (GRAFANA_LOKI_DATASOURCE).
+type Grafana struct {
+	URL            string `json:"url"`
+	LokiDatasource string `json:"loki_datasource"`
+}
+
+// WithGrafana tells admins where the monitoring stack's Grafana is, for
+// their calls' links to their reception (ADR 0073).
+func (a *Admin) WithGrafana(g Grafana) *Admin {
+	a.grafana = g
+	return a
 }
 
 func (a *Admin) me(r *http.Request, _ string) (int, any, error) {
@@ -52,7 +71,12 @@ func (a *Admin) me(r *http.Request, _ string) (int, any, error) {
 	if !ok {
 		return 0, nil, errors.New("me: no admin in the request")
 	}
-	return http.StatusOK, Me{ID: adm.Subject, Name: adm.Name, Email: adm.Email, Role: store.RoleAdmin, Via: adm.Via}, nil
+	me := Me{ID: adm.Subject, Name: adm.Name, Email: adm.Email, Role: store.RoleAdmin, Via: adm.Via}
+	if a.grafana.URL != "" {
+		g := a.grafana
+		me.Grafana = &g
+	}
+	return http.StatusOK, me, nil
 }
 
 func (a *Admin) listAccounts(r *http.Request, _ string) (int, any, error) {

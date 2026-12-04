@@ -491,7 +491,7 @@ SET patched_talkgroups = CASE WHEN recording_path IS NULL
 WHERE id = sqlc.arg(id)
 RETURNING call_state(system_id, talkgroup, patched_talkgroups)::talkgroup_state AS state;
 
--- name: EndLiveCall :exec
+-- name: EndLiveCall :execrows
 -- The recording's end time wins over the live one.
 UPDATE calls
 SET ended_at = CASE WHEN recording_path IS NULL THEN sqlc.arg(ended_at) ELSE ended_at END,

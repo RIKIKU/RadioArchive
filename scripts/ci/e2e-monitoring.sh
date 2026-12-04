@@ -7,6 +7,8 @@
 #   - every RadioArchive rule is provisioned, and evaluates without error;
 #   - Prometheus has the API's metrics, scraped with the token;
 #   - the three dashboards load, and every panel's query runs;
+#   - a call's reception record sent to the snippet's own OTLP receiver
+#     reaches Loki with its seven fields and nothing more (ADR 0073);
 #   - "Recorder disconnected" fires once a recorder's client has been gone
 #     for 2 minutes, and clears when it's back.
 #
@@ -115,6 +117,49 @@ for d in deploy/monitoring/dashboards.d/RadioArchive/*.json; do
 	done
 done
 echo "ok: the dashboards load and every panel's query runs"
+
+# ── A call's reception record reaches Loki (R128; ADR 0073) ────────────────
+# Sent as the API sends one, to the snippet's own receiver (alloy:4319 on the
+# monitoring network, published nowhere), with an extra resource attribute
+# and an extra record attribute that the snippet's allowlist must drop. Then
+# Loki, through Grafana, finds it by the query an admin's link asks.
+call_id=$(cat /proc/sys/kernel/random/uuid)
+now_ns=$(date +%s)000000000
+record=$(jq -cn --arg id "$call_id" --arg t "$now_ns" '{resourceLogs: [{
+	resource: {attributes: [{key: "service.name", value: {stringValue: "radioarchive"}}, {key: "host.name", value: {stringValue: "e2e-extra"}}]},
+	scopeLogs: [{scope: {name: "radioarchive"}, logRecords: [{timeUnixNano: $t, observedTimeUnixNano: $t, severityNumber: 9, severityText: "INFO",
+		body: {stringValue: "call reception"}, attributes: [
+			{key: "radioarchive.call_id", value: {stringValue: $id}},
+			{key: "radioarchive.recorder", value: {stringValue: "e2e-monitoring"}},
+			{key: "radioarchive.short_name", value: {stringValue: "ex"}},
+			{key: "radioarchive.decode_errors", value: {intValue: "12"}},
+			{key: "radioarchive.spikes", value: {intValue: "0"}},
+			{key: "radioarchive.audio_ms", value: {intValue: "9000"}},
+			{key: "radioarchive.freq_error_hz", value: {intValue: "-110"}},
+			{key: "radioarchive.extra", value: {stringValue: "dropped"}}]}]}]}]}')
+code=$(docker run --rm --network monitoring curlimages/curl:8.17.0 -s -o /dev/null -w '%{http_code}' \
+	-H 'Content-Type: application/json' --data "$record" http://alloy:4319/v1/logs)
+[ "$code" = 200 ] || fail "the snippet's OTLP receiver answered $code"
+lq() {
+	curl -fsS -u "admin:$password" -G "http://$grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range" \
+		--data-urlencode "query={service_name=\"radioarchive\"} | radioarchive_call_id=\"$call_id\"" \
+		--data-urlencode "start=$(($(date +%s) - 600))000000000" --data-urlencode "end=$(($(date +%s) + 60))000000000"
+}
+i=0
+until [ "$(lq | jq -r '.data.result | length')" = 1 ]; do
+	i=$((i + 1))
+	[ "$i" -le 60 ] || fail "Loki never had the reception record: $(lq | head -c 400)"
+	sleep 2
+done
+stream=$(lq | jq -c '.data.result[0].stream')
+for kv in "radioarchive_call_id=$call_id" radioarchive_recorder=e2e-monitoring radioarchive_short_name=ex radioarchive_decode_errors=12 \
+	radioarchive_spikes=0 radioarchive_audio_ms=9000 radioarchive_freq_error_hz=-110; do
+	[ "$(echo "$stream" | jq -r --arg k "${kv%%=*}" '.[$k] // empty')" = "${kv#*=}" ] || fail "the record in Loki has no ${kv}: $stream"
+done
+for k in radioarchive_extra host_name; do
+	[ -z "$(echo "$stream" | jq -r --arg k "$k" '.[$k] // empty')" ] || fail "the allowlist kept $k: $stream"
+done
+echo "ok: a reception record reaches Loki through the snippet, with its seven fields and nothing more"
 
 # ── "Recorder disconnected" fires and clears ───────────────────────────────
 name="e2e-monitoring-$(date +%s)"

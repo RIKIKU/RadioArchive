@@ -21,12 +21,16 @@
 	// - Below the card: recent calls on its talkgroup from its start, oldest
 	//   first, so the list opens at the call (ADR 0016). Play from here
 	//   waits on #75's open question 3 (#92).
+	// - For an admin, where the deployment names its Grafana, an ended
+	//   call's card links to its reception record there (R128; ADR 0073).
+	//   Listeners see nothing of it.
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { Icon } from 'archiveux/components';
 	import RecentList from '#lib/recent/RecentList.svelte';
 	import ShareButton from '#lib/share/ShareButton.svelte';
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
+	import ReceptionLink from '#lib/call/ReceptionLink.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
 	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
@@ -249,6 +253,10 @@
 			</p>
 		{:else if !call.recording}
 			<p class="note" role="status">The call has ended. Its recording is on its way.</p>
+		{/if}
+		{#if !call.in_progress}
+			<!-- For admins only, where Grafana is named (ADR 0073). -->
+			<ReceptionLink callId={call.id} startedAt={call.started_at} durationMs={call.duration_ms ?? 0} />
 		{/if}
 	</article>
 
