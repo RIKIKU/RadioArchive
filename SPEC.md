@@ -110,7 +110,7 @@ Decided in [What does adding a second recorder take?](https://github.com/RIKIKU/
 - **R12. Attachments.** An admin attaches each **recorder + `shortName`** pair to exactly one system (web admin and admin API; audited). Two recorders on one network attach to the same system and share its lists. A change affects only future calls. Calls from a pair that isn't attached are rejected and counted per pair ("North hill / `metro`: 312 calls rejected, not attached to a system").
 - **R13. Overlap.** Keeping two recorders' coverage apart is the admin's job, in trunk-recorder's config. The server stores both copies and never blocks or merges them. The Recorders page warns about overlapping calls on the same system and talkgroup from two recorders ("North hill and South ridge both recorded TG 1203: 47 overlapping calls in the last 24 h").
 - **R14. Noticing a recorder that has stopped.** Three signals per recorder:
-  1. **Disconnected:** its client's connection has dropped.
+  1. **Disconnected:** its client's connection has dropped. A connection that sends nothing for 30 s, six of the client's heartbeats, counts as dropped and is closed ([ADR 0072](docs/adr/0072-a-silent-live-socket-is-closed.md)).
   2. **Deaf or down:** no heartbeat (trunk-recorder down), or a decode rate near 0 for an attached system (control channel lost).
   3. **Quiet:** no calls for N minutes, an optional per-recorder threshold, off by default.
   The **Recorders** page shows each recorder's state (connected, last connected, last call, client version and whether it's out of date, decode rate per attached system) with a warning badge when any signal trips. The same values are metrics (R90).

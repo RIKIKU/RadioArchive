@@ -28,6 +28,14 @@ const (
 	policyViolation = websocket.StatusPolicyViolation         // 1008
 )
 
+// DefaultHeartbeatWindow is how long a recorder's live socket may send
+// nothing before the server closes it as dead (ADR 0072): six of the
+// client's 5 s heartbeats (ADR 0002), which it sends whether or not it has
+// calls. A socket whose client vanished without a close or a reset would
+// otherwise stay open, and its recorder connected, for as long as TCP
+// takes to notice, if it ever does.
+const DefaultHeartbeatWindow = 30 * time.Second
+
 func dbKeyCheck(rec store.Recorder) db.RecorderKeyIsCurrentParams {
 	return db.RecorderKeyIsCurrentParams{ID: rec.ID, KeyHash: rec.KeyHash}
 }
@@ -111,6 +119,14 @@ func (rs *Recorders) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.readLoop(ctx)
 	s.flushFrames(context.WithoutCancel(ctx))
+	if errors.Is(err, errSilent) {
+		// Most likely half-open: the client's side went without a close or
+		// a reset. Closing it makes the recorder disconnected (R14).
+		rs.Stat.SilentCloses.Add(1)
+		s.log.Warn("closing a recorder connection that has sent nothing for " + rs.cfg.HeartbeatWindow.String())
+		s.close(policyViolation, "no heartbeat")
+		return
+	}
 	var ce *closeError
 	if errors.As(err, &ce) {
 		if ce.code == websocket.StatusInternalError {
@@ -126,36 +142,59 @@ func (rs *Recorders) serveLive(w http.ResponseWriter, r *http.Request) {
 	s.close(websocket.StatusNormalClosure, "")
 }
 
+// errSilent ends the read loop of a socket that has sent nothing for the
+// heartbeat window (ADR 0072).
+var errSilent = errors.New("no message for the heartbeat window")
+
+// readLoop reads messages until the socket ends. Each message must start
+// arriving, and be read whole, within the heartbeat window of the last
+// one; if not, the socket is taken as dead and closed (errSilent). Its
+// events are handled on ctx, not the window's.
 func (s *session) readLoop(ctx context.Context) error {
 	for {
-		typ, rd, err := s.conn.Reader(ctx)
+		rctx, cancel := context.WithTimeout(ctx, s.rs.cfg.HeartbeatWindow)
+		err := s.readOne(ctx, rctx)
+		silent := errors.Is(rctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+		cancel()
+		var ce *closeError
+		switch {
+		case err == nil:
+		case silent && !errors.As(err, &ce):
+			return errSilent
+		default:
+			return err
+		}
+	}
+}
+
+// readOne reads one message on rctx and handles it on ctx.
+func (s *session) readOne(ctx, rctx context.Context) error {
+	typ, rd, err := s.conn.Reader(rctx)
+	if err != nil {
+		return err
+	}
+	switch typ {
+	case websocket.MessageText:
+		b, err := io.ReadAll(io.LimitReader(rd, cp.MaxTextMessage+1))
 		if err != nil {
 			return err
 		}
-		switch typ {
-		case websocket.MessageText:
-			b, err := io.ReadAll(io.LimitReader(rd, cp.MaxTextMessage+1))
-			if err != nil {
-				return err
-			}
-			if len(b) > cp.MaxTextMessage {
-				return protoErr(policyViolation, "text message over %d bytes", cp.MaxTextMessage)
-			}
-			if err := s.text(ctx, b); err != nil {
-				return err
-			}
-		case websocket.MessageBinary:
-			b, err := io.ReadAll(io.LimitReader(rd, cp.FrameHeaderSize+cp.MaxOpusPacket+1))
-			if err != nil {
-				return err
-			}
-			if err := s.binary(b); err != nil {
-				return err
-			}
-			// Drain anything past the limit (an oversized packet has failed above).
-			_, _ = io.Copy(io.Discard, rd)
+		if len(b) > cp.MaxTextMessage {
+			return protoErr(policyViolation, "text message over %d bytes", cp.MaxTextMessage)
 		}
+		return s.text(ctx, b)
+	case websocket.MessageBinary:
+		b, err := io.ReadAll(io.LimitReader(rd, cp.FrameHeaderSize+cp.MaxOpusPacket+1))
+		if err != nil {
+			return err
+		}
+		if err := s.binary(b); err != nil {
+			return err
+		}
+		// Drain anything past the limit (an oversized packet has failed above).
+		_, _ = io.Copy(io.Discard, rd)
 	}
+	return nil
 }
 
 func (s *session) binary(b []byte) error {
