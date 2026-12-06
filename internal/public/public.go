@@ -77,6 +77,8 @@ type API struct {
 	// pagerURL and pagerName are PagerArchive's address and name beside
 	// it (R102); both empty standalone.
 	pagerURL, pagerName string
+	// livePing is how often each listener's socket is pinged (ADR 0074).
+	livePing time.Duration
 }
 
 // Option configures the public API.
@@ -100,9 +102,20 @@ func WithPagerArchive(url, name string) Option {
 	}
 }
 
+// WithLivePing sets how often each listener's socket is pinged (LIVE_PING;
+// default DefaultLivePing). A listener closes a socket it has heard
+// nothing on for 1.5 times this (ADR 0074). Tests shorten it.
+func WithLivePing(d time.Duration) Option {
+	return func(a *API) {
+		if d > 0 {
+			a.livePing = d
+		}
+	}
+}
+
 // New returns the public API, reading through g.
 func New(g *gate.Gate, log *slog.Logger, opts ...Option) *API {
-	a := &API{g: g, log: log, loc: time.Local}
+	a := &API{g: g, log: log, loc: time.Local, livePing: DefaultLivePing}
 	for _, o := range opts {
 		o(a)
 	}

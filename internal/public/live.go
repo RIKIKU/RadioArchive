@@ -32,12 +32,24 @@ const (
 	// liveWriteTimeout closes a listener that takes this long to take one
 	// message.
 	liveWriteTimeout = 10 * time.Second
-	// livePing keeps idle sockets open through proxies.
-	livePing = 30 * time.Second
+	// DefaultLivePing is how often the server pings each listener
+	// (LIVE_PING): a WebSocket ping, which keeps idle sockets open through
+	// proxies and finds a listener gone silent, and a ping message, by
+	// which the listener finds a server gone silent (ADR 0074).
+	DefaultLivePing = 30 * time.Second
 )
 
 // TypeSet is the listener's message naming its listening set.
 const TypeSet = "set"
+
+// TypePing is the server's ping message, {"type": "ping"}, sent every
+// DefaultLivePing (the welcome's ping_ms) whether or not anything else has
+// been: a listener that hears nothing for longer knows the socket has gone
+// silent (ADR 0074). Clients that don't know it ignore it, as they do any
+// type they don't know (ADR 0007).
+const TypePing = "ping"
+
+var pingMessage = []byte(`{"type":"` + TypePing + `"}`)
 
 // SetMessage is the listener's listening set (ADR 0007):
 //
@@ -106,8 +118,11 @@ func (a *API) live(w http.ResponseWriter, r *http.Request) {
 	// socket, as a broken client's would be.
 	closing := make(chan closeReason, 1)
 	go func() { closing <- readSets(ctx, conn, sub) }()
+	// The protocol's ping finds a listener gone silent, whose pong never
+	// comes; the browser can't see it, so the ping message below is what a
+	// listener times the server's silence by (ADR 0074).
 	go func() {
-		t := time.NewTicker(livePing)
+		t := time.NewTicker(a.livePing)
 		defer t.Stop()
 		for {
 			select {
@@ -125,11 +140,17 @@ func (a *API) live(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	if write(ctx, conn, websocket.MessageText, sub.Welcome()) != nil {
+	if write(ctx, conn, websocket.MessageText, sub.Welcome(a.livePing)) != nil {
 		return
 	}
+	ping := time.NewTicker(a.livePing)
+	defer ping.Stop()
 	for {
 		select {
+		case <-ping.C:
+			if write(ctx, conn, websocket.MessageText, pingMessage) != nil {
+				return
+			}
 		case m := <-sub.Messages():
 			typ := websocket.MessageText
 			if m.Binary {

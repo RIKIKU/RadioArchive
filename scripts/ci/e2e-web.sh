@@ -143,8 +143,10 @@ JSON
 # page's tests show its times are TZ's (section 13). Every test comes from
 # 127.0.0.1, so the heavy-use limits are raised (SPEC.md section 6.11, ADR
 # 0036). A made-up Grafana, so an admin's call links to its reception there
-# (ADR 0073); nothing is ever fetched from it.
-TZ=Australia/Melbourne DATABASE_URL=$DATABASE_URL LISTEN_ADDR="127.0.0.1:$port" RECORDINGS_DIR="$tmp/recordings" RECORDER_NOTICE_AFTER=3s \
+# (ADR 0073); nothing is ever fetched from it. Listeners' sockets are
+# pinged every 4 s, not 30 s, so the live feed's silence tests (issue #241,
+# ADR 0074) wait 6 s for a silent socket, not 45 s.
+TZ=Australia/Melbourne DATABASE_URL=$DATABASE_URL LISTEN_ADDR="127.0.0.1:$port" RECORDINGS_DIR="$tmp/recordings" RECORDER_NOTICE_AFTER=3s LIVE_PING=4s \
 	LIMIT_REQUESTS=100000 LIMIT_PLAYBACK=100000 LIMIT_LIVE_PER_CLIENT=100000 LIMIT_LIVE_TOTAL=100000 \
 	LIMIT_ZIPS_PER_CLIENT=100000 LIMIT_ZIPS_TOTAL=100000 LIMIT_ZIP_SPEED=100000 LIMIT_ZIP_SPEED_TOTAL=100000 \
 	APP_URL="http://127.0.0.1:$port" AUTHENTIK_URL="http://127.0.0.1:$akport" OIDC_CLIENT_SECRET="$secret" INITIAL_ADMIN_EMAIL="$admin_email" \

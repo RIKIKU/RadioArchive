@@ -36,6 +36,7 @@ type liveMsg struct {
 	Type        string `json:"type"`
 	EventID     int64  `json:"event_id"`
 	LastEventID int64  `json:"last_event_id"`
+	PingMS      int64  `json:"ping_ms"`
 	CallID      string `json:"call_id"`
 	Complete    bool   `json:"complete"`
 	Talkgroup   struct {
@@ -895,4 +896,46 @@ func (e *env) get(t *testing.T, path string) (int, []byte) {
 	req, _ := http.NewRequest("GET", e.srv.URL+path, nil)
 	a := do(t, req)
 	return a.status, a.body
+}
+
+// ADR 0074 (issue #241): the welcome says how often the socket is pinged,
+// 30 s by default, and a listener that hears nothing else still gets a ping
+// message that often, so it can tell a quiet socket from one gone silent.
+// Before a set and after one: pings aren't by listening set.
+func TestIntegrationLivePings(t *testing.T) {
+	e := newEnv(t)
+	if w := e.listen(t, nil, nil).welcome; w.PingMS != 30_000 {
+		t.Errorf("by default, the welcome's ping_ms = %d, want 30000", w.PingMS)
+	}
+	log := slog.New(slog.DiscardHandler)
+	srv := httptest.NewServer(server.New(e.st, log, server.WithPublic(public.New(e.gate, log, public.WithLivePing(200*time.Millisecond)))))
+	t.Cleanup(srv.Close)
+	e.srv = srv
+	for _, set := range [][]any{nil, {1001}} {
+		l := e.listen(t, set, nil)
+		if l.welcome.PingMS != 200 {
+			t.Fatalf("welcome's ping_ms = %d, want 200", l.welcome.PingMS)
+		}
+		time.Sleep(1100 * time.Millisecond)
+		var at []time.Time
+		for _, m := range l.all() {
+			if !m.Binary && m.Type == public.TypePing {
+				if string(m.Raw) != `{"type":"ping"}` {
+					t.Errorf("ping = %s", m.Raw)
+				}
+				at = append(at, m.At)
+			}
+		}
+		if len(at) < 4 {
+			t.Fatalf("set %v: %d pings in 1.1 s at 200 ms; got %s", set, len(at), l.summary())
+		}
+		for i := 1; i < len(at); i++ {
+			if gap := at[i].Sub(at[i-1]); gap > 600*time.Millisecond {
+				t.Errorf("set %v: %v between pings", set, gap)
+			}
+		}
+		if err := l.closedWith(); err != nil {
+			t.Errorf("set %v: the socket closed: %v", set, err)
+		}
+	}
 }

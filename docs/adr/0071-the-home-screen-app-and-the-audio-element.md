@@ -98,10 +98,10 @@ The metadata follows the call being replayed, else the call playing, named as th
 
 ## Does the live feed come back by itself?
 
-Yes, by the code and by test. `LiveFeed` (web/src/lib/live/feed.ts) opens a new socket after any close it didn't ask for, after 0.5 s doubling to 10 s with jitter, and resumes from the last event ID (R37); a socket that closes before it opens asks whether it was refused over a limit and waits as told, else retries the same way; the server pings every 30 s, which keeps idle sockets open through proxies. `playback.spec.ts` drops the socket once and checks the resume, and now also makes the next two tries fail to connect at all and checks that the fourth gets in and the next call plays, with no press. Two limits remain:
+Yes, by the code and by test. `LiveFeed` (web/src/lib/live/feed.ts) opens a new socket after any close it didn't ask for, after 0.5 s doubling to 10 s with jitter, and resumes from the last event ID (R37); a socket that closes before it opens asks whether it was refused over a limit and waits as told, else retries the same way; the server pings every 30 s, which keeps idle sockets open through proxies. `playback.spec.ts` drops the socket once and checks the resume, and now also makes the next two tries fail to connect at all and checks that the fourth gets in and the next call plays, with no press. One limit remains:
 
-- A connection that dies silently (no close: a network change behind a locked phone) is noticed only when the browser's own TCP gives up; the feed has no timeout of its own on the server's silence.
-- A `new WebSocket()` that throws (it does for a URL the page's CSP or the browser's blocked ports refuse, which the feed's own same-origin URL never is) ends the retries. Found while writing the test; not a path a listener can reach.
+- ~~A connection that dies silently (no close: a network change behind a locked phone) is noticed only when the browser's own TCP gives up; the feed has no timeout of its own on the server's silence.~~ Since [ADR 0074](0074-a-silent-listener-socket-is-dropped-by-the-listener.md): the server sends a ping message every 30 s, and the feed drops a socket silent for 45 s, or at once when the browser comes back online or the page to the front.
+- ~~A `new WebSocket()` that throws (it does for a URL the page's CSP or the browser's blocked ports refuse, which the feed's own same-origin URL never is) ends the retries.~~ Since ADR 0074 it's a failed try, and the retries go on.
 - If iOS freezes the page, nothing runs until it's thawed; the reconnect happens then. With the element carrying audio the page wasn't frozen in the tester's runs.
 
 A real locked-phone test with the tester is still to come.

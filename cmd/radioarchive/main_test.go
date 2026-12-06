@@ -43,6 +43,21 @@ func TestRetentionSettings(t *testing.T) {
 	}
 }
 
+// TestLivePing: LIVE_PING defaults to 30 s (ADR 0074), and one that isn't a
+// duration of at least a second stops the server at start.
+func TestLivePing(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": 30 * time.Second, "3s": 3 * time.Second} {
+		if got, err := livePingFromEnv(environ{"LIVE_PING": v}.get); err != nil || got != want {
+			t.Errorf("LIVE_PING=%q: %v, %v; want %v", v, got, err, want)
+		}
+	}
+	for _, v := range []string{"30", "0s", "500ms", "-1m", "often"} {
+		if _, err := livePingFromEnv(environ{"LIVE_PING": v}.get); err == nil || !strings.Contains(err.Error(), "LIVE_PING") {
+			t.Errorf("LIVE_PING=%q: %v, want an error naming it", v, err)
+		}
+	}
+}
+
 // TestRecorderNoticeAfter: RECORDER_NOTICE_AFTER defaults to 2 min (R15),
 // and a bad one stops the server at start.
 func TestRecorderNoticeAfter(t *testing.T) {

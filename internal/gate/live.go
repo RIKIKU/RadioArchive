@@ -754,7 +754,8 @@ type Subscription struct {
 	c       chan Message
 	done    chan struct{}
 	dropped atomic.Uint64
-	welcome []byte
+	// welcomeID is the latest event when the listener subscribed.
+	welcomeID int64
 
 	// Guarded by l.mu.
 	any       map[int32]bool
@@ -776,14 +777,19 @@ func (l *Live) Subscribe() *Subscription {
 		s.event(recorderNoticeOn)
 	}
 	l.mu.Unlock()
-	s.welcome, _ = json.Marshal(welcome{Type: TypeWelcome, Protocol: LiveProtocol, LastEventID: last})
+	s.welcomeID = last
 	return s
 }
 
 // Welcome is the listener's first message. Its last event ID is the
 // latest event when the listener subscribed, so a listener has one to
-// resume from even before its first event.
-func (s *Subscription) Welcome() []byte { return s.welcome }
+// resume from even before its first event. ping is how often the socket
+// sends the listener a ping (ADR 0074), by which it can tell a socket gone
+// silent.
+func (s *Subscription) Welcome(ping time.Duration) []byte {
+	b, _ := json.Marshal(welcome{Type: TypeWelcome, Protocol: LiveProtocol, LastEventID: s.welcomeID, PingMS: ping.Milliseconds()})
+	return b
+}
 
 // Messages are the listener's messages, in order.
 func (s *Subscription) Messages() <-chan Message { return s.c }
@@ -1007,6 +1013,7 @@ type welcome struct {
 	Type        string `json:"type"`
 	Protocol    int    `json:"protocol"`
 	LastEventID int64  `json:"last_event_id"`
+	PingMS      int64  `json:"ping_ms,omitempty"`
 }
 
 func nonEmpty(s string) *string {

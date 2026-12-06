@@ -14,7 +14,7 @@ Each listener opens one WebSocket, `GET /api/v1/live`, with no sign-in, and send
 |---|---|
 | **Route** | `GET /api/v1/live`, a WebSocket, no sign-in, in `internal/public`, reading only through `internal/gate` (ADR 0004). No compression |
 | **Listener → server** | Text JSON. `{"type": "set", "talkgroups": [{"id": 1001}, {"system": 2, "id": 1001}], "last_event_id": N}`. Unknown types are ignored |
-| **Server → listener, text** | `welcome`, `listening`, `call_start`, `transmission`, `call_end`, `call_withdrawn`, `call_delayed`, `replay`, `notice` |
+| **Server → listener, text** | `welcome`, `listening`, `call_start`, `transmission`, `call_end`, `call_withdrawn`, `call_delayed`, `replay`, `notice`; since [ADR 0074](0074-a-silent-listener-socket-is-dropped-by-the-listener.md), `ping` |
 | **Server → listener, binary** | One Opus frame: a 24-byte header (kind, call ID, frame number) then the packet as the recorder client sent it |
 | **Event IDs** | Integers, rising: the server's start time in microseconds, plus one per event. Below 2^53, so a JavaScript number holds one exactly |
 | **Resuming** | `last_event_id` in the first `set`: the events after it from the last 5 minutes, then `{"type": "replay", "complete": bool}`. Frames are never replayed |
@@ -42,7 +42,7 @@ When a set newly names a call that is live, the listener is sent that call's `ca
 
 ## Server → listener
 
-**Welcome**, first: `{"type": "welcome", "protocol": 1, "last_event_id": N}`. `last_event_id` is the latest event when the socket opened, so a client has an ID to resume from before its first event.
+**Welcome**, first: `{"type": "welcome", "protocol": 1, "last_event_id": N}`. `last_event_id` is the latest event when the socket opened, so a client has an ID to resume from before its first event. Since [ADR 0074](0074-a-silent-listener-socket-is-dropped-by-the-listener.md) it also carries `ping_ms`, how often the server sends `{"type": "ping"}` (30,000 by default), by which a client finds a socket gone silent.
 
 **Call events** share one shape (R36, R76). Times are UTC, ISO 8601 with milliseconds.
 
@@ -122,7 +122,7 @@ The recorder endpoint calls the live feed on its own goroutine, and the live fee
 
 - At 768 messages waiting, frames are dropped and counted (`LiveCounters.FramesDropped`, and per listener). That's about 15 s of one call's audio: a listener that far behind wouldn't hear them live anyway.
 - The remaining room is for events. An event that doesn't fit closes the socket with `1013` (try again later), counted (`SlowClosed`); the client reconnects and resumes by its last event ID.
-- A write that takes 10 s closes the socket. A ping every 30 s keeps idle sockets open through proxies (R85).
+- A write that takes 10 s closes the socket. A ping every 30 s keeps idle sockets open through proxies (R85). Since [ADR 0074](0074-a-silent-listener-socket-is-dropped-by-the-listener.md) a `ping` message goes with it, which a browser, unlike the protocol's ping, can see.
 
 ## The gate stays the only way in
 
