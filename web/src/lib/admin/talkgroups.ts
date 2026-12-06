@@ -15,6 +15,8 @@ export interface TableRow {
 	id: number;
 	label: string;
 	name: string;
+	/** The name listeners see, when the fireground rule makes it differ from name: "FGD 540" (R130; ADR 0076). */
+	shown_name?: string;
 	tag: string | null;
 	groups: string[];
 	state: State;
@@ -102,7 +104,7 @@ export const titleOf = (t: { id: number; label: string; name: string }) => (t.na
 // Search and filters (R50, A23).
 
 export interface Filters {
-	/** Searched across ID, label and name, ignoring case. */
+	/** Searched across ID, label, name and the shown name (R130), ignoring case. */
 	q: string;
 	/** A system's ID, or '' for any. */
 	system: string;
@@ -138,7 +140,7 @@ export function filterRows(rows: TableRow[], f: Filters, now: number): TableRow[
 	const quiet = quietDaysOf(f.quietDays);
 	const system = f.system === '' ? undefined : Number(f.system);
 	return rows.filter((t) => {
-		if (q && !String(t.id).includes(q) && !t.label.toLowerCase().includes(q) && !t.name.toLowerCase().includes(q)) return false;
+		if (q && !String(t.id).includes(q) && !t.label.toLowerCase().includes(q) && !t.name.toLowerCase().includes(q) && !(t.shown_name ?? '').toLowerCase().includes(q)) return false;
 		if (system !== undefined && t.system_id !== system) return false;
 		if (f.group && !t.groups.includes(f.group)) return false;
 		if (f.tag && t.tag !== f.tag) return false;

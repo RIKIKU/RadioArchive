@@ -22,6 +22,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/backup"
+	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/recordings"
 	"github.com/RIKIKU/RadioArchive/internal/retention"
@@ -679,10 +680,16 @@ func (a *Admin) deleteSystem(r *http.Request, who string) (int, any, error) {
 // LED is its own LEDColour as each look and theme draws it (ADR 0062); it
 // isn't audited, since it follows from LEDColour.
 type Talkgroup struct {
-	SystemID          int64      `json:"system_id"`
-	ID                int32      `json:"id"`
-	Label             string     `json:"label"`
-	Name              string     `json:"name"`
+	SystemID int64  `json:"system_id"`
+	ID       int32  `json:"id"`
+	Label    string `json:"label"`
+	Name     string `json:"name"`
+	// ShownName is the name listeners see when the fireground rule makes
+	// it differ from Name (R130; ADR 0076): "FGD 540" for a talkgroup
+	// named "Fireground" with fireground channel 540. Left out otherwise.
+	// It isn't audited, since it follows from Name, Label and
+	// FiregroundChannel.
+	ShownName         string     `json:"shown_name,omitempty"`
 	Tag               *string    `json:"tag"`
 	Groups            []string   `json:"groups"`
 	State             string     `json:"state"`
@@ -715,11 +722,21 @@ func talkgroupOf(t db.GetTalkgroupRow) Talkgroup {
 	if groups == nil {
 		groups = []string{}
 	}
-	return Talkgroup{SystemID: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name, Tag: t.Tag,
+	return Talkgroup{SystemID: t.SystemID, ID: t.TalkgroupID, Label: t.Label, Name: t.Name,
+		ShownName: shownName(t.TalkgroupID, t.Name, t.Label, t.FiregroundChannel), Tag: t.Tag,
 		Groups: groups, State: string(t.State), Unreviewed: t.Unreviewed, DelayMinutes: t.DelayMinutes,
 		Alert: t.Alert, LEDColour: t.LedColour, LED: showLED(t.LedColour), SortOrder: t.SortOrder, FiregroundChannel: t.FiregroundChannel,
 		Type: t.Type, Frequency: t.Frequency, AlwaysShow: t.AlwaysShow, Region: t.Region, Artwork: t.Artwork,
 		CreatedAt: ts(t.CreatedAt), UpdatedAt: ts(t.UpdatedAt)}
+}
+
+// shownName is the name listeners see (gate.ShownName, R130) when the
+// fireground rule changes it, else "".
+func shownName(id int32, name, label string, fireground *int32) string {
+	if shown := gate.ShownName(id, name, label, fireground); shown != gate.ShownName(id, name, label, nil) {
+		return shown
+	}
+	return ""
 }
 
 func (a *Admin) listTalkgroups(r *http.Request, _ string) (int, any, error) {
@@ -1047,7 +1064,7 @@ func talkgroupThing(sys int64, tg int32) string { return fmt.Sprintf("%d/%d", sy
 
 // audited is the talkgroup as the audit log records it: without its times.
 func (t Talkgroup) audited() Talkgroup {
-	t.CreatedAt, t.UpdatedAt, t.LED = nil, nil, nil
+	t.CreatedAt, t.UpdatedAt, t.LED, t.ShownName = nil, nil, nil, ""
 	return t
 }
 

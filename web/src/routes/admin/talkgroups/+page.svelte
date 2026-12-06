@@ -111,7 +111,7 @@
 		{ key: 'id', label: 'TG', sortable: true, primary: true, custom: true, value: (r) => r.id },
 		...(several ? [{ key: 'system', label: 'System', sortable: true, value: (r: TableRow) => systemOf(r.system_id)?.label ?? String(r.system_id) }] : []),
 		{ key: 'label', label: 'Label', sortable: true, custom: true },
-		{ key: 'name', label: 'Name', sortable: true },
+		{ key: 'name', label: 'Name', sortable: true, custom: true },
 		{ key: 'tag', label: 'Tag', sortable: true, custom: true },
 		{ key: 'groups', label: 'Groups', sortable: true, custom: true, value: (r) => r.groups.join(', ') },
 		{ key: 'state', label: 'State', sortable: true, custom: true, value: (r) => stateOrder(r.state) * 2 + (r.unreviewed ? 1 : 0) },
@@ -315,6 +315,9 @@
 				{t.id}
 			{:else if c.key === 'label' || c.key === 'tag' || c.key === 'groups'}
 				<span class="words" class:groups={c.key === 'groups'}>{c.key === 'groups' ? t.groups.join(', ') : c.key === 'label' ? t.label : (t.tag ?? '')}</span>
+			{:else if c.key === 'name'}
+				<!-- The stored name, and the name listeners see when the fireground rule changes it (R130). -->
+				{t.name}{#if t.shown_name}<span class="shown-as">Shown as {t.shown_name}</span>{/if}
 			{:else if c.key === 'state'}
 				<span class="badges">
 					<StateBadge state={t.state === 'public' ? 'ok' : 'neutral'} text={stateWords[t.state]} />
@@ -441,6 +444,11 @@
 	.table-edge :global(thead th) {
 		white-space: normal;
 		overflow-wrap: normal;
+	}
+	.shown-as {
+		display: block;
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	.badges {
 		display: inline-flex;

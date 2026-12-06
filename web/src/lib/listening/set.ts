@@ -18,7 +18,7 @@ export interface Talkgroup {
 	system?: number;
 	id: number;
 	label: string;
-	/** What's shown (R24): the name, else the label, else the ID. */
+	/** What's shown (R24, R130): the name, else the label, else the ID, with a fireground channel number the name lacks ("FGD 540"). */
 	name: string;
 	tag: string;
 	groups: string[];
@@ -324,7 +324,8 @@ export function compareSets(ix: Index, offered: Entry[], current: Entry[]): Comp
 
 /**
  * Talkgroups matching a search (R42), as the server's search does (ADR
- * 0006): by name, label, tag or decimal ID, ignoring case; a talkgroup whose
+ * 0006): by name, label, tag or decimal ID, and "fireground <n>" for a
+ * fireground channel number (R130), ignoring case; a talkgroup whose
  * ID is the query first (ADR 0051), then those a field names exactly, then
  * those with a field or a word in it that starts
  * with the query, then those that contain it, each in the catalogue's
@@ -337,7 +338,7 @@ export function search(talkgroups: Talkgroup[], query: string): Talkgroup[] {
 	// on a list this big you mostly search by number or by name.
 	const ranks: Talkgroup[][] = [[], [], [], []];
 	for (const t of talkgroups) {
-		const fields = [t.name, t.label, t.tag, String(t.id)].map((f) => f.toLowerCase());
+		const fields = [t.name, t.label, t.tag, String(t.id), firegroundKey(t)].map((f) => f.toLowerCase());
 		if (String(t.id) === q) ranks[0].push(t);
 		else if (fields.some((f) => f === q)) ranks[1].push(t);
 		else if (fields.some((f) => f.startsWith(q) || f.split(/\s+/).some((w) => w.startsWith(q)))) ranks[2].push(t);
@@ -356,5 +357,14 @@ export function searchShown(ix: Index, query: string, includeQuiet = false): Tal
 	const found = search(ix.catalogue.talkgroups, query);
 	if (includeQuiet || !ix.quiet) return found;
 	const q = query.trim().toLowerCase();
-	return found.filter((t) => !t.quiet || String(t.id) === q || t.name.toLowerCase() === q || t.label.toLowerCase() === q);
+	return found.filter((t) => !t.quiet || String(t.id) === q || t.name.toLowerCase() === q || t.label.toLowerCase() === q || firegroundKey(t) === q);
 }
+
+/**
+ * What a talkgroup with a fireground channel number is also found by,
+ * "fireground 540", as the server's search finds it (R130; ADR 0076): its
+ * name may be shown as "FGD 540", and "Fireground" and the number still
+ * find it. '' for none.
+ */
+export const firegroundKey = (t: Pick<Talkgroup, 'fireground_channel'>): string =>
+	t.fireground_channel === null || t.fireground_channel === undefined ? '' : `fireground ${t.fireground_channel}`;
