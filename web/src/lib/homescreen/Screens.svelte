@@ -142,7 +142,7 @@
 	</div>
 	<div class="pager" bind:this={pager} onscroll={scrolled}>
 		{#each screens as s (s)}
-			<div class="screen" role="tabpanel" id="screen-{s}" aria-labelledby="screen-tab-{s}" data-screen={s} inert={s !== current}>
+			<div class="screen" role="tabpanel" id="screen-{s}" aria-labelledby="screen-tab-{s}" data-screen={s} inert={s !== current} aria-hidden={s !== current ? true : undefined}>
 				{@render panels[s]()}
 				<!-- Room at the foot for the feed's notices while one shows. -->
 				{#if room}<div class="room" aria-hidden="true" style:height="{room}px"></div>{/if}
