@@ -3,6 +3,13 @@
 // whenever the set changes, keeps the highest event ID it has seen, and
 // after a dropped connection opens a new one and resumes from that ID.
 // Message types it doesn't know are ignored.
+//
+// A socket can die without a close: a network change behind a locked phone,
+// or a proxy dropping it. The server sends a ping message at least every
+// ping_ms (its welcome says how often), so a socket that has heard nothing
+// for SILENCE_FACTOR times that is closed here and a new one opened, as
+// after a drop. The browser's online event, and the page becoming visible,
+// check at once, since a timer may not have run meanwhile (ADR 0074).
 
 import type { LiveTalkgroup } from './listening-set.ts';
 import type { LedLooks } from '../led.ts';
@@ -97,6 +104,19 @@ export function readFrame(buf: ArrayBuffer): { callId: string; seq: number; pack
 /** How long to wait before the n-th reconnect in a row: 0.5 s doubling to 10 s, with jitter. */
 const backoff = (n: number) => Math.min(10_000, 500 * 2 ** n) * (0.75 + Math.random() / 2);
 
+/**
+ * How many ping intervals of silence close a socket (ADR 0074): one and a
+ * half, so one late ping never does, and a dead socket is found within
+ * about 45 s at the server's 30 s.
+ */
+export const SILENCE_FACTOR = 1.5;
+/**
+ * The server's ping interval until its welcome says (ADR 0007, 0074): its
+ * default, LIVE_PING's. A socket that never sends a welcome is closed after
+ * the silence this makes.
+ */
+const DEFAULT_PING_MS = 30_000;
+
 export class LiveFeed {
 	#h: FeedHandlers;
 	#url: string;
@@ -109,6 +129,13 @@ export class LiveFeed {
 	#stopped = true;
 	#tries = 0;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	/** The retry waits as a refusal over a limit said (ADR 0039): nothing hurries it. */
+	#refused = false;
+	/** When this socket last heard anything, by the wall clock, which runs on while a phone sleeps. */
+	#heard = 0;
+	/** How long this socket may be silent: SILENCE_FACTOR times the server's ping interval. */
+	#silence = DEFAULT_PING_MS * SILENCE_FACTOR;
+	#watch: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(h: FeedHandlers, url?: string) {
 		this.#h = h;
@@ -125,6 +152,8 @@ export class LiveFeed {
 		this.#set = set;
 		if (!this.#stopped) return;
 		this.#stopped = false;
+		addEventListener('online', this.#wake);
+		document.addEventListener('visibilitychange', this.#wake);
 		this.#connect();
 	}
 
@@ -138,6 +167,9 @@ export class LiveFeed {
 	stop() {
 		this.#stopped = true;
 		clearTimeout(this.#timer);
+		this.#unwatch();
+		removeEventListener('online', this.#wake);
+		document.removeEventListener('visibilitychange', this.#wake);
 		const ws = this.#ws;
 		this.#ws = undefined;
 		this.#welcomed = false;
@@ -146,13 +178,27 @@ export class LiveFeed {
 	}
 
 	#connect() {
-		const ws = new WebSocket(this.#url);
+		let ws: WebSocket;
+		try {
+			ws = new WebSocket(this.#url);
+		} catch {
+			// Refused before it was tried (a URL the page's CSP or the
+			// browser's blocked ports refuse): a failed try like any other.
+			this.#retry(backoff(this.#tries++));
+			return;
+		}
 		ws.binaryType = 'arraybuffer';
 		this.#ws = ws;
+		this.#silence = DEFAULT_PING_MS * SILENCE_FACTOR;
+		this.#hear();
 		let opened = false;
-		ws.onopen = () => (opened = true);
+		ws.onopen = () => {
+			opened = true;
+			if (this.#ws === ws) this.#hear();
+		};
 		ws.onmessage = (m) => {
 			if (this.#ws !== ws) return;
+			this.#hear();
 			if (m.data instanceof ArrayBuffer) {
 				const f = readFrame(m.data);
 				if (f) this.#h.frame(f.callId, f.seq, f.packet);
@@ -164,6 +210,7 @@ export class LiveFeed {
 			if (this.#ws !== ws) return;
 			this.#ws = undefined;
 			this.#welcomed = false;
+			this.#unwatch();
 			this.#h.connected?.(false);
 			if (this.#stopped) return;
 			if (opened) {
@@ -181,17 +228,81 @@ export class LiveFeed {
 				const kind: NoticeKind = l.error === 'radio_full' ? 'radio_full' : 'too_many_live';
 				this.#h.notice?.(kind === 'radio_full' ? 'too_many_live' : 'radio_full', false);
 				this.#h.notice?.(kind, true, l.message);
-				this.#retry(l.retry_after * 1000);
+				this.#retry(l.retry_after * 1000, true);
 			});
 		};
 	}
 
-	#retry(ms: number) {
+	#retry(ms: number, refused = false) {
 		clearTimeout(this.#timer);
+		this.#refused = refused;
 		this.#timer = setTimeout(() => {
+			this.#timer = undefined;
 			if (!this.#stopped) this.#connect();
 		}, ms);
 	}
+
+	/** The socket heard something: its silence starts again. */
+	#hear() {
+		this.#heard = Date.now();
+		if (this.#watch === undefined) this.#arm();
+	}
+
+	/** Checks the socket's silence when it would run out. */
+	#arm() {
+		clearTimeout(this.#watch);
+		this.#watch = setTimeout(
+			() => {
+				this.#watch = undefined;
+				if (this.#stopped || !this.#ws) return;
+				if (this.#silent()) this.#drop(backoff(this.#tries++));
+				else this.#arm();
+			},
+			Math.max(0, this.#heard + this.#silence - Date.now())
+		);
+	}
+
+	#unwatch() {
+		clearTimeout(this.#watch);
+		this.#watch = undefined;
+	}
+
+	#silent() {
+		return Date.now() - this.#heard >= this.#silence;
+	}
+
+	/**
+	 * Gives up on a socket gone silent: closes it, says the feed isn't
+	 * connected, and opens another after ms, as after a drop (ADR 0074). Its
+	 * close may never come, so nothing waits for it.
+	 */
+	#drop(ms: number) {
+		const ws = this.#ws;
+		this.#ws = undefined;
+		this.#welcomed = false;
+		this.#unwatch();
+		this.#h.connected?.(false);
+		try {
+			ws?.close(4000, 'silent');
+		} catch {
+			// Already closing.
+		}
+		this.#retry(ms);
+	}
+
+	/**
+	 * Back online, or the page visible again: a socket silent past its time
+	 * is dropped at once, and a retry waiting out its backoff goes now. One
+	 * waiting as a refusal said still waits (ADR 0074).
+	 */
+	#wake = () => {
+		if (this.#stopped || document.visibilityState === 'hidden') return;
+		if (this.#ws) {
+			if (this.#silent()) this.#drop(0);
+			return;
+		}
+		if (this.#timer !== undefined && !this.#refused) this.#retry(0);
+	};
 
 	/** Why the last socket was refused, if over a limit: the live path asked by a plain GET (ADR 0037). */
 	async #refusal() {
@@ -204,7 +315,7 @@ export class LiveFeed {
 	}
 
 	#text(text: string) {
-		let m: { type?: unknown; event_id?: unknown; last_event_id?: unknown; call_id?: unknown; notice?: unknown; active?: unknown };
+		let m: { type?: unknown; event_id?: unknown; last_event_id?: unknown; ping_ms?: unknown; call_id?: unknown; notice?: unknown; active?: unknown };
 		try {
 			m = JSON.parse(text);
 		} catch {
@@ -216,6 +327,12 @@ export class LiveFeed {
 				// The first socket resumes from the latest event when it opened,
 				// so the first event it could miss is the next one.
 				if (this.#lastEventId === undefined && typeof m.last_event_id === 'number') this.#lastEventId = m.last_event_id;
+				// How often the server pings this socket (ADR 0074): its silence
+				// is timed by that from now on.
+				if (typeof m.ping_ms === 'number' && m.ping_ms > 0) {
+					this.#silence = m.ping_ms * SILENCE_FACTOR;
+					this.#arm();
+				}
 				this.#welcomed = true;
 				// A new socket starts with every notice off; one that's on comes next.
 				for (const k of NOTICES) this.#h.notice?.(k, false);
@@ -228,6 +345,9 @@ export class LiveFeed {
 				// A notice that's on comes before the listening (ADR 0010), so
 				// one not on by now is off.
 				for (const k of NOTICES) if (!this.#on.has(k)) this.#h.noticeOff?.(k);
+				return;
+			case 'ping':
+				// Heard, which is all it's for.
 				return;
 			case 'call_start':
 			case 'transmission':

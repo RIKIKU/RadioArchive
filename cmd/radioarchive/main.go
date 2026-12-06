@@ -24,6 +24,10 @@
 //	RECORDER_NOTICE_AFTER  how long a recorder is disconnected or deaf before
 //	                listeners see "Some talkgroups aren't being received
 //	                right now", as a Go duration (default 2m)
+//	LIVE_PING       how often each listener's live socket is pinged, as a Go
+//	                duration of at least 1s (default 30s). A listener's app
+//	                reconnects after 1.5 times this with nothing heard (ADR 0074).
+//	                Tests shorten it
 //
 // Heavy-use limits (SPEC.md section 6.11, ADR 0036), on the public API only:
 //
@@ -357,7 +361,7 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		admin.WithGrafana(ops.grafana)
 	}
 	return server.New(st, log, server.WithRecorders(rs), server.WithPublic(public.New(g, log, public.WithLocation(deploymentZone()),
-		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName))),
+		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName), public.WithLivePing(ops.livePing))),
 		server.WithAccount(acc), server.WithAdmin(admin), server.WithApp(web.New().Combined(ops.combined).AppLinks(ops.appLinks)),
 		// Admins are exempt, by the same check as the admin API's (R70).
 		server.WithLimits(lim, acc), server.WithMetrics(reg, ops.metricsToken)), acc, admin, nil
@@ -378,6 +382,22 @@ type operations struct {
 	// where admins' calls link to it.
 	reception *otlplog.Exporter
 	grafana   server.Grafana
+	// livePing is how often listeners' sockets are pinged (ADR 0074).
+	livePing time.Duration
+}
+
+// livePingFromEnv is LIVE_PING (ADR 0074): public.DefaultLivePing when
+// unset.
+func livePingFromEnv(getenv func(string) string) (time.Duration, error) {
+	v := strings.TrimSpace(getenv("LIVE_PING"))
+	if v == "" {
+		return public.DefaultLivePing, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Second {
+		return 0, fmt.Errorf("LIVE_PING: %q isn't a duration of at least 1s, like 30s", v)
+	}
+	return d, nil
 }
 
 // receptionFromEnv is the exporter for OTLP_LOGS_ENDPOINT (R128, ADR 0073):
@@ -437,7 +457,11 @@ func operationsFromEnv(getenv func(string) string) (operations, error) {
 	if err != nil {
 		return operations{}, err
 	}
-	ops := operations{metricsToken: mt, exportDir: getenv("SETUP_EXPORT_DIR"), combined: cb, appLinks: al, grafana: gf}
+	lp, err := livePingFromEnv(getenv)
+	if err != nil {
+		return operations{}, err
+	}
+	ops := operations{metricsToken: mt, exportDir: getenv("SETUP_EXPORT_DIR"), combined: cb, appLinks: al, grafana: gf, livePing: lp}
 	if f := getenv("BACKUP_STATUS_FILE"); f != "" {
 		ops.backup = backup.New(f, nil)
 	}
