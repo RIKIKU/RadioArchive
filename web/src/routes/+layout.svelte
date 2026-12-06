@@ -41,7 +41,20 @@
 	import { mediaSession } from '#lib/audio/media-session.svelte.ts';
 	import InstallHint from '#lib/homescreen/InstallHint.svelte';
 	import { ResumeListening } from '#lib/homescreen/resume.svelte.ts';
-	import { appleMobile, whereNow } from '#lib/homescreen/platform.ts';
+	import { appleMobile, standalone, whereNow } from '#lib/homescreen/platform.ts';
+	// From the home screen on a phone (R129; ADR 0075): Live and Recent calls
+	// as two screens under a tab row, as the Android app has them, with the
+	// dock at the foot of both. Both pages are drawn here, side by side, so
+	// a swipe keeps each one's place; every other page, and every browser
+	// tab, is the site as it is.
+	import { Icon } from 'archiveux/components';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
+	import Screens from '#lib/homescreen/Screens.svelte';
+	import { hasScreens, screenOf, screenPaths, type Screen } from '#lib/homescreen/screens.ts';
+	import { followThemeColour } from '#lib/homescreen/theme-colour.ts';
+	import ListenPage from './+page.svelte';
+	import RecentPage from './recent/+page.svelte';
 
 	let { children } = $props();
 
@@ -239,7 +252,93 @@
 	let opened: Record<string, boolean> = $state({});
 	// How tall the notices are, for the room kept for them at the page's foot.
 	let noticeRoom = $state(0);
+
+	// The home-screen app (R129; ADR 0075). app.html marks the root
+	// data-standalone before the first paint, by the same rule; the layout
+	// marks it data-screens while the two screens show, for the frame's dock
+	// and notices, which then have no bottom bar under them.
+	const app = standalone(whereNow());
+	const phone = new MediaQuery('max-width: 47.99rem');
+	const screened = $derived(hasScreens(app, phone.current, page.url.pathname));
+	const screen = $derived(screenOf(page.url.pathname) ?? 'live');
+	$effect(() => {
+		document.documentElement.toggleAttribute('data-screens', screened);
+		return () => document.documentElement.removeAttribute('data-screens');
+	});
+	// The status bar takes the page's colour, from the home screen only.
+	$effect(() => {
+		if (app) return followThemeColour();
+	});
+	// Recent calls keeps its filters while Live is in view: they're its
+	// address, the last one it had.
+	let lastRecent = new URL(screenPaths.recent, location.href);
+	const recentAt = $derived.by(() => {
+		if (page.url.pathname === screenPaths.recent && page.url.href !== lastRecent.href) lastRecent = new URL(page.url.href);
+		return lastRecent;
+	});
+	// A tab or a swipe: Recent calls is a step forward from Live, so Back
+	// there returns to Live, as on Android; Live from Recent calls goes back
+	// that step when it was one, else forward to Live.
+	function choose(s: Screen) {
+		if (s === screen) return;
+		if (s === 'recent') void goto(`${screenPaths.recent}${recentAt.search}`, { state: { fromLive: true }, reset: false });
+		else if (page.state.fromLive) history.back();
+		else void goto(screenPaths.live, { reset: false });
+	}
 </script>
+
+{#snippet prompts()}
+	<!-- The first sign-in's one question (R41; ADR 0009), above everything,
+	     its buttons straight under a line of counts: the sets themselves can
+	     be thousands of talkgroups, so only what differs is shown, folded. -->
+	{#if acct.mode === 'asking' && acct.offer}
+		{@const theirs = compared?.offered ?? { count: acct.offer.talkgroups.length, priority: acct.offer.talkgroups.filter((e) => e.priority).length }}
+		{@const ours = compared?.current ?? { count: listening.saved.length, priority: listening.saved.filter((e) => e.priority).length }}
+		<section class="panel" aria-labelledby="account-offer-heading">
+			<h2 id="account-offer-heading">Use the listening set saved to your account?</h2>
+			<p>
+				Your account has {holds(theirs, acct.offer.basket?.calls.length ?? 0)}. This browser has {holds(ours, basket.basket.calls.length)}. Nothing is merged: choose one.
+			</p>
+			<div class="actions">
+				<button type="button" onclick={() => acct.useAccounts()}>Use my account's set</button>
+				<button type="button" class="secondary" onclick={() => acct.keepBrowsers()}>Keep this browser's set</button>
+			</div>
+			{#if compared}<SetDifferences c={compared} offered="your account" current="this browser" />{/if}
+			<p class="hint">Keeping this browser's set saves it to your account in place of the one there. The look, playback settings and basket go with the set.</p>
+		</section>
+	{/if}
+{/snippet}
+
+{#snippet notes()}
+	{#if notice === 'signin-failed'}
+		<p class="alert" role="alert">Couldn't sign you in. Try again from the account menu. Listening works as before.</p>
+	{:else if notice === 'signin-disabled'}
+		<p class="alert" role="alert">This account has been turned off here, so you weren't signed in. Listening works as before.</p>
+	{:else if notice === 'signin-not-pagerarchive'}
+		<p class="alert" role="alert">RadioArchive here is for PagerArchive's users. Listening works as before.</p>
+	{:else if notice === 'signin-unavailable'}
+		<p class="alert" role="alert">Signing in isn't available right now. Listening works as before.</p>
+	{:else if notice === 'signed-out'}
+		<p class="ok" role="status">You're signed out. This browser keeps its listening set.</p>
+	{:else if notice === 'signed-out-here'}
+		<p class="alert" role="status">You're signed out of the radio, but the sign-in service couldn't be reached to sign you out there too.</p>
+	{/if}
+
+	{#if acct.clearing === 'confirm'}
+		<section class="panel" aria-labelledby="account-clear-heading">
+			<h2 id="account-clear-heading">Clear what your account holds?</h2>
+			<p>Your listening set, priority marks, playback settings, look and download basket are removed from your account. This browser keeps its own.</p>
+			<div class="actions">
+				<button type="button" class="danger" onclick={() => acct.clear()}>Clear my account's settings</button>
+				<button type="button" class="secondary" onclick={() => (acct.clearing = '')}>Cancel</button>
+			</div>
+		</section>
+	{:else if acct.clearing === 'cleared'}
+		<p class="ok" role="status">Your account holds nothing now. This browser keeps its listening set; a change you make while signed in is saved to your account again.</p>
+	{:else if acct.clearing === 'failed'}
+		<p class="alert" role="alert">Couldn't clear your account just now. Try again in a minute.</p>
+	{/if}
+{/snippet}
 
 <Frame dockLabel="Player" {otherApp}>
 	{#snippet menu()}<Menu {brand} current={page.url.pathname} {top} {groups} open={opened} ontoggle={(id, was) => (opened = { ...opened, [id]: !was })} />{/snippet}
@@ -287,74 +386,49 @@
 			{/snippet}
 		</AccountMenu>
 	{/snippet}
-	{#snippet bottomBar()}<BottomBar entries={bar} {groups} current={page.url.pathname} />{/snippet}
+	{#snippet tools()}
+		{#if screened}
+			<!-- With no bottom bar on the two screens, the basket and, for an
+			     admin, the admin pages are a tap away in the top bar. -->
+			<a class="button ghost icon-button top-link" href="/basket" aria-label="Basket{held ? `, ${held} ${held === 1 ? 'call' : 'calls'}` : ''}" title="Basket"
+				><Icon svg={dockIcons.basket} />{#if held}<span class="count" aria-hidden="true">{held}</span>{/if}</a
+			>
+			{#if groups.length}<a class="button ghost icon-button top-link" href={groups[0].href} aria-label="Admin" title="Admin"><Icon name="shield" /></a>{/if}
+		{/if}
+	{/snippet}
+	{#snippet bottomBar()}{#if !screened}<BottomBar entries={bar} {groups} current={page.url.pathname} />{/if}{/snippet}
 
-	<!-- The first sign-in's one question (R41; ADR 0009), above everything,
-	     its buttons straight under a line of counts: the sets themselves can
-	     be thousands of talkgroups, so only what differs is shown, folded. -->
-	{#if acct.mode === 'asking' && acct.offer}
-		{@const theirs = compared?.offered ?? { count: acct.offer.talkgroups.length, priority: acct.offer.talkgroups.filter((e) => e.priority).length }}
-		{@const ours = compared?.current ?? { count: listening.saved.length, priority: listening.saved.filter((e) => e.priority).length }}
-		<section class="panel" aria-labelledby="account-offer-heading">
-			<h2 id="account-offer-heading">Use the listening set saved to your account?</h2>
-			<p>
-				Your account has {holds(theirs, acct.offer.basket?.calls.length ?? 0)}. This browser has {holds(ours, basket.basket.calls.length)}. Nothing is merged: choose one.
-			</p>
-			<div class="actions">
-				<button type="button" onclick={() => acct.useAccounts()}>Use my account's set</button>
-				<button type="button" class="secondary" onclick={() => acct.keepBrowsers()}>Keep this browser's set</button>
-			</div>
-			{#if compared}<SetDifferences c={compared} offered="your account" current="this browser" />{/if}
-			<p class="hint">Keeping this browser's set saves it to your account in place of the one there. The look, playback settings and basket go with the set.</p>
-		</section>
+	{#if screened}
+		<!-- The home-screen app's two screens (R129; ADR 0075). What's
+		     playing is at the top of each: the whole display on Live, the slim
+		     line on Recent calls while listening, as on the site's pages. -->
+		{#snippet messages()}{@render prompts()}{@render notes()}{/snippet}
+		{#snippet live()}<NowPlaying {player} inScreen />{#if !checking}<ListenPage />{/if}{/snippet}
+		{#snippet recent()}{#if player.phase !== 'stopped'}<NowPlaying {player} variant="slim" inScreen />{/if}{#if !checking}<RecentPage at={recentAt} />{/if}{/snippet}
+		<Screens current={screen} onselect={choose} {messages} {live} {recent} room={noticeRoom} />
+	{:else}
+		{@render prompts()}
+
+		<!-- In Safari on an iPhone or iPad, not from the home screen: how to add
+		     it there, until dismissed (R127; ADR 0071). -->
+		<InstallHint />
+
+		<!-- Now playing at the top (R45, R113; ADR 0051): the whole display on the
+		     Listen page, idle too when not listening; a slim line on the others
+		     while listening. The dock holds the controls. -->
+		{#if page.url.pathname === '/'}
+			<NowPlaying {player} />
+		{:else if player.phase !== 'stopped'}
+			<NowPlaying {player} variant="slim" />
+		{/if}
+
+		{@render notes()}
+
+		{#if !checking}{@render children()}{/if}
+		<!-- Room at the page's foot for the feed's notices while one is shown,
+		     so the end of the page can always be scrolled out from under it. -->
+		{#if noticeRoom}<div class="notice-room" aria-hidden="true" style:height="{noticeRoom}px"></div>{/if}
 	{/if}
-
-	<!-- In Safari on an iPhone or iPad, not from the home screen: how to add
-	     it there, until dismissed (R127; ADR 0071). -->
-	<InstallHint />
-
-	<!-- Now playing at the top (R45, R113; ADR 0051): the whole display on the
-	     Listen page, idle too when not listening; a slim line on the others
-	     while listening. The dock holds the controls. -->
-	{#if page.url.pathname === '/'}
-		<NowPlaying {player} />
-	{:else if player.phase !== 'stopped'}
-		<NowPlaying {player} variant="slim" />
-	{/if}
-
-	{#if notice === 'signin-failed'}
-		<p class="alert" role="alert">Couldn't sign you in. Try again from the account menu. Listening works as before.</p>
-	{:else if notice === 'signin-disabled'}
-		<p class="alert" role="alert">This account has been turned off here, so you weren't signed in. Listening works as before.</p>
-	{:else if notice === 'signin-not-pagerarchive'}
-		<p class="alert" role="alert">RadioArchive here is for PagerArchive's users. Listening works as before.</p>
-	{:else if notice === 'signin-unavailable'}
-		<p class="alert" role="alert">Signing in isn't available right now. Listening works as before.</p>
-	{:else if notice === 'signed-out'}
-		<p class="ok" role="status">You're signed out. This browser keeps its listening set.</p>
-	{:else if notice === 'signed-out-here'}
-		<p class="alert" role="status">You're signed out of the radio, but the sign-in service couldn't be reached to sign you out there too.</p>
-	{/if}
-
-	{#if acct.clearing === 'confirm'}
-		<section class="panel" aria-labelledby="account-clear-heading">
-			<h2 id="account-clear-heading">Clear what your account holds?</h2>
-			<p>Your listening set, priority marks, playback settings, look and download basket are removed from your account. This browser keeps its own.</p>
-			<div class="actions">
-				<button type="button" class="danger" onclick={() => acct.clear()}>Clear my account's settings</button>
-				<button type="button" class="secondary" onclick={() => (acct.clearing = '')}>Cancel</button>
-			</div>
-		</section>
-	{:else if acct.clearing === 'cleared'}
-		<p class="ok" role="status">Your account holds nothing now. This browser keeps its listening set; a change you make while signed in is saved to your account again.</p>
-	{:else if acct.clearing === 'failed'}
-		<p class="alert" role="alert">Couldn't clear your account just now. Try again in a minute.</p>
-	{/if}
-
-	{#if !checking}{@render children()}{/if}
-	<!-- Room at the page's foot for the feed's notices while one is shown,
-	     so the end of the page can always be scrolled out from under it. -->
-	{#if noticeRoom}<div class="notice-room" aria-hidden="true" style:height="{noticeRoom}px"></div>{/if}
 </Frame>
 
 <style>
@@ -449,5 +523,74 @@
 		margin-bottom: 0;
 		color: var(--muted);
 		font-size: var(--text-sm);
+	}
+	/* The basket and admin links in the top bar on the two screens: icons,
+	   the basket's count on its corner. */
+	.top-link {
+		position: relative;
+	}
+	.top-link .count {
+		position: absolute;
+		top: var(--space-3xs);
+		right: var(--space-3xs);
+		padding: 0 var(--space-2xs);
+		border-radius: var(--radius-badge);
+		background: var(--accent);
+		color: var(--accent-fg);
+		font-size: var(--text-xxs);
+		line-height: var(--leading-tight);
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* The home-screen app (R129; ADR 0075): app.html marks the root
+	   data-standalone from the home screen only, so a browser tab never
+	   matches any of this. No grey flash on a tap, no rubber band at the
+	   page's ends, and controls are pressed, never selected as text; what
+	   they're about (a call's details, the lists) stays selectable. */
+	:global(:root[data-standalone]) {
+		-webkit-tap-highlight-color: transparent;
+		overscroll-behavior: none;
+	}
+	:global(:root[data-standalone] body) {
+		overscroll-behavior: none;
+	}
+	:global(:root[data-standalone] :is(button, .button, [role='tab'], nav a, .frame > .top a)) {
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+	}
+	/* The notch, the Dynamic Island and the home indicator: with
+	   viewport-fit=cover the page reaches the screen's edges, so the top
+	   bar and the page keep out of the safe-area insets (landscape's sides;
+	   the status bar's, if iOS ever draws the page under it). */
+	@media (max-width: 47.99rem) {
+		:global(:root[data-standalone] .frame > .top) {
+			padding-top: max(var(--space-sm), env(safe-area-inset-top));
+			padding-right: max(var(--page-pad-phone), env(safe-area-inset-right));
+			padding-left: max(var(--page-pad-phone), env(safe-area-inset-left));
+		}
+		:global(:root[data-standalone] .frame > main) {
+			padding-right: max(var(--page-pad-phone), env(safe-area-inset-right));
+			padding-left: max(var(--page-pad-phone), env(safe-area-inset-left));
+		}
+		/* The two screens: no bottom bar, so the dock is at the screen's foot,
+		   its surface reaching under the home indicator, and the notices
+		   just above it. The page doesn't scroll; each screen does. */
+		:global(:root[data-screens]),
+		:global(:root[data-screens] body) {
+			overflow: hidden;
+		}
+		:global(:root[data-screens] .frame) {
+			padding-bottom: 0;
+		}
+		:global(:root[data-screens] .frame > .dock) {
+			bottom: 0;
+			padding-right: max(var(--page-pad-phone), env(safe-area-inset-right));
+			padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom));
+			padding-left: max(var(--page-pad-phone), env(safe-area-inset-left));
+		}
+		:global(:root[data-screens] .notice-place) {
+			bottom: calc(var(--dock-offset) + var(--space-sm));
+		}
 	}
 </style>

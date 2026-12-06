@@ -94,8 +94,11 @@
 		sendListeningSet(heard.map((t) => ({ system: t.system, id: t.id })));
 	});
 
-	// The filters are the address's; the form edits a draft of them.
-	const filters = $derived(readFilters(page.url.searchParams));
+	// The filters are the address's; the form edits a draft of them. In the
+	// home-screen app's two screens (ADR 0075) the page stays drawn while
+	// Live is in view, and keeps the last address it had (at).
+	let { at }: { at?: URL } = $props();
+	const filters = $derived(readFilters((at ?? page.url).searchParams));
 	// The talkgroups the list follows, which name a patched call (ADR 0060):
 	// the listening set, or the filter's; none for every talkgroup.
 	const follows = $derived(!ix || filters.scope === 'all' ? [] : filters.scope === 'chosen' ? chosenOf(ix, filters) : heard);
