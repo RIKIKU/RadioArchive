@@ -37,7 +37,8 @@ type CatalogueTalkgroup struct {
 	System System
 	ID     int32
 	Label  string
-	// Name is what's shown (R24): the name, else the label, else the ID.
+	// Name is what's shown (R24, R130): ShownName's, never the stored name
+	// as such.
 	Name   string
 	Tag    string
 	Groups []string // in the groups' order
@@ -81,7 +82,7 @@ type Catalogue struct {
 
 	fireground  map[int32]int        // number → index in Talkgroups
 	byID        map[talkgroupKey]int // system and talkgroup → index in Talkgroups
-	keys        [][]string           // per talkgroup: name, label, tag, ID, lower case
+	keys        [][]string           // per talkgroup: name, label, tag, ID, "fireground <n>" (R130), lower case
 	delayed     bool                 // some talkgroup has a delay
 	units       unitBook             // every unit's alias (ADR 0019), never listed
 	pictures    map[string]themed    // key → the picture a talkgroup here has (ADR 0061)
@@ -199,7 +200,7 @@ func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit st
 			c.Systems = append(c.Systems, sys)
 		}
 		t := CatalogueTalkgroup{System: sys, ID: r.TalkgroupID, Label: r.Label,
-			Name: displayName(r.TalkgroupID, r.Name, r.Label), Tag: deref(r.Tag),
+			Name: ShownName(r.TalkgroupID, r.Name, r.Label, r.FiregroundChannel), Tag: deref(r.Tag),
 			Groups: make([]string, 0, len(gs)), DelayMinutes: r.DelayMinutes, Fireground: r.FiregroundChannel,
 			AlwaysShow: r.AlwaysShow}
 		if r.Tag != nil {
@@ -233,7 +234,7 @@ func catalogueOf(gen int64, rows []db.GateCatalogueRow, regionVersion, credit st
 		c.delayed = c.delayed || t.DelayMinutes > 0
 		c.Talkgroups = append(c.Talkgroups, t)
 		c.keys = append(c.keys, []string{strings.ToLower(t.Name), strings.ToLower(t.Label),
-			strings.ToLower(t.Tag), strconv.Itoa(int(t.ID))})
+			strings.ToLower(t.Tag), strconv.Itoa(int(t.ID)), firegroundKey(t.Fireground)})
 	}
 	c.Tags, c.Groups = inOrder(tags), inOrder(groups)
 	return c, nil
@@ -275,7 +276,8 @@ func deref32(p *int32) int32 {
 	return *p
 }
 
-// Search finds talkgroups by name, label, ID or tag (R42, R77), ignoring
+// Search finds talkgroups by name, label, ID or tag (R42, R77), and one
+// with a fireground channel number by "fireground <n>" too (R130), ignoring
 // case: those it names exactly first, then those with a field or word
 // starting with q, then those containing it, each in the catalogue's order.
 // An empty query finds every talkgroup.

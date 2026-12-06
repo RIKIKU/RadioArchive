@@ -125,10 +125,11 @@ func (q *Quiet) Shown(query string, ts []CatalogueTalkgroup, include bool) []Cat
 }
 
 // ExactMatch says whether a lower-case, trimmed query is exactly a
-// talkgroup's number, name or label, ignoring case.
+// talkgroup's number, name (as shown) or label, or "fireground <n>" for its
+// fireground channel number (R130), ignoring case.
 func ExactMatch(t CatalogueTalkgroup, query string) bool {
 	return query != "" && (query == strconv.Itoa(int(t.ID)) || query == strings.ToLower(t.Name) ||
-		query == strings.ToLower(t.Label))
+		query == strings.ToLower(t.Label) || query == firegroundKey(t.Fireground))
 }
 
 // cutoffOf is the moment after which a system has received for exactly

@@ -238,6 +238,12 @@ func (g *Gate) Calls(ctx context.Context, ids []string) ([]Call, error) {
 	}
 	byID := make(map[string]Call, len(rows))
 	for _, r := range rows {
+		// The call's talkgroup names as the catalogue has them (R24,
+		// R130), as recent calls takes them. One it doesn't have yet is
+		// held back below.
+		if t, ok := cat.talkgroup(r.SystemID, r.Talkgroup); ok {
+			r.TalkgroupLabel, r.TalkgroupName = t.Label, t.Name
+		}
 		c, err := callOf(r)
 		if err != nil {
 			return nil, err
@@ -301,6 +307,7 @@ func callOf(r db.GatePublicCallsRow) (Call, error) {
 }
 
 // displayName is R24's talkgroup name, with section 13's fallback to the ID.
+// What listeners see is ShownName's, which starts from it (R130).
 func displayName(id int32, name, label string) string {
 	switch {
 	case name != "":

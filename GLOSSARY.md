@@ -112,6 +112,10 @@ _Avoid_: Radio, user, source
 A talkgroup used for firefighting operations at an incident, as opposed to a dispatch channel; the term a page uses when it names one, by its number.
 _Avoid_: Fireground talkgroup, ops channel
 
+**Shown name**:
+The name listeners see for a talkgroup: its name, else its label, with its fireground channel number added when the name doesn't hold it ("FGD 540" for one named just "Fireground", "Strike Team 540" otherwise). An admin sets the name; the shown name follows from it.
+_Avoid_: Display name, alias (a unit's)
+
 **Fireground link**:
 A link shown with a page that names a fireground channel, which opens the radio and adds that channel's talkgroup to the listener's listening set, marked priority, where it stays like any other. One link can name several channels, such as a page's dispatch channel and its fireground channels, and adds them all at once.
 _Avoid_: Listen link, radio link

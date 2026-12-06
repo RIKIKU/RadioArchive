@@ -453,6 +453,29 @@ test("A13, the browser's half: an admin plays a 1003 recording from its row, in 
 	expect(catalogue).not.toContain('Admin');
 });
 
+test('A62: a talkgroup the fireground rule renames shows its stored name with "Shown as" beside it, and the search finds either', async ({ page }) => {
+	// A made-up row as the admin API gives it (R130): stored "Fireground", shown "FGD 540".
+	const fgd = { ...longNames()[0], id: 4100, label: 'CH 540', name: 'Fireground', tag: 'fireground', groups: [], fireground_channel: 540, shown_name: 'FGD 540' };
+	await page.route('**/api/v1/admin/talkgroups', async (route) => {
+		const r = await route.fetch();
+		const body = (await r.json()) as { talkgroups: Row[] };
+		await route.fulfill({ response: r, json: { ...body, talkgroups: [...body.talkgroups, fgd] } });
+	});
+	await signIn(page, 'admin');
+	await page.goto('/admin/talkgroups');
+	await expect(row(page, 4100)).toContainText('Fireground');
+	await expect(row(page, 4100).locator('.shown-as')).toHaveText('Shown as FGD 540');
+	// The fixture's 1002 "Fireground 41" holds its number: nothing beside it.
+	await expect(row(page, 1002).locator('.shown-as')).toHaveCount(0);
+	const search = page.getByRole('searchbox', { name: 'Search' });
+	await search.fill('FGD 540');
+	await expect(rowsOf(page)).toHaveCount(1);
+	await expect(row(page, 4100)).toBeVisible();
+	await search.fill('Fireground');
+	await expect(row(page, 4100)).toBeVisible();
+	await expect(row(page, 1002)).toBeVisible();
+});
+
 test('signed out and as a listener the Talkgroups page refuses, as the admin API does', async ({ page }) => {
 	await page.goto('/admin/talkgroups');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page is for admins');
