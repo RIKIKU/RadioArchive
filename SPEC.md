@@ -179,6 +179,7 @@ Decided in [How can browsers and Android phones play live audio with only second
   - **The install hint**: in Safari only, never from the home screen nor on any other platform, one line, "Add RadioArchive to your Home Screen: Share → Add to Home Screen", until dismissed, and never again in that browser once dismissed.
   - **Resume listening**: iOS won't start sound without a tap. If live listening was on when the page went away, less than 12 hours ago, the dock's Start listening reads **Resume listening**, and one tap starts live again. Stop listening clears it.
   - Sign-in is the sign-in form's opt-in remember me (30 days); nothing else is built for it.
+  - **Playing alongside music** is untested ([#240](https://github.com/RIKIKU/RadioArchive/issues/240)). A second **throwaway test page**, `/lab/alongside`, not in the menu (R84), plays a call-like test sound every 20 s (or live calls) with a music app playing, three ways: as above, with Safari's audio session "transient" for each sound, and "ambient" throughout. It logs what iOS does, for the iPhone tester to copy into the issue. It changes nothing elsewhere, promises nothing, and is removed once the results are in.
 
 ### 6.8 The web listener
 

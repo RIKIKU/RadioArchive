@@ -8,7 +8,8 @@
 // <audio> element instead of straight to the speakers: its destination is a
 // MediaStream, which the element plays. That tells whether iOS treats the
 // site's Web Audio as media playback (background, lock screen) once an
-// element carries it. Remove it with the page.
+// element carries it. The alongside-music test page (/lab/alongside, #240)
+// uses it too, routing nothing. Remove it with the last of those pages.
 
 export type Log = (kind: string, text: string) => void;
 

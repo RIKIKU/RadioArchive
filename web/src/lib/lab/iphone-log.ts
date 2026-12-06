@@ -1,7 +1,8 @@
 // THROWAWAY (issue #201): the iPhone test page's log (/lab/iphone). It
 // keeps what happened, with times, in this browser's storage so it lasts a
-// reload, and gives it back as text to copy and send to the owner. Remove
-// it with the page once the iPhone results are in.
+// reload, and gives it back as text to copy and send to the owner. The
+// alongside-music test page (/lab/alongside, #240) keeps its own log with
+// it, under its own key. Remove it with the last of those pages.
 //
 // Nothing here touches the page or the network, so it can be tested on its
 // own (tests/iphone-lab-rules.spec.ts).
@@ -24,10 +25,10 @@ export interface Store {
 	setItem(k: string, v: string): void;
 }
 
-/** The log kept in store, or none if it's missing, unreadable or the store throws. */
-export function readLog(store: Store | undefined): LogEntry[] {
+/** The log kept in store (under key), or none if it's missing, unreadable or the store throws. */
+export function readLog(store: Store | undefined, key = LOG_KEY): LogEntry[] {
 	try {
-		const kept = JSON.parse(store?.getItem(LOG_KEY) ?? 'null');
+		const kept = JSON.parse(store?.getItem(key) ?? 'null');
 		if (kept?.v !== 1 || !Array.isArray(kept.entries)) return [];
 		return kept.entries.filter((e: LogEntry) => typeof e?.at === 'number' && typeof e.kind === 'string' && typeof e.text === 'string');
 	} catch {
@@ -36,10 +37,10 @@ export function readLog(store: Store | undefined): LogEntry[] {
 }
 
 /** Keeps the log in store. False if it couldn't (storage off, or full). */
-export function writeLog(store: Store | undefined, entries: readonly LogEntry[]): boolean {
+export function writeLog(store: Store | undefined, entries: readonly LogEntry[], key = LOG_KEY): boolean {
 	try {
 		if (!store) return false;
-		store.setItem(LOG_KEY, JSON.stringify({ v: 1, entries }));
+		store.setItem(key, JSON.stringify({ v: 1, entries }));
 		return true;
 	} catch {
 		return false;
