@@ -16,6 +16,46 @@
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-title" content="RadioArchive" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+		<!-- From the home screen only (R129; ADR 0075), before the first
+		     paint: the root is marked data-standalone, which the app's
+		     styles and layout follow, and the page reaches the screen's
+		     edges (viewport-fit=cover) and keeps out of the safe-area insets
+		     itself. A browser tab, a desktop's or an Android browser's, never
+		     gets either. The rule is platform.ts's standalone(). -->
+		<script>
+			(function () {
+				var on = navigator.standalone === true;
+				try {
+					on = on || matchMedia('(display-mode: standalone)').matches;
+				} catch (e) {}
+				if (!on) return;
+				document.documentElement.setAttribute('data-standalone', '');
+				var v = document.querySelector('meta[name="viewport"]');
+				if (v) v.setAttribute('content', v.getAttribute('content') + ', viewport-fit=cover');
+			})();
+		</script>
+		<!-- Launch images, light and dark, for each iPhone screen: made at
+		     build time (scripts/launch-images.mjs, whose list this follows). -->
+		<link rel="apple-touch-startup-image" href="/launch/1320x2868-light.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1320x2868-dark.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1206x2622-light.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1206x2622-dark.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1290x2796-light.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1290x2796-dark.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1179x2556-light.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1179x2556-dark.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1284x2778-light.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1284x2778-dark.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1170x2532-light.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1170x2532-dark.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1125x2436-light.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1125x2436-dark.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/1242x2688-light.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/1242x2688-dark.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/828x1792-light.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/828x1792-dark.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" />
+		<link rel="apple-touch-startup-image" href="/launch/750x1334-light.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" />
+		<link rel="apple-touch-startup-image" href="/launch/750x1334-dark.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

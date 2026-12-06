@@ -58,7 +58,11 @@
 	import { needZone, zone } from '#lib/zone.svelte.ts';
 	import { shownOf } from './named.svelte.ts';
 
-	let { player, variant = 'full' }: { player: Player; variant?: 'full' | 'slim' } = $props();
+	// inScreen: in one of the home-screen app's two screens (ADR 0075),
+	// which scrolls on its own under the tab row: it stays at the screen's
+	// top, and the screen's scroll padding keeps a focused control from
+	// going under it.
+	let { player, variant = 'full', inScreen = false }: { player: Player; variant?: 'full' | 'slim'; inScreen?: boolean } = $props();
 
 	const listening = listeningState();
 	const DASH = '—';
@@ -145,7 +149,7 @@
 	$effect(() => {
 		const el = place;
 		if (!el) return;
-		const root = document.documentElement;
+		const root = (inScreen && el.parentElement) || document.documentElement;
 		const fit = () => {
 			const room = `${(parseFloat(getComputedStyle(el).top) || 0) + el.offsetHeight}px`;
 			root.style.scrollPaddingTop = room;
@@ -179,7 +183,7 @@
 
 <p class="visually-hidden" aria-live="polite">{said}</p>
 
-<div class="place" class:of-slim={variant === 'slim'} bind:this={place}>
+<div class="place" class:of-slim={variant === 'slim'} class:in-screen={inScreen} bind:this={place}>
 	{#if variant === 'slim'}
 		<section class="now-playing slim" aria-label="Now playing" data-state={status.state} data-variant="slim">
 			{@render field(tg?.name ?? DASH, 'name')}
@@ -261,6 +265,10 @@
 	}
 	.place.of-slim {
 		margin-bottom: var(--space-md);
+	}
+	/* In a home-screen screen, which is its own scroller: at its top. */
+	.place.in-screen {
+		top: 0;
 	}
 	@media (max-width: 47.99rem) {
 		.place {

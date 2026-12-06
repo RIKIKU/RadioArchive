@@ -125,3 +125,4 @@ A real locked-phone test with the tester is still to come.
 - The lab page's own manifest and small icons are gone: the app's manifest is on every page, its own included. The page stays until the tester's next round.
 - iOS behaviour (background playback, the lock screen's buttons, Resume listening after a real close, the hint in real Safari) can only be checked on an iPhone; the tests here are an iPhone by its user agent in Chromium, Firefox and WebKit. Their audio checks read the player's meter, before the output, so in Playwright's WebKit, where the element is silent, they show the graph works, not that it's heard.
 - Chrome on Android and desktops may now offer to install the site (it has a manifest and icons). Nothing else changes there.
+- Since [ADR 0075](0075-the-home-screen-apps-phone-layout.md), the home-screen app on a phone has the Android app's layout: Live and Recent calls as two screens, the dock at the foot of both. Browser tabs are unchanged.

@@ -3,6 +3,9 @@
 # so a Go-only build compiles) and dependencies.
 web/build/*
 !web/build/.gitkeep
+# The home-screen app's launch images, made by npm run build
+# (web/scripts/launch-images.mjs).
+web/static/launch/
 web/node_modules/
 web/.svelte-kit/
 web/test-results/
