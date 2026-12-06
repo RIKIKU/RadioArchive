@@ -21,6 +21,7 @@ import { dock, display, stopListening } from './live.ts';
 
 const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
 const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const DESKTOP_CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const PHONE = { width: 393, height: 852 };
 const VIEWPORT = 'width=device-width, initial-scale=1';
 
@@ -318,11 +319,11 @@ test.describe('in a browser: unchanged', () => {
 	const cases = [
 		{ name: "an iPhone's Safari tab", ua: IPHONE_SAFARI, viewport: PHONE, phone: true, file: 'safari-tab' },
 		{ name: "an Android phone's Chrome", ua: ANDROID_CHROME, viewport: { width: 412, height: 915 }, phone: true, file: '' },
-		{ name: 'a desktop', ua: '', viewport: { width: 1280, height: 800 }, phone: false, file: 'desktop' }
+		{ name: 'a desktop', ua: DESKTOP_CHROME, viewport: { width: 1280, height: 800 }, phone: false, file: 'desktop' }
 	];
 	for (const c of cases)
 		test(`${c.name}: no screens, no tab row, the site's frame, viewport and styles`, async ({ browser, baseURL }) => {
-			const page = await device(browser, baseURL, { ua: c.ua || undefined, how: 'tab', viewport: c.viewport });
+			const page = await device(browser, baseURL, { ua: c.ua, how: 'tab', viewport: c.viewport });
 			for (const path of ['/', '/recent']) {
 				await page.goto(path);
 				if (path === '/') await liveReady(page);
