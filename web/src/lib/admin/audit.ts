@@ -53,6 +53,7 @@ export const kinds: { value: string; label: string }[] = [
 	{ value: 'system', label: 'System' },
 	{ value: 'talkgroup', label: 'Talkgroup' },
 	{ value: 'unit', label: 'Unit' },
+	{ value: 'alias_request', label: 'Alias request' },
 	{ value: 'group', label: 'Group' },
 	{ value: 'tag', label: 'Tag' },
 	{ value: 'regions', label: 'Regions' },

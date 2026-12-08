@@ -235,6 +235,12 @@ func WithAdmin(a *Admin) Option {
 			{"GET /systems/{system}/units/{unit}", a.getUnit},
 			{"PUT /systems/{system}/units/{unit}", a.putUnit},
 			{"DELETE /systems/{system}/units/{unit}", a.deleteUnit},
+			{"GET /systems/{system}/units/{unit}/history", a.unitHistory},
+			// Alias requests' review (ADR 0077).
+			{"GET /alias-requests", a.listRequests},
+			{"GET /alias-requests/count", a.countRequests},
+			{"POST /alias-requests/{id}/approve", a.approveRequest},
+			{"POST /alias-requests/{id}/reject", a.rejectRequest},
 			{"GET /attachments", a.listAttachments},
 			{"PUT /recorders/{recorder}/attachments/{short_name}", a.attach},
 			{"DELETE /recorders/{recorder}/attachments/{short_name}", a.detach},

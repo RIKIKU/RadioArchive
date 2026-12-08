@@ -156,6 +156,11 @@ type Config struct {
 	Profiles  Profiles
 	Accounts  Accounts
 	Catalogue Catalogue
+	// AliasRequests and Units serve the account's alias requests (R131-R136;
+	// ADR 0077): the store, and the gate that says which radios listeners
+	// may be shown. Either nil: no requests are served.
+	AliasRequests AliasRequests
+	Units         Units
 	// Module checks the PowerShell module's access tokens on admin
 	// requests (ADR 0028). nil: the module can't sign in, and a bearer
 	// token opens nothing.
@@ -247,7 +252,7 @@ type Route struct {
 // Routes are the account's routes, for the server to mount: the sign-in
 // hops under AuthPath, and the account's API under AccountPath.
 func (s *Service) Routes() []Route {
-	return []Route{
+	return append([]Route{
 		{Pattern: "GET " + signInPath, Handler: http.HandlerFunc(s.signIn)},
 		{Pattern: "GET " + callbackPath, Handler: http.HandlerFunc(s.callback)},
 		{Pattern: "POST " + signOutPath, Handler: http.HandlerFunc(s.signOut)},
@@ -258,7 +263,7 @@ func (s *Service) Routes() []Route {
 		{Pattern: "DELETE " + ProfilePath, Handler: http.HandlerFunc(s.clearProfile)},
 		{Pattern: "GET " + modulePath, Handler: http.HandlerFunc(s.moduleSettings)},
 		{Pattern: "GET " + appPath, Handler: http.HandlerFunc(s.appSettings)},
-	}
+	}, s.requestRoutes()...)
 }
 
 // session is the signed-in listener, as their session's row holds them.

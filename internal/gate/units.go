@@ -385,3 +385,62 @@ func (g *Gate) SearchUnits(ctx context.Context, query string) ([]FoundUnit, erro
 	}
 	return res, nil
 }
+
+// HeardUnit is a radio heard on a call the public may have, as its page
+// shows it (R131; ADR 0077).
+type HeardUnit struct {
+	System int64
+	ID     int64
+	// Alias is the radio's own alias, "" for none (R26).
+	Alias string
+	// Own says it has a unit of its own, even one with no alias.
+	Own bool
+	// In is, for a radio with no unit of its own, the alias of the
+	// narrowest range covering it, which its calls name it by; "" for none.
+	In string
+}
+
+// UnitHeard is the radio unit of system as listeners may be shown it, and
+// false when it isn't heard on a call the public may have: one heard only
+// on hidden or ignored talkgroups, only on calls patched with one, or only
+// on calls a delay still holds (R23) answers exactly as a radio never
+// heard (R32), as unit search does. The same bounded read as unit search,
+// so it costs what a search for its ID costs.
+func (g *Gate) UnitHeard(ctx context.Context, system, unit int64) (HeardUnit, bool, error) {
+	if system <= 0 || unit <= 0 {
+		return HeardUnit{}, false, nil
+	}
+	cat, err := g.Catalogue(ctx)
+	if err != nil {
+		return HeardUnit{}, false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := g.q.GateUnitsHeard(ctx, db.GateUnitsHeardParams{Units: []int64{unit}, ScanLimit: unitScan, PerUnit: unitCalls})
+	if err != nil {
+		return HeardUnit{}, false, fmt.Errorf("unit: %s", store.SafeError(err))
+	}
+	for _, r := range rows {
+		if r.SystemID != system {
+			continue
+		}
+		if _, ok := cat.talkgroup(r.SystemID, r.Talkgroup); !ok {
+			continue
+		}
+		var ended *time.Time
+		if r.EndedAt.Valid {
+			t := r.EndedAt.Time
+			ended = &t
+		}
+		if g.delayHolds(cat.delayOf(r.SystemID, r.Talkgroup, r.PatchedTalkgroups), ended) {
+			continue
+		}
+		own, has := cat.units.exact[unitKey{system, unit}]
+		h := HeardUnit{System: system, ID: unit, Alias: own, Own: has}
+		if !has {
+			h.In = cat.UnitAlias(system, unit)
+		}
+		return h, true, nil
+	}
+	return HeardUnit{}, false, nil
+}

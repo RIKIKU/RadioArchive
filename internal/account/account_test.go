@@ -392,6 +392,7 @@ type world struct {
 	logs *bytes.Buffer
 	c    *http.Client // a browser: cookies, no redirects followed
 	svc  *Service
+	reqs *fakeRequests
 }
 
 // key is the listener's row: this provider's issuer and their subject.
@@ -410,7 +411,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	acc := &accounts{rows: map[[2]string]store.Account{}}
 	w := &world{p: oidctest.New(t, clientSecret, subject, email, "Made Up"), db: &profiles{rows: map[[2]string][]byte{}},
-		ss: &sessions{rows: map[string]sessionRow{}, acc: acc}, acc: acc, clk: &clock{t: time.Now()}, logs: &bytes.Buffer{}}
+		ss: &sessions{rows: map[string]sessionRow{}, acc: acc}, acc: acc, clk: &clock{t: time.Now()}, logs: &bytes.Buffer{}, reqs: &fakeRequests{}}
 	mux := http.NewServeMux()
 	w.app = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		// Every request comes from a listener's address, through a proxy.
@@ -424,6 +425,7 @@ func newWorld(t *testing.T) *world {
 		AppURL: appURL,
 		OIDC: &oidcclient.Client{Issuer: w.p.Issuer(), ClientID: oidctest.ClientID,
 			ClientSecret: clientSecret, RedirectURL: w.app.URL + "/auth/callback", HTTP: http.DefaultClient},
+		AliasRequests: w.reqs, Units: heardUnits{},
 		Sessions: w.ss, Profiles: w.db, Accounts: w.acc, Catalogue: catalogue{}, Secret: []byte(clientSecret), InitialAdmin: "Admin@Example.test",
 		Module: &oidcclient.AccessVerifier{Issuer: w.p.ModuleIssuer(), ClientID: oidctest.ModuleClientID, HTTP: http.DefaultClient},
 		App:    &oidcclient.AccessVerifier{Issuer: w.p.AppIssuer(), ClientID: oidctest.AppClientID, HTTP: http.DefaultClient},

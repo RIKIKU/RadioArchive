@@ -173,6 +173,21 @@ var a10Probes = map[string][]a10Probe{
 		{"a word every range has", func(f *a10World, _ string) *http.Request { return f.unitReq("GET", "fleet") }},
 		{"HEAD", func(f *a10World, id string) *http.Request { return f.unitReq("HEAD", f.alias[id]) }},
 	},
+	// A radio's page (R131; ADR 0077): the unit heard on the call alone,
+	// with an alias of its own, and the radio only its range names. A
+	// radio heard only on an unavailable call answers as one never heard
+	// (the deleted call's).
+	"GET " + public.UnitPath: {
+		{"its unit", func(f *a10World, id string) *http.Request {
+			return f.req("GET", public.UnitURL(f.e.sys, f.unit[id]), "")
+		}},
+		{"a radio only its unit's range names", func(f *a10World, id string) *http.Request {
+			return f.req("GET", public.UnitURL(f.e.sys, f.unit[id]+1), "")
+		}},
+		{"HEAD", func(f *a10World, id string) *http.Request {
+			return f.req("HEAD", public.UnitURL(f.e.sys, f.unit[id]), "")
+		}},
+	},
 	// The fireground lookup names a talkgroup by its number: a public
 	// call's probe asks for 1002's (41, with and without a leading zero),
 	// a deleted call's for one no talkgroup has (99), and every other for

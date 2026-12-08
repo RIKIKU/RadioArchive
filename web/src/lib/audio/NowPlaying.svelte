@@ -57,6 +57,7 @@
 	import { ledFill, ledName, lit } from '#lib/led.ts';
 	import { needZone, zone } from '#lib/zone.svelte.ts';
 	import { shownOf } from './named.svelte.ts';
+	import { unitHref } from '#lib/requests/requests.ts';
 
 	// inScreen: in one of the home-screen app's two screens (ADR 0075),
 	// which scrolls on its own under the tab row: it stays at the screen's
@@ -216,7 +217,10 @@
 					</div>
 					<div class="row r3">
 						{@render field(tg ? `TG ${tg.id}` : `TG ${DASH}`, 'tg')}
-						{@render field(unit, 'unit', 'Unit')}
+						<!-- The unit links to its radio's page (ADR 0077). -->
+						{#if c?.unit}<a class={['f', 'unit']} href={unitHref(c.unit.id, c.system?.id)} title={unit} data-bare={unit === String(c.unit.id) ? 'yes' : undefined}
+								><span class="visually-hidden">Unit </span>{unit}</a
+							>{:else}{@render field(unit, 'unit', 'Unit')}{/if}
 						{@render sized(time, 'elapsed', '00:00', c && c === playing ? 'Duration so far' : 'Duration')}
 					</div>
 				</div>
@@ -302,6 +306,13 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	a.unit {
+		color: inherit;
+		text-decoration: underline;
+	}
+	a.unit[data-bare] {
+		text-decoration-style: dotted;
 	}
 	/* The widest value and the value in one cell: the column is always the widest's width. */
 	.sized {

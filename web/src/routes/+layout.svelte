@@ -31,7 +31,8 @@
 	import { basketState } from '#lib/basket/state.svelte.ts';
 	import { dockIcons } from '#lib/audio/icons.ts';
 	import type { Profile } from '#lib/account/profile.ts';
-	import { adminGroup } from '#lib/admin/menu.ts';
+	import { adminGroup, adminPages } from '#lib/admin/menu.ts';
+	import { refreshWaiting, waiting } from '#lib/requests/waiting.svelte.ts';
 	import { tryingAgain } from '#lib/limits.ts';
 	import { NoticeDismissal } from '#lib/live/dismissal.svelte.ts';
 	import TimedNotice from '#lib/live/TimedNotice.svelte';
@@ -248,7 +249,20 @@
 	// R84's Admin section (ADR 0027), for an admin only: a group of the side
 	// menu, and on phones a group of the bottom bar's More. It opens
 	// nothing by itself: each admin page follows the admin API's answer.
-	const groups = $derived(acct.who?.admin ? [adminGroup()] : []);
+	// Alias requests carry how many wait for review (ADR 0077), asked as an
+	// admin's page opens and every minute.
+	const groups = $derived(
+		acct.who?.admin
+			? [adminGroup(adminPages.map((p) => (p.href === '/admin/requests' && waiting.n ? { ...p, count: waiting.n, says: `, ${waiting.n} waiting` } : p)))]
+			: []
+	);
+	$effect(() => {
+		if (!acct.who?.admin) return;
+		void page.url.pathname;
+		refreshWaiting();
+		const timer = setInterval(refreshWaiting, 60_000);
+		return () => clearInterval(timer);
+	});
 	let opened: Record<string, boolean> = $state({});
 	// How tall the notices are, for the room kept for them at the page's foot.
 	let noticeRoom = $state(0);
@@ -382,6 +396,8 @@
 					{#if acct.mode === 'saving'}
 						<button type="button" class="ghost clear" onclick={() => (close(), (acct.clearing = 'confirm'))}>Clear saved settings</button>
 					{/if}
+					<!-- The listener's alias requests (R134; ADR 0077). -->
+					<a class="button ghost requests" href="/requests" onclick={() => close()}>My requests</a>
 				{/if}
 			{/snippet}
 		</AccountMenu>
@@ -488,7 +504,8 @@
 		display: none;
 	}
 	/* As the menu's own rows. */
-	.clear {
+	.clear,
+	.requests {
 		justify-content: flex-start;
 		width: 100%;
 		padding: 0 var(--space-md);

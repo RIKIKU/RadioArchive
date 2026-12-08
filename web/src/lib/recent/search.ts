@@ -262,6 +262,17 @@ export function unitsOf(c: RecentCall): string[] {
 	return [...seen.values()];
 }
 
+/**
+ * The units heard on a call as unitsOf names them, each with its radio ID
+ * and whether it's shown by an alias, for its link to the radio's page
+ * (R131; ADR 0077).
+ */
+export function unitsHeardOf(c: RecentCall): { id: number; name: string; named: boolean }[] {
+	const seen = new Map<number, { id: number; name: string; named: boolean }>();
+	for (const t of c.transmissions) if (!seen.has(t.unit)) seen.set(t.unit, { id: t.unit, name: unitName(t.unit, t.alias), named: !!t.alias });
+	return [...seen.values()];
+}
+
 /** The catalogue's talkgroup a call is on, for its groups, colour and alert. */
 export function talkgroupOf(ix: Index, c: RecentCall): Talkgroup | undefined {
 	return ix.single ? ix.byId.get(c.talkgroup.id) : ix.byKey.get(`${c.system.id}.${c.talkgroup.id}`);

@@ -5,9 +5,9 @@
 // request (ADR 0025).
 //
 // Each admin page adds its own entry here, in R84's order (Talkgroups,
-// Units, Systems, Artwork, Recorders, Accounts, Audit log, Settings), when it's
-// built. A page that isn't built yet has no entry, so the menu never
-// offers a page that isn't there. The group's heading links to the first.
+// Units, Alias requests, Systems, Artwork, Recorders, Accounts, Audit log,
+// Settings), when it's built. A page that isn't built yet has no entry, so
+// the menu never offers a page that isn't there. The group's heading links to the first.
 import { adminIcons } from './icons.ts';
 
 /** A page in the Admin section (ArchiveUx's menu Entry). */
@@ -18,12 +18,16 @@ export interface AdminEntry {
 	svg?: string;
 	/** What it's for, in a few words. */
 	text: string;
+	/** A count shown beside it (the waiting alias requests), and its words for screen readers. */
+	count?: number;
+	says?: string;
 }
 
 /** The admin pages, in R84's order. */
 export const adminPages: AdminEntry[] = [
 	{ href: '/admin/talkgroups', label: 'Talkgroups', icon: 'list', text: 'Every talkgroup: search, edit, hide and play' },
 	{ href: '/admin/units', label: 'Units', svg: adminIcons.units, text: 'Radio IDs and ranges, and their aliases' },
+	{ href: '/admin/requests', label: 'Alias requests', icon: 'bookmark', text: "Listeners' suggested aliases, to approve or reject" },
 	{ href: '/admin/systems', label: 'Systems', svg: adminIcons.systems, text: 'Systems, attachments, tags and groups' },
 	{ href: '/admin/artwork', label: 'Artwork', svg: adminIcons.artwork, text: "Calls' pictures: logos, regions and their maps" },
 	{ href: '/admin/recorders', label: 'Recorders', svg: adminIcons.recorders, text: 'Recorders, their signals and overlapping calls' },

@@ -31,6 +31,7 @@
 	import ShareButton from '#lib/share/ShareButton.svelte';
 	import AddToBasket from '#lib/basket/AddToBasket.svelte';
 	import ReceptionLink from '#lib/call/ReceptionLink.svelte';
+	import UnitLinks from '#lib/requests/UnitLinks.svelte';
 	import { usePlayer } from '#lib/audio/context.ts';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
 	import { sharedCatalogue } from '#lib/listening/catalogue.svelte.ts';
@@ -47,7 +48,7 @@
 		listedNameOf,
 		startOf,
 		talkgroupOf,
-		unitsOf,
+		unitsHeardOf,
 		zoneLabel,
 		type RecentCall,
 		type Search
@@ -158,7 +159,7 @@
 	const name = $derived(call ? nameOf(call) : '');
 	// No listening set here: by its own talkgroup, and what it's patched with (ADR 0060).
 	const patchedWith = $derived(ix && call ? listedNameOf(ix, call).patchedWith : '');
-	const units = $derived(call ? unitsOf(call) : []);
+	const units = $derived(call ? unitsHeardOf(call) : []);
 	// Below the card: its talkgroup's calls from its start, oldest first.
 	const below: Search | undefined = $derived(call && t ? { talkgroups: [keyOf(t)], from: call.started_at, order: 'oldest' } : undefined);
 	const allHref = $derived(t ? `/recent?talkgroups=${encodeURIComponent(keyOf(t))}` : '/recent');
@@ -226,7 +227,8 @@
 			<div>
 				<dt>{units.length === 1 ? 'Unit heard' : 'Units heard'}</dt>
 				<!-- Each unit's alias, else its radio ID (R27). -->
-				<dd class="units">{units.length ? units.join(', ') : 'None heard'}</dd>
+				<!-- Each a link to its radio's page (ADR 0077). -->
+				<dd class="units">{#if units.length}<UnitLinks {units} system={ix && !ix.single ? call.system.id : undefined} />{:else}None heard{/if}</dd>
 			</div>
 		</dl>
 		<div class="actions">
