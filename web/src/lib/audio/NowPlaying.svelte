@@ -219,7 +219,7 @@
 						{@render field(tg ? `TG ${tg.id}` : `TG ${DASH}`, 'tg')}
 						<!-- The unit links to its radio's page (ADR 0077). -->
 						{#if c?.unit}<a class={['f', 'unit']} href={unitHref(c.unit.id, c.system?.id)} title={unit} data-bare={unit === String(c.unit.id) ? 'yes' : undefined}
-								><span class="visually-hidden">Unit </span>{unit}</a
+								><span class="visually-hidden">{'Unit '}</span>{unit}</a
 							>{:else}{@render field(unit, 'unit', 'Unit')}{/if}
 						{@render sized(time, 'elapsed', '00:00', c && c === playing ? 'Duration so far' : 'Duration')}
 					</div>
