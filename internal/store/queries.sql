@@ -1248,3 +1248,101 @@ SELECT name, geometry FROM regions ORDER BY name;
 -- An uploaded image, which the gate reads only for a picture a public
 -- talkgroup has (ADR 0061).
 SELECT content_type, data FROM artwork WHERE id = sqlc.arg(id);
+
+-- Alias requests and each radio's alias history (R131-R136; issue #205,
+-- ADR 0077), as PagerArchive's M6 has them for capcodes.
+
+-- name: InsertAliasRequest :one
+INSERT INTO alias_requests (kind, system_id, unit, alias, alias_was, note, base_change, requester_issuer, requester_subject)
+VALUES (sqlc.arg(kind), sqlc.arg(system_id), sqlc.arg(unit), sqlc.narg(alias), sqlc.narg(alias_was), sqlc.narg(note),
+        sqlc.arg(base_change), sqlc.arg(requester_issuer), sqlc.arg(requester_subject))
+RETURNING id;
+
+-- name: LockAliasRequest :one
+-- A request, locked for its edit, withdrawal or review: two admins can't
+-- both review one, nor its owner edit it while it's reviewed.
+SELECT id, kind, system_id, unit, alias, alias_was, note, status, requester_issuer, requester_subject
+FROM alias_requests WHERE id = sqlc.arg(id) FOR UPDATE;
+
+-- name: UpdateAliasRequest :exec
+UPDATE alias_requests
+SET alias = sqlc.narg(alias), note = sqlc.narg(note), alias_was = sqlc.narg(alias_was),
+    base_change = sqlc.arg(base_change), updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'waiting';
+
+-- name: CloseAliasRequest :exec
+-- Approved, rejected (with feedback) or withdrawn. A reviewer is named for
+-- approving and rejecting only.
+UPDATE alias_requests
+SET status = sqlc.arg(status), feedback = sqlc.narg(feedback),
+    reviewer_issuer = sqlc.narg(reviewer_issuer), reviewer_subject = sqlc.narg(reviewer_subject),
+    reviewer_name = sqlc.narg(reviewer_name), reviewer_email = sqlc.narg(reviewer_email),
+    closed_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'waiting';
+
+-- name: CountWaitingAliasRequests :one
+SELECT count(*) FROM alias_requests WHERE status = 'waiting';
+
+-- name: CountWaitingAliasRequestsBy :one
+SELECT count(*) FROM alias_requests
+WHERE status = 'waiting' AND requester_issuer = sqlc.arg(issuer) AND requester_subject = sqlc.arg(subject);
+
+-- name: ListAliasRequests :many
+-- Requests with what they're shown with: the system, the radio's own alias
+-- now (NULL: no unit of its own), its latest history entry, and who asked
+-- (NULL: an account since deleted). Filtered by the person who asked, by
+-- waiting or closed, and by radio, each when given. Waiting ones oldest
+-- first for review; otherwise newest first.
+SELECT r.id, r.kind, r.system_id, r.unit, r.alias, r.alias_was, r.note, r.base_change, r.status, r.feedback,
+       r.requester_issuer, r.requester_subject, r.reviewer_name, r.reviewer_email,
+       r.created_at, r.updated_at, r.closed_at,
+       s.label AS system_label, s.name AS system_name,
+       u.alias AS current_alias,
+       COALESCE((SELECT max(c.id) FROM alias_changes c WHERE c.system_id = r.system_id AND c.unit = r.unit), 0)::bigint AS latest_change,
+       a.name AS requester_name, a.email AS requester_email
+FROM alias_requests r
+JOIN systems s ON s.id = r.system_id
+LEFT JOIN units u ON u.system_id = r.system_id AND u.first_id = r.unit AND u.last_id = r.unit
+LEFT JOIN accounts a ON a.issuer = r.requester_issuer AND a.subject = r.requester_subject
+WHERE (sqlc.narg(issuer)::text IS NULL OR (r.requester_issuer = sqlc.narg(issuer)::text AND r.requester_subject = sqlc.narg(subject)::text))
+  AND (sqlc.narg(waiting)::bool IS NULL OR (r.status = 'waiting') = sqlc.narg(waiting)::bool)
+  AND (sqlc.narg(system_id)::bigint IS NULL OR (r.system_id = sqlc.narg(system_id)::bigint AND r.unit = sqlc.narg(unit)::bigint))
+ORDER BY CASE WHEN sqlc.arg(oldest_first)::bool THEN r.id END ASC,
+         COALESCE(r.closed_at, r.created_at) DESC, r.id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: WithdrawAccountAliasRequests :execrows
+-- Disabling or deleting an account withdraws its waiting requests (R134).
+UPDATE alias_requests SET status = 'withdrawn', closed_at = now(), updated_at = now()
+WHERE requester_issuer = sqlc.arg(issuer) AND requester_subject = sqlc.arg(subject) AND status = 'waiting';
+
+-- name: ClearAccountAliasRequestNotes :exec
+-- Deleting an account clears the notes of all its requests.
+UPDATE alias_requests SET note = NULL
+WHERE requester_issuer = sqlc.arg(issuer) AND requester_subject = sqlc.arg(subject) AND note IS NOT NULL;
+
+-- name: CloseUnitDeletedAliasRequests :exec
+-- A radio's unit deleted closes its waiting changes and deletions.
+UPDATE alias_requests SET status = 'unit_deleted', closed_at = now(), updated_at = now()
+WHERE system_id = sqlc.arg(system_id) AND unit = sqlc.arg(unit) AND status = 'waiting' AND kind IN ('change', 'delete');
+
+-- name: LatestAliasChange :one
+SELECT COALESCE(max(id), 0)::bigint FROM alias_changes WHERE system_id = sqlc.arg(system_id) AND unit = sqlc.arg(unit);
+
+-- name: InsertAliasChange :exec
+INSERT INTO alias_changes (system_id, unit, action, alias_before, alias_after, via, admin_issuer, admin_subject,
+                           admin_name, admin_email, request_id, requester_issuer, requester_subject)
+VALUES (sqlc.arg(system_id), sqlc.arg(unit), sqlc.arg(action), sqlc.narg(alias_before), sqlc.narg(alias_after), sqlc.arg(via),
+        sqlc.arg(admin_issuer), sqlc.arg(admin_subject), sqlc.arg(admin_name), sqlc.arg(admin_email),
+        sqlc.narg(request_id), sqlc.narg(requester_issuer), sqlc.narg(requester_subject));
+
+-- name: ListAliasChanges :many
+-- A radio's history, newest first, with who asked for each approved
+-- request (NULL name: an account since deleted).
+SELECT c.id, c.action, c.alias_before, c.alias_after, c.via, c.admin_name, c.admin_email, c.request_id,
+       c.requester_subject, a.name AS requester_name, a.email AS requester_email, c.at
+FROM alias_changes c
+LEFT JOIN accounts a ON a.issuer = c.requester_issuer AND a.subject = c.requester_subject
+WHERE c.system_id = sqlc.arg(system_id) AND c.unit = sqlc.arg(unit)
+ORDER BY c.id DESC
+LIMIT 200;

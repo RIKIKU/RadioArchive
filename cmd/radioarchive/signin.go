@@ -171,6 +171,10 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 		Profiles:  st,
 		Accounts:  st,
 		Catalogue: g,
+		// Alias requests (ADR 0077): the store, and the gate for which
+		// radios listeners may be shown.
+		AliasRequests: st,
+		Units:         g,
 		// The module's own client (ADR 0028), on the same Authentik, so
 		// its issuer is the module application's.
 		Module: &oidcclient.AccessVerifier{

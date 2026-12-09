@@ -292,6 +292,10 @@ func (s *Store) SetAccountStatus(ctx context.Context, issuer string, by Actor, s
 			if n, err = endSessions(ctx, q, issuer, subject); err != nil {
 				return err
 			}
+			// Their waiting alias requests are withdrawn (R134; ADR 0077).
+			if _, err := q.WithdrawAccountAliasRequests(ctx, db.WithdrawAccountAliasRequestsParams{Issuer: issuer, Subject: subject}); err != nil {
+				return err
+			}
 		}
 		return au.Record(Change{Kind: AuditAccount, Thing: subject, Label: out.label(),
 			Before: statusChange{Status: cur.Status, Sessions: n}, After: statusChange{Status: out.Status}})
@@ -355,6 +359,14 @@ func (s *Store) DeleteAccount(ctx context.Context, issuer string, by Actor, subj
 		}
 		p, err := q.DeleteAccountListenerProfile(ctx, db.DeleteAccountListenerProfileParams{Issuer: issuer, Subject: subject})
 		if err != nil {
+			return err
+		}
+		// Their waiting alias requests are withdrawn and every request's note
+		// cleared; the requests stay, by "deleted user" (R134; ADR 0077).
+		if _, err := q.WithdrawAccountAliasRequests(ctx, db.WithdrawAccountAliasRequestsParams{Issuer: issuer, Subject: subject}); err != nil {
+			return err
+		}
+		if err := q.ClearAccountAliasRequestNotes(ctx, db.ClearAccountAliasRequestNotesParams{Issuer: issuer, Subject: subject}); err != nil {
 			return err
 		}
 		if _, err := q.DeleteAccount(ctx, db.DeleteAccountParams{Issuer: issuer, Subject: subject}); err != nil {

@@ -41,12 +41,13 @@
 		requestOf,
 		runSearchOf,
 		startOf,
-		unitsOf,
+		unitsHeardOf,
 		type RecentCall,
 		type RecentPage,
 		type Refusal,
 		type Search
 	} from './search.ts';
+	import UnitLinks from '#lib/requests/UnitLinks.svelte';
 
 	let {
 		search,
@@ -186,10 +187,8 @@
 	}
 
 	const downloadURL = (c: RecentCall) => `/api/v1/calls/${encodeURIComponent(c.id)}/download`;
-	const unitsText = (c: RecentCall) => {
-		const us = unitsOf(c);
-		return us.length === 0 ? 'No unit heard' : `${us.length === 1 ? 'Unit' : 'Units'} ${us.join(', ')}`;
-	};
+	// Each unit links to its radio's page (ADR 0077).
+	const unitsLabel = (n: number) => (n === 1 ? 'Unit' : 'Units');
 	const playing = $derived(player.replay.call?.callId);
 </script>
 
@@ -209,6 +208,7 @@
 			{@const n = listedNameOf(ix, c, follows)}
 			{@const t = n.talkgroup}
 			{@const start = startOf(c.started_at, timeZone)}
+			{@const us = unitsHeardOf(c)}
 			<li class="row" data-call-id={c.id} data-playing={playing === c.id ? 'yes' : undefined} data-current={current === c.id ? 'yes' : undefined}>
 				{#if c.recording}
 					<button type="button" class="play" aria-label="{playing === c.id ? 'Play again' : 'Play'}: {n.name}, {start}" onclick={() => play(c)}>
@@ -233,7 +233,7 @@
 						<span class="sep" aria-hidden="true">·</span>
 						{#if c.in_progress}<span class="progress">In progress</span>{:else}<span class="duration"><span class="visually-hidden">{'Duration '}</span>{clock(c.duration_ms ?? 0)}</span>{/if}
 						<span class="sep" aria-hidden="true">·</span>
-						<span class="units">{unitsText(c)}</span>
+						<span class="units">{#if us.length}{unitsLabel(us.length)} <UnitLinks units={us} system={several ? c.system.id : undefined} />{:else}No unit heard{/if}</span>
 					</p>
 				</div>
 				{#if c.recording || actions}

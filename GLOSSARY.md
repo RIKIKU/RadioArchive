@@ -108,6 +108,18 @@ _Avoid_: Copyright notice, licence (the credit names it)
 A radio heard on calls, identified by its radio ID and named by an alias.
 _Avoid_: Radio, user, source
 
+**Alias request**:
+A signed-in person's request that an admin add, change or delete one radio's alias, with an optional note. It waits until an admin approves it (applied exactly as made) or rejects it with feedback, or its owner withdraws it; deleting the radio's unit closes it as "unit deleted". The page says "suggest".
+_Avoid_: Suggestion (in the code and docs), change request, ticket
+
+**Changed since requested**:
+The mark on a waiting change or deletion whose radio's alias has changed since the request was made or last edited; the admin sees the alias now beside the one asked for.
+_Avoid_: Stale, out of date
+
+**Alias history**:
+Every change to one radio's own alias, whoever made it and however: what changed, who made or approved it, who asked for it, how and when. Shown to admins only, kept with no time limit, and outliving the unit. Not the audit log, which is pruned and records every admin change.
+_Avoid_: Audit log (that's every change, for a period), changelog
+
 **Fireground channel**:
 A talkgroup used for firefighting operations at an incident, as opposed to a dispatch channel; the term a page uses when it names one, by its number.
 _Avoid_: Fireground talkgroup, ops channel

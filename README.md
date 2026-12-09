@@ -62,6 +62,16 @@ the Settings page (`PUT /api/v1/admin/audit/retention`), after which the nightly
 deletes older entries and records how many went
 (`docs/adr/0032-the-audit-log-page-and-its-retention.md`).
 
+Signed-in listeners can suggest a radio's alias: pressing a unit where it's
+heard opens its page (`/units/5001`), where they ask for an alias, a better
+one, or its deletion (`POST /api/v1/account/alias-requests`), and follow
+their requests in My requests. Admins set the alias there directly, and
+approve or reject requests, with feedback, on the **Alias requests** page
+(`GET /api/v1/admin/alias-requests?status=waiting|closed`,
+`POST /api/v1/admin/alias-requests/{id}/approve` and `/reject`). Each
+radio's alias history is on its page, for admins only
+(`docs/adr/0077-alias-requests.md`).
+
 With `LISTENER_SIGNUP=false` nobody can sign up, so the operator makes the
 first admin's user in Authentik's admin interface (http://localhost:9000/if/admin/,
 as `akadmin`): Directory, Users, Create, with the address as both username

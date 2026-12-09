@@ -79,6 +79,8 @@ for (const width of [1280, 375] as const)
 		await expect(display(page).locator('.name')).toHaveText('Dispatch North');
 		// The unit by its alias, never its ID as well (R27).
 		await expect(display(page).locator('.unit')).toHaveText('Unit Engine 1');
+		// A link to the radio's page (R131; ADR 0077).
+		await expect(display(page).getByRole('link', { name: 'Unit Engine 1' })).toHaveAttribute('href', '/units/5001');
 		await expect(display(page)).not.toContainText('5001');
 		await expect(display(page).locator('.priority')).toHaveText('☆ Not priority');
 		expect(await height(page), 'live').toBeCloseTo(idle, 0);
@@ -116,6 +118,7 @@ for (const width of [1280, 375] as const)
 		await firstOf(page, 5291);
 		await expect(display(page).locator('.name')).toHaveText('Fireground 41');
 		await expect(display(page).locator('.unit')).toHaveText('Unit 5291');
+		await expect(display(page).getByRole('link', { name: 'Unit 5291' })).toHaveAttribute('data-bare', 'yes');
 		await expect(display(page).locator('.priority')).toHaveText('★ Priority');
 		expect(await height(page), 'another call').toBeCloseTo(idle, 0);
 		await playedFrom(page, 5291, 'recording');

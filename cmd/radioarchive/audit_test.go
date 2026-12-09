@@ -18,6 +18,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/oidcclient/oidctest"
 	"github.com/RIKIKU/RadioArchive/internal/server"
+	"github.com/RIKIKU/RadioArchive/internal/store"
 )
 
 // The audit log's harness (SPEC.md R54; ADR 0029), as A10's is for the
@@ -101,6 +102,10 @@ type auditWorld struct {
 	admin    *http.Client
 	listener *http.Client
 	group    string // the group the probes create
+	// st makes the alias requests the review's probes approve and reject
+	// (ADR 0077): a listener's, made as their account's route would.
+	st          *store.Store
+	lastRequest int64
 }
 
 func (w *auditWorld) do(method, path, body string) (int, string) {
@@ -174,6 +179,24 @@ var auditProbes = []auditProbe{
 		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/systems/1/units/5001", "") },
 		want:    auditWant{"unit", "1/5001", "deleted", "alias", `"Engine One"`, `null`},
 		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/systems/1/units/5001", "") }},
+	// Alias requests' review (ADR 0077): approving one changes the unit as
+	// asked, its newest entry; rejecting one is an entry of its own.
+	{pattern: "POST /api/v1/admin/alias-requests/{id}/approve",
+		change: func(w *auditWorld) (int, string) {
+			return w.do("POST", fmt.Sprintf("/alias-requests/%d/approve", w.request(5002, "Engine Two")), "")
+		},
+		want: auditWant{"unit", "1/5002", "created", "alias", `null`, `"Engine Two"`},
+		refused: func(w *auditWorld) (int, string) { // approved already
+			return w.do("POST", fmt.Sprintf("/alias-requests/%d/approve", w.lastRequest), "")
+		}},
+	{pattern: "POST /api/v1/admin/alias-requests/{id}/reject",
+		change: func(w *auditWorld) (int, string) {
+			return w.do("POST", fmt.Sprintf("/alias-requests/%d/reject", w.request(5003, "Engine Three")), `{"feedback":"Not Engine Three"}`)
+		},
+		want: auditWant{"alias_request", "", "changed", "status", `"waiting"`, `"rejected"`},
+		refused: func(w *auditWorld) (int, string) { // no feedback
+			return w.do("POST", fmt.Sprintf("/alias-requests/%d/reject", w.request(5004, "Engine Four")), `{"feedback":""}`)
+		}},
 	{pattern: "POST /api/v1/admin/groups",
 		change: func(w *auditWorld) (int, string) {
 			code, b := w.do("POST", "/groups", `{"name":"Northern brigades","alert":"beep"}`)
@@ -320,7 +343,7 @@ func TestIntegrationAuditHarness(t *testing.T) {
 	if !isAdmin(t, admin, srv.URL) {
 		t.Fatal("not an admin")
 	}
-	w := &auditWorld{t: t, base: srv.URL, admin: admin, listener: listener}
+	w := &auditWorld{t: t, base: srv.URL, admin: admin, listener: listener, st: st}
 
 	// Every state-changing admin route has a probe, and every probe a route.
 	var writes []string
@@ -436,4 +459,18 @@ func TestIntegrationAuditHarness(t *testing.T) {
 		}
 	}
 	p4NoAddresses(t, logs)
+}
+
+// request makes the listener's alias request for radio unit of system 1:
+// an add of alias, as their account's route would after its check that
+// listeners may be shown the radio (ADR 0077). It returns its ID.
+func (w *auditWorld) request(unit int64, alias string) int64 {
+	w.t.Helper()
+	id, err := w.st.SubmitAliasRequest(context.Background(), store.Person{Issuer: "https://auth.example.test/", Subject: "2"},
+		store.RequestInput{Kind: store.RequestAdd, SystemID: 1, Unit: unit, Alias: alias})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.lastRequest = id
+	return id
 }

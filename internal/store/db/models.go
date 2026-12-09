@@ -109,6 +109,46 @@ type Account struct {
 	AuthentikPending bool
 }
 
+type AliasChange struct {
+	ID               int64
+	SystemID         int64
+	Unit             int64
+	Action           string
+	AliasBefore      *string
+	AliasAfter       *string
+	Via              string
+	AdminIssuer      string
+	AdminSubject     string
+	AdminName        string
+	AdminEmail       string
+	RequestID        *int64
+	RequesterIssuer  *string
+	RequesterSubject *string
+	At               pgtype.Timestamptz
+}
+
+type AliasRequest struct {
+	ID               int64
+	Kind             string
+	SystemID         int64
+	Unit             int64
+	Alias            *string
+	AliasWas         *string
+	Note             *string
+	BaseChange       int64
+	Status           string
+	Feedback         *string
+	RequesterIssuer  string
+	RequesterSubject string
+	ReviewerIssuer   *string
+	ReviewerSubject  *string
+	ReviewerName     *string
+	ReviewerEmail    *string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	ClosedAt         pgtype.Timestamptz
+}
+
 type Artwork struct {
 	ID          string
 	ContentType string

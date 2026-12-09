@@ -469,6 +469,22 @@ func (q *Queries) CallState(ctx context.Context, arg CallStateParams) (Talkgroup
 	return state, err
 }
 
+const clearAccountAliasRequestNotes = `-- name: ClearAccountAliasRequestNotes :exec
+UPDATE alias_requests SET note = NULL
+WHERE requester_issuer = $1 AND requester_subject = $2 AND note IS NOT NULL
+`
+
+type ClearAccountAliasRequestNotesParams struct {
+	Issuer  string
+	Subject string
+}
+
+// Deleting an account clears the notes of all its requests.
+func (q *Queries) ClearAccountAliasRequestNotes(ctx context.Context, arg ClearAccountAliasRequestNotesParams) error {
+	_, err := q.db.Exec(ctx, clearAccountAliasRequestNotes, arg.Issuer, arg.Subject)
+	return err
+}
+
 const clearFireground = `-- name: ClearFireground :exec
 UPDATE talkgroups SET fireground_channel = NULL
 WHERE system_id = $1 AND talkgroup_id = $2
@@ -498,6 +514,56 @@ type ClearTalkgroupGroupsParams struct {
 
 func (q *Queries) ClearTalkgroupGroups(ctx context.Context, arg ClearTalkgroupGroupsParams) error {
 	_, err := q.db.Exec(ctx, clearTalkgroupGroups, arg.SystemID, arg.TalkgroupID)
+	return err
+}
+
+const closeAliasRequest = `-- name: CloseAliasRequest :exec
+UPDATE alias_requests
+SET status = $1, feedback = $2,
+    reviewer_issuer = $3, reviewer_subject = $4,
+    reviewer_name = $5, reviewer_email = $6,
+    closed_at = now(), updated_at = now()
+WHERE id = $7 AND status = 'waiting'
+`
+
+type CloseAliasRequestParams struct {
+	Status          string
+	Feedback        *string
+	ReviewerIssuer  *string
+	ReviewerSubject *string
+	ReviewerName    *string
+	ReviewerEmail   *string
+	ID              int64
+}
+
+// Approved, rejected (with feedback) or withdrawn. A reviewer is named for
+// approving and rejecting only.
+func (q *Queries) CloseAliasRequest(ctx context.Context, arg CloseAliasRequestParams) error {
+	_, err := q.db.Exec(ctx, closeAliasRequest,
+		arg.Status,
+		arg.Feedback,
+		arg.ReviewerIssuer,
+		arg.ReviewerSubject,
+		arg.ReviewerName,
+		arg.ReviewerEmail,
+		arg.ID,
+	)
+	return err
+}
+
+const closeUnitDeletedAliasRequests = `-- name: CloseUnitDeletedAliasRequests :exec
+UPDATE alias_requests SET status = 'unit_deleted', closed_at = now(), updated_at = now()
+WHERE system_id = $1 AND unit = $2 AND status = 'waiting' AND kind IN ('change', 'delete')
+`
+
+type CloseUnitDeletedAliasRequestsParams struct {
+	SystemID int64
+	Unit     int64
+}
+
+// A radio's unit deleted closes its waiting changes and deletions.
+func (q *Queries) CloseUnitDeletedAliasRequests(ctx context.Context, arg CloseUnitDeletedAliasRequestsParams) error {
+	_, err := q.db.Exec(ctx, closeUnitDeletedAliasRequests, arg.SystemID, arg.Unit)
 	return err
 }
 
@@ -547,6 +613,34 @@ WHERE started_at < $1 AND recording_path IS NOT NULL
 // How many recordings a retention period ending at cutoff would delete.
 func (q *Queries) CountRecordingsBefore(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
 	row := q.db.QueryRow(ctx, countRecordingsBefore, cutoff)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWaitingAliasRequests = `-- name: CountWaitingAliasRequests :one
+SELECT count(*) FROM alias_requests WHERE status = 'waiting'
+`
+
+func (q *Queries) CountWaitingAliasRequests(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingAliasRequests)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWaitingAliasRequestsBy = `-- name: CountWaitingAliasRequestsBy :one
+SELECT count(*) FROM alias_requests
+WHERE status = 'waiting' AND requester_issuer = $1 AND requester_subject = $2
+`
+
+type CountWaitingAliasRequestsByParams struct {
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) CountWaitingAliasRequestsBy(ctx context.Context, arg CountWaitingAliasRequestsByParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingAliasRequestsBy, arg.Issuer, arg.Subject)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -2489,6 +2583,88 @@ func (q *Queries) ImportUpdateTalkgroup(ctx context.Context, arg ImportUpdateTal
 	return err
 }
 
+const insertAliasChange = `-- name: InsertAliasChange :exec
+INSERT INTO alias_changes (system_id, unit, action, alias_before, alias_after, via, admin_issuer, admin_subject,
+                           admin_name, admin_email, request_id, requester_issuer, requester_subject)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10,
+        $11, $12, $13)
+`
+
+type InsertAliasChangeParams struct {
+	SystemID         int64
+	Unit             int64
+	Action           string
+	AliasBefore      *string
+	AliasAfter       *string
+	Via              string
+	AdminIssuer      string
+	AdminSubject     string
+	AdminName        string
+	AdminEmail       string
+	RequestID        *int64
+	RequesterIssuer  *string
+	RequesterSubject *string
+}
+
+func (q *Queries) InsertAliasChange(ctx context.Context, arg InsertAliasChangeParams) error {
+	_, err := q.db.Exec(ctx, insertAliasChange,
+		arg.SystemID,
+		arg.Unit,
+		arg.Action,
+		arg.AliasBefore,
+		arg.AliasAfter,
+		arg.Via,
+		arg.AdminIssuer,
+		arg.AdminSubject,
+		arg.AdminName,
+		arg.AdminEmail,
+		arg.RequestID,
+		arg.RequesterIssuer,
+		arg.RequesterSubject,
+	)
+	return err
+}
+
+const insertAliasRequest = `-- name: InsertAliasRequest :one
+
+INSERT INTO alias_requests (kind, system_id, unit, alias, alias_was, note, base_change, requester_issuer, requester_subject)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9)
+RETURNING id
+`
+
+type InsertAliasRequestParams struct {
+	Kind             string
+	SystemID         int64
+	Unit             int64
+	Alias            *string
+	AliasWas         *string
+	Note             *string
+	BaseChange       int64
+	RequesterIssuer  string
+	RequesterSubject string
+}
+
+// Alias requests and each radio's alias history (R131-R136; issue #205,
+// ADR 0077), as PagerArchive's M6 has them for capcodes.
+func (q *Queries) InsertAliasRequest(ctx context.Context, arg InsertAliasRequestParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertAliasRequest,
+		arg.Kind,
+		arg.SystemID,
+		arg.Unit,
+		arg.Alias,
+		arg.AliasWas,
+		arg.Note,
+		arg.BaseChange,
+		arg.RequesterIssuer,
+		arg.RequesterSubject,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertAuditEntry = `-- name: InsertAuditEntry :exec
 INSERT INTO audit_log (issuer, subject, admin_name, admin_email, via, kind, thing, label, action, changes)
 VALUES ($1, $2, $3, $4, $5,
@@ -2561,6 +2737,22 @@ func (q *Queries) InsertListenerSession(ctx context.Context, arg InsertListenerS
 	return err
 }
 
+const latestAliasChange = `-- name: LatestAliasChange :one
+SELECT COALESCE(max(id), 0)::bigint FROM alias_changes WHERE system_id = $1 AND unit = $2
+`
+
+type LatestAliasChangeParams struct {
+	SystemID int64
+	Unit     int64
+}
+
+func (q *Queries) LatestAliasChange(ctx context.Context, arg LatestAliasChangeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, latestAliasChange, arg.SystemID, arg.Unit)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listAccounts = `-- name: ListAccounts :many
 SELECT issuer, subject, name, email, role, status, first_signed_in_at, last_signed_in_at, authentik_pending
 FROM accounts WHERE issuer = $1
@@ -2587,6 +2779,184 @@ func (q *Queries) ListAccounts(ctx context.Context, issuer string) ([]Account, e
 			&i.FirstSignedInAt,
 			&i.LastSignedInAt,
 			&i.AuthentikPending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAliasChanges = `-- name: ListAliasChanges :many
+SELECT c.id, c.action, c.alias_before, c.alias_after, c.via, c.admin_name, c.admin_email, c.request_id,
+       c.requester_subject, a.name AS requester_name, a.email AS requester_email, c.at
+FROM alias_changes c
+LEFT JOIN accounts a ON a.issuer = c.requester_issuer AND a.subject = c.requester_subject
+WHERE c.system_id = $1 AND c.unit = $2
+ORDER BY c.id DESC
+LIMIT 200
+`
+
+type ListAliasChangesParams struct {
+	SystemID int64
+	Unit     int64
+}
+
+type ListAliasChangesRow struct {
+	ID               int64
+	Action           string
+	AliasBefore      *string
+	AliasAfter       *string
+	Via              string
+	AdminName        string
+	AdminEmail       string
+	RequestID        *int64
+	RequesterSubject *string
+	RequesterName    *string
+	RequesterEmail   *string
+	At               pgtype.Timestamptz
+}
+
+// A radio's history, newest first, with who asked for each approved
+// request (NULL name: an account since deleted).
+func (q *Queries) ListAliasChanges(ctx context.Context, arg ListAliasChangesParams) ([]ListAliasChangesRow, error) {
+	rows, err := q.db.Query(ctx, listAliasChanges, arg.SystemID, arg.Unit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAliasChangesRow
+	for rows.Next() {
+		var i ListAliasChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.AliasBefore,
+			&i.AliasAfter,
+			&i.Via,
+			&i.AdminName,
+			&i.AdminEmail,
+			&i.RequestID,
+			&i.RequesterSubject,
+			&i.RequesterName,
+			&i.RequesterEmail,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAliasRequests = `-- name: ListAliasRequests :many
+SELECT r.id, r.kind, r.system_id, r.unit, r.alias, r.alias_was, r.note, r.base_change, r.status, r.feedback,
+       r.requester_issuer, r.requester_subject, r.reviewer_name, r.reviewer_email,
+       r.created_at, r.updated_at, r.closed_at,
+       s.label AS system_label, s.name AS system_name,
+       u.alias AS current_alias,
+       COALESCE((SELECT max(c.id) FROM alias_changes c WHERE c.system_id = r.system_id AND c.unit = r.unit), 0)::bigint AS latest_change,
+       a.name AS requester_name, a.email AS requester_email
+FROM alias_requests r
+JOIN systems s ON s.id = r.system_id
+LEFT JOIN units u ON u.system_id = r.system_id AND u.first_id = r.unit AND u.last_id = r.unit
+LEFT JOIN accounts a ON a.issuer = r.requester_issuer AND a.subject = r.requester_subject
+WHERE ($1::text IS NULL OR (r.requester_issuer = $1::text AND r.requester_subject = $2::text))
+  AND ($3::bool IS NULL OR (r.status = 'waiting') = $3::bool)
+  AND ($4::bigint IS NULL OR (r.system_id = $4::bigint AND r.unit = $5::bigint))
+ORDER BY CASE WHEN $6::bool THEN r.id END ASC,
+         COALESCE(r.closed_at, r.created_at) DESC, r.id DESC
+LIMIT $7
+`
+
+type ListAliasRequestsParams struct {
+	Issuer      *string
+	Subject     *string
+	Waiting     *bool
+	SystemID    *int64
+	Unit        *int64
+	OldestFirst bool
+	RowLimit    int32
+}
+
+type ListAliasRequestsRow struct {
+	ID               int64
+	Kind             string
+	SystemID         int64
+	Unit             int64
+	Alias            *string
+	AliasWas         *string
+	Note             *string
+	BaseChange       int64
+	Status           string
+	Feedback         *string
+	RequesterIssuer  string
+	RequesterSubject string
+	ReviewerName     *string
+	ReviewerEmail    *string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	ClosedAt         pgtype.Timestamptz
+	SystemLabel      string
+	SystemName       string
+	CurrentAlias     *string
+	LatestChange     int64
+	RequesterName    *string
+	RequesterEmail   *string
+}
+
+// Requests with what they're shown with: the system, the radio's own alias
+// now (NULL: no unit of its own), its latest history entry, and who asked
+// (NULL: an account since deleted). Filtered by the person who asked, by
+// waiting or closed, and by radio, each when given. Waiting ones oldest
+// first for review; otherwise newest first.
+func (q *Queries) ListAliasRequests(ctx context.Context, arg ListAliasRequestsParams) ([]ListAliasRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listAliasRequests,
+		arg.Issuer,
+		arg.Subject,
+		arg.Waiting,
+		arg.SystemID,
+		arg.Unit,
+		arg.OldestFirst,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAliasRequestsRow
+	for rows.Next() {
+		var i ListAliasRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.SystemID,
+			&i.Unit,
+			&i.Alias,
+			&i.AliasWas,
+			&i.Note,
+			&i.BaseChange,
+			&i.Status,
+			&i.Feedback,
+			&i.RequesterIssuer,
+			&i.RequesterSubject,
+			&i.ReviewerName,
+			&i.ReviewerEmail,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+			&i.SystemLabel,
+			&i.SystemName,
+			&i.CurrentAlias,
+			&i.LatestChange,
+			&i.RequesterName,
+			&i.RequesterEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -3218,6 +3588,44 @@ func (q *Queries) LockActiveAdmins(ctx context.Context, issuer string) ([]string
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAliasRequest = `-- name: LockAliasRequest :one
+SELECT id, kind, system_id, unit, alias, alias_was, note, status, requester_issuer, requester_subject
+FROM alias_requests WHERE id = $1 FOR UPDATE
+`
+
+type LockAliasRequestRow struct {
+	ID               int64
+	Kind             string
+	SystemID         int64
+	Unit             int64
+	Alias            *string
+	AliasWas         *string
+	Note             *string
+	Status           string
+	RequesterIssuer  string
+	RequesterSubject string
+}
+
+// A request, locked for its edit, withdrawal or review: two admins can't
+// both review one, nor its owner edit it while it's reviewed.
+func (q *Queries) LockAliasRequest(ctx context.Context, id int64) (LockAliasRequestRow, error) {
+	row := q.db.QueryRow(ctx, lockAliasRequest, id)
+	var i LockAliasRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.SystemID,
+		&i.Unit,
+		&i.Alias,
+		&i.AliasWas,
+		&i.Note,
+		&i.Status,
+		&i.RequesterIssuer,
+		&i.RequesterSubject,
+	)
+	return i, err
 }
 
 const lockAuditThing = `-- name: LockAuditThing :exec
@@ -4464,6 +4872,32 @@ func (q *Queries) UpdateAccountStatus(ctx context.Context, arg UpdateAccountStat
 	return i, err
 }
 
+const updateAliasRequest = `-- name: UpdateAliasRequest :exec
+UPDATE alias_requests
+SET alias = $1, note = $2, alias_was = $3,
+    base_change = $4, updated_at = now()
+WHERE id = $5 AND status = 'waiting'
+`
+
+type UpdateAliasRequestParams struct {
+	Alias      *string
+	Note       *string
+	AliasWas   *string
+	BaseChange int64
+	ID         int64
+}
+
+func (q *Queries) UpdateAliasRequest(ctx context.Context, arg UpdateAliasRequestParams) error {
+	_, err := q.db.Exec(ctx, updateAliasRequest,
+		arg.Alias,
+		arg.Note,
+		arg.AliasWas,
+		arg.BaseChange,
+		arg.ID,
+	)
+	return err
+}
+
 const updateGroup = `-- name: UpdateGroup :one
 UPDATE groups
 SET name = COALESCE($1, name),
@@ -4731,4 +5165,23 @@ func (q *Queries) UpsertSignedInAccount(ctx context.Context, arg UpsertSignedInA
 		&i.AuthentikPending,
 	)
 	return i, err
+}
+
+const withdrawAccountAliasRequests = `-- name: WithdrawAccountAliasRequests :execrows
+UPDATE alias_requests SET status = 'withdrawn', closed_at = now(), updated_at = now()
+WHERE requester_issuer = $1 AND requester_subject = $2 AND status = 'waiting'
+`
+
+type WithdrawAccountAliasRequestsParams struct {
+	Issuer  string
+	Subject string
+}
+
+// Disabling or deleting an account withdraws its waiting requests (R134).
+func (q *Queries) WithdrawAccountAliasRequests(ctx context.Context, arg WithdrawAccountAliasRequestsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, withdrawAccountAliasRequests, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

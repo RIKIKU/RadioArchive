@@ -21,6 +21,8 @@
 <p>You sign in on the server's sign-in page in your phone's browser; the app never sees your password. The sign-in service keeps your account: your name, email address, username, a hash of your password, and a record of sign-ins (time, IP address and browser) for security. The app receives sign-in tokens, which it keeps on your phone, encrypted, and sends with each request so the server knows it's you.</p>
 <h3>Your listening set</h3>
 <p>When you're signed in, the talkgroups you choose to hear (and your marks on them, such as priority or avoid) are saved to your account on the server, so the website and the app match. The server also records when you first and last signed in.</p>
+<h3>Alias suggestions</h3>
+<p>On the website, when you're signed in, you can suggest an alias (a name) for a radio, or ask for one to be changed or deleted, with an optional note. Your suggestion, its note, and the administrators' decision and any feedback are kept on the server with your account, and administrators see your name and email address with it. An approved suggestion becomes the radio's alias, which everyone sees, and the radio's history, which only administrators see, records that you asked for it.</p>
 <h3>Requests to the server, and search history</h3>
 <p>To play calls and show lists, the app asks the server for the talkgroups you've chosen, recent calls for a talkgroup and date range, unit searches, recordings and pictures. The server answers these and doesn't keep them.</p>
 <p>The web servers in front of it keep access logs for security and to enforce fair-use limits. Each log entry holds your IP address, the time, the address requested and the browser or app making the request. The address requested includes what you type into a unit search, so <strong>your in-app search history is kept in these logs</strong> for as long as the logs are kept (see <a href="#how-long">How long we keep it</a>).</p>
@@ -47,6 +49,7 @@
 <h2 id="how-long">How long we keep it</h2>
 <ul>
 <li><strong>Your account and saved listening set:</strong> until you ask us to delete them. You can clear your saved listening set yourself at any time with "Clear saved settings" on the website.</li>
+<li><strong>Your alias suggestions:</strong> until you ask us to delete your account. Then any suggestion still waiting is withdrawn and every note removed; the suggestions themselves, and the history of approved ones, stay without your name.</li>
 <li><strong>Sign-in records:</strong> kept for a limited time for security, then deleted.</li>
 <li><strong>Web server access logs</strong> (including unit search text): kept for a limited time for security and fair-use limits, then deleted.</li>
 <li><strong>Feedback emails</strong> (and any log attached): used only to look into your report, and deleted within 90 days.</li>
@@ -58,6 +61,7 @@
 <p>Within 30 days we delete:</p>
 <ul>
 <li>your account on the radio server, your saved listening set and your sessions</li>
+<li>the notes on your alias suggestions, and any suggestion still waiting is withdrawn</li>
 <li>your sign-in account (name, email address, username and password hash)</li>
 </ul>
 <p>and we reply to confirm. The same sign-in also works for our companion pager archive; if you use that too and want to keep it, say so in your email and we'll delete only your RadioArchive account and data.Sign-in records and web server access logs already written aren't removed one by one; they're deleted when their limited retention time runs out. The audit log keeps records of what administrators did, including that your account was deleted, for up to 2 years; it doesn't hold your listening set.</p>

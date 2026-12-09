@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -50,13 +52,16 @@ const (
 	AuditRecorder   = "recorder"
 	AuditRetention  = "retention"
 	AuditAccount    = "account"
+	// AuditAliasRequest is an alias request's review (ADR 0077): its
+	// approval or rejection, by the request's ID.
+	AuditAliasRequest = "alias_request"
 	// AuditAudit is the audit log itself: the nightly prune's entry
 	// (ADR 0032).
 	AuditAudit = "audit"
 )
 
 // AuditKinds are the kinds, in the order the Audit log page lists them.
-var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditGroup, AuditTag, AuditRegions, AuditAttachment,
+var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditAliasRequest, AuditGroup, AuditTag, AuditRegions, AuditAttachment,
 	AuditRecorder, AuditRetention, AuditAccount, AuditAudit}
 
 // AuditRetentionThing is the audit log's own retention setting's thing,
@@ -121,6 +126,15 @@ type Audit struct {
 	q   *db.Queries
 	by  Actor
 	n   int
+	// req is the alias request being approved, which the radio's history
+	// entry names (ADR 0077); nil for an admin's own change.
+	req *requestRef
+}
+
+// requestRef is an approved request and who made it.
+type requestRef struct {
+	id              int64
+	issuer, subject string
 }
 
 // Lock waits for any other audited change of the thing to finish, so the
@@ -150,7 +164,73 @@ func (au *Audit) Record(c Change) error {
 		return err
 	}
 	au.n++
+	if c.Kind == AuditUnit {
+		return au.unitHistory(c, action)
+	}
 	return nil
+}
+
+// unitHistory writes a radio's alias history entry (R135; ADR 0077) for a
+// change of its own unit, whoever made it and however: every unit change
+// is recorded here, so none is missed and "changed since requested" is
+// exact. A range's change has none: requests are about radios. Deleting a
+// radio's unit closes its waiting changes and deletions as "unit deleted".
+func (au *Audit) unitHistory(c Change, action string) error {
+	sys, unit, ok := radioThing(c.Thing)
+	if !ok {
+		return nil
+	}
+	aliasOf := func(v any) (*string, error) {
+		if v == nil {
+			return nil, nil
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		var u struct {
+			Alias *string `json:"alias"`
+		}
+		if err := json.Unmarshal(b, &u); err != nil {
+			return nil, err
+		}
+		return u.Alias, nil
+	}
+	before, err := aliasOf(c.Before)
+	if err != nil {
+		return err
+	}
+	after, err := aliasOf(c.After)
+	if err != nil {
+		return err
+	}
+	if action == Changed && before != nil && after != nil && *before == *after {
+		return nil // something else changed, never the alias
+	}
+	p := db.InsertAliasChangeParams{SystemID: sys, Unit: unit, Action: action, AliasBefore: before, AliasAfter: after,
+		Via: au.by.Via, AdminIssuer: au.by.Issuer, AdminSubject: au.by.Subject, AdminName: au.by.Name, AdminEmail: au.by.Email}
+	if au.req != nil {
+		p.RequestID, p.RequesterIssuer, p.RequesterSubject = &au.req.id, &au.req.issuer, &au.req.subject
+	}
+	if err := au.q.InsertAliasChange(au.ctx, p); err != nil {
+		return err
+	}
+	if action == Deleted {
+		return au.q.CloseUnitDeletedAliasRequests(au.ctx, db.CloseUnitDeletedAliasRequestsParams{SystemID: sys, Unit: unit})
+	}
+	return nil
+}
+
+// radioThing reads a radio's unit from its audit thing, "1/5001"; false
+// for a range's ("1/5100-5199").
+func radioThing(thing string) (sys, unit int64, ok bool) {
+	s, u, found := strings.Cut(thing, "/")
+	if !found || strings.Contains(u, "-") {
+		return 0, 0, false
+	}
+	sys, err1 := strconv.ParseInt(s, 10, 64)
+	unit, err2 := strconv.ParseInt(u, 10, 64)
+	return sys, unit, err1 == nil && err2 == nil && unit > 0
 }
 
 // Audited runs f in one transaction, as by: f makes an admin change with q
