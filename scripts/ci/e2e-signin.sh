@@ -70,6 +70,16 @@ assert not Token.objects.filter(identifier='radioarchive-api').exists(), 'the ol
 print('e2e-signin.sh: the accounts service account is as the blueprint says; the old one is gone')
 " 2>/dev/null | grep -F 'e2e-signin.sh:' || { echo "e2e-signin.sh: the accounts service account isn't as the blueprint says" >&2; exit 1; }
 
+# The radio's three providers name the standalone sign-in flow (ADR 0078),
+# compose.yaml's RA_AUTHENTICATION_FLOW, not the brand's by default.
+docker compose exec -T authentik-server ak shell -c "
+from authentik.providers.oauth2.models import OAuth2Provider
+for n in ['RadioArchive', 'RadioArchive PowerShell', 'RadioArchive Android']:
+    f = OAuth2Provider.objects.get(name=n).authentication_flow
+    assert f is not None and f.slug == 'radioarchive-authentication', n + ' names ' + (f.slug if f else 'no flow')
+print('e2e-signin.sh: the three providers name radioarchive-authentication')
+" 2>/dev/null | grep -F 'e2e-signin.sh:' || { echo "e2e-signin.sh: the radio's providers don't all name radioarchive-authentication" >&2; exit 1; }
+
 # A token of Authentik's own admin, made up afresh for this run, with which
 # a test revokes a user's Authentik session, as an Authentik admin would,
 # to see back-channel logout end the radio's session too (ADR 0066).
