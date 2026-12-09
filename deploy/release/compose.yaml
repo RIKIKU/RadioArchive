@@ -28,7 +28,7 @@ x-authentik: &authentik
   # but a changed label makes `docker compose up -d` recreate the container,
   # so a release's changed blueprints take effect.
   labels:
-    radioarchive.config: "ac0e4175a2b0f8bb"
+    radioarchive.config: "222bb026f4dfbc32"
   environment:
     AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY in .env}
     AUTHENTIK_POSTGRESQL__HOST: db
@@ -71,6 +71,8 @@ x-authentik: &authentik
     # The sign-in flow the radio's providers name (ADR 0078): this
     # Authentik's own, from radioarchive-standalone.yaml.
     RA_AUTHENTICATION_FLOW: ${AUTHENTICATION_FLOW:-radioarchive-authentication}
+    # The blueprint that makes it, which the radio's applies first.
+    RA_SIGN_IN_BLUEPRINT: RadioArchive standalone
   # File by file: a file a later release drops can't stay in use.
   volumes:
     - ./deploy/authentik/blueprints/radioarchive.yaml:/blueprints/radioarchive/radioarchive.yaml:ro

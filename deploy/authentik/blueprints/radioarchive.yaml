@@ -26,6 +26,10 @@
 #                           PagerArchive's, for the combined deployment. The
 #                           standalone compose.yaml sets its own sign-in's,
 #                           radioarchive-authentication.
+#   RA_SIGN_IN_BLUEPRINT    the name of the blueprint that makes that flow,
+#                           applied first (ADR 0078); default PagerArchive.
+#                           The standalone compose.yaml sets
+#                           "RadioArchive standalone".
 # and, as each token is made:
 #   RA_PAGERARCHIVE_GROUP   PagerArchive's users' group, whose members'
 #                           tokens say pagerarchive_user true (ADR 0066);
@@ -46,7 +50,18 @@ context:
   # to Authentik's default flow. A slug that names no flow leaves the
   # providers on the brand's, as before.
   authentication_flow: !Env [RA_AUTHENTICATION_FLOW, "pagerarchive-authentication"]
+  sign_in_blueprint: !Env [RA_SIGN_IN_BLUEPRINT, "PagerArchive"]
 entries:
+  # The blueprint that makes the sign-in flow is applied first, so the
+  # providers below find it on a new install, whichever file Authentik
+  # picks up first (ADR 0078). Not required: an Authentik without it
+  # (one you already run) applies this file as before.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: !Context sign_in_blueprint
+      required: false
+
   # ------------------------------------------------------------ sign-out
   # The provider's invalidation flow, which the radio's sign-out reaches
   # through the end-session endpoint (OIDC RP-initiated logout): it ends the
