@@ -375,6 +375,12 @@ With `PAGERARCHIVE_URL` set, the radio is for PagerArchive's users ([ADR 0066](a
 - **No sign-up.** A radio account comes only from a PagerArchive invitation. `LISTENER_SIGNUP` is ignored, and the API warns at start if it says `true`; the radio's own Authentik, if you run it, offers no "Sign up" while `PAGERARCHIVE_URL` is set. The radio has no invitations of its own.
 - Someone taken out of the group keeps a radio session they already have until it ends; deactivating them in PagerArchive ends it at once ([Sign-out from Authentik](#sign-out-from-authentik)). So do sessions signed in before the upgrade that added this.
 
+### Passkeys
+
+With `PAGERARCHIVE_URL` set, a signed-in person's account menu has a **Passkeys** section, worded as PagerArchive's Profile ([ADR 0079](adr/0079-passkeys-from-the-account-menu-beside-pagerarchive.md)). **Add a passkey** opens PagerArchive's setup flow on Authentik, `AUTHENTIK_URL/if/flow/pagerarchive-passkey-setup/`, which comes back to the radio page it was opened from. **See or remove your passkeys** opens Authentik's `AUTHENTIK_URL/if/user/settings/credentials`. Nothing to set: the setup flow comes back only to a site with an exact redirect URI on a provider that signs in with `pagerarchive-authentication`, and the radio's browser provider is one. Signing in with a passkey is the shared flow's, so the radio gets it with no change of its own. A passkey belongs to Authentik's host name, so one serves both apps.
+
+PagerArchive's release with passkeys (its setup flow) must be in its Authentik before a radio release with this one: until then, **Add a passkey** opens a flow that isn't there. Standalone, with `PAGERARCHIVE_URL` unset, there's no section: the radio's own sign-in flow has no passkeys.
+
 ### Beside PagerArchive: on its host
 
 On PagerArchive's host the radio uses **PagerArchive's Authentik**, and keeps **its own database and backups** (`SPEC.md` R105, R106; [ADR 0066](adr/0066-the-combined-deployments-sign-in-sign-out-and-shared-host.md)). The two are separate Compose projects in separate folders. They meet on one external Docker network, `archive`, so that Authentik can post the radio's logout tokens to it. The release's overlay, `deploy/release/compose.combined.yaml` (in the configuration archive, so upgrades update it), does the radio's part:

@@ -94,7 +94,9 @@
 //	                        (and in the phone app, from the catalogue's pagerarchive_url)
 //	                        and the silent sign-in check, once a browser session (R103);
 //	                        only PagerArchive's users (the pagerarchive_user claim) and
-//	                        radio admins may sign in, and LISTENER_SIGNUP is ignored (ADR 0066)
+//	                        radio admins may sign in, and LISTENER_SIGNUP is ignored (ADR 0066);
+//	                        and a signed-in account is shown the shared sign-in's passkey
+//	                        pages, PagerArchive's, in the account menu (R137; ADR 0079)
 //	PAGERARCHIVE_NAME       the switcher's name for it (default Pager)
 //	LOOK_COOKIE_DOMAIN      the parent domain the apps share the look cookie on, such
 //	                        as example.org for radio.example.org; APP_URL must be in it
@@ -330,6 +332,7 @@ func serve(log *slog.Logger) error {
 func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate.Gate, job *retention.Job, sc signInConfig, lc limits.Config, ops operations) (*server.API, *account.Service, *server.Admin, error) {
 	sc.silent = ops.combined.PagerArchiveURL != ""
 	sc.pagerArchiveOnly = ops.combined.PagerArchiveURL != ""
+	sc.passkeys = ops.combined.PagerArchiveURL != ""
 	acc, err := sc.service(g, st, log)
 	if err != nil {
 		return nil, nil, nil, err
