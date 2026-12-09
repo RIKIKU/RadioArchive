@@ -100,3 +100,29 @@ func TestSignInSettings(t *testing.T) {
 		t.Errorf("the token from a file: %v", err)
 	}
 }
+
+// R137 (ADR 0079): the account names the shared sign-in's passkey pages
+// only beside PagerArchive, whose flow has passkeys; standalone, none.
+func TestPasskeyPages(t *testing.T) {
+	c, err := signInFromEnv(environ{
+		"APP_URL": "https://radio.example.test/", "AUTHENTIK_URL": "https://auth.example.test/",
+		"OIDC_CLIENT_SECRET": "made-up-client-secret-0123456789",
+	}.get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.passkeyPages(); p != nil {
+		t.Errorf("standalone: %+v, want none", p)
+	}
+	c.passkeys = true // PAGERARCHIVE_URL set
+	p := c.passkeyPages()
+	if p == nil {
+		t.Fatal("combined: none")
+	}
+	if want := "https://auth.example.test/if/flow/pagerarchive-passkey-setup/?return=https%3A%2F%2Fradio.example.test%2Fpasskeys"; p.Add != want {
+		t.Errorf("add: %s, want %s", p.Add, want)
+	}
+	if want := "https://auth.example.test/if/user/settings/credentials"; p.Manage != want {
+		t.Errorf("manage: %s, want %s", p.Manage, want)
+	}
+}

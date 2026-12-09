@@ -70,6 +70,8 @@ export class Account {
 	mode: Mode = $state('loading');
 	signin = $state(true);
 	who: AccountState['account'] = $state(null);
+	/** The passkey pages, signed in beside PagerArchive (R137); else none. */
+	passkeys: AccountState['passkeys'] = $state();
 	/** The account's set, while the prompt asks about it. */
 	offer: Profile | null = $state(null);
 	/** A save that didn't go through, for the account menu to say. */
@@ -110,6 +112,7 @@ export class Account {
 		}
 		this.signin = st.signin;
 		this.who = st.account;
+		this.passkeys = st.account ? st.passkeys : undefined;
 		if (!st.account) {
 			// Signed out (or the session ended): the next sign-in here asks again.
 			link(null);
@@ -193,6 +196,7 @@ export class Account {
 			});
 			if (r.status === 401) {
 				this.who = null;
+				this.passkeys = undefined;
 				this.mode = 'signed-out';
 				link(null);
 				return;

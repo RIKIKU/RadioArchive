@@ -195,6 +195,11 @@ type Config struct {
 	// one is never given an account row. Off (standalone), the claim isn't
 	// read.
 	PagerArchiveOnly bool
+	// Passkeys are the shared sign-in's pages for adding and removing a
+	// passkey (R137; ADR 0079), shown to a signed-in account. Set only
+	// with PAGERARCHIVE_URL, whose sign-in flow has passkeys; nil
+	// (standalone): the account names none.
+	Passkeys *Passkeys
 	// Secret is what the sign-in cookie's key is derived from: the OIDC
 	// client secret.
 	Secret []byte
@@ -726,6 +731,31 @@ type State struct {
 	// can, so it is true whenever Account is set; the browser app still
 	// reads it.
 	Saves bool `json:"saves"`
+	// Passkeys is set for a signed-in account in the combined deployment
+	// (R137; ADR 0079); absent otherwise.
+	Passkeys *Passkeys `json:"passkeys,omitempty"`
+}
+
+// Passkeys are Authentik's pages for a signed-in account's passkeys (R137;
+// ADR 0079): PagerArchive's setup flow, which comes back to the radio,
+// and Authentik's user settings, where passkeys are listed and removed.
+type Passkeys struct {
+	// Add opens the setup flow, which comes back to the radio's Passkeys
+	// page (/passkeys).
+	Add string `json:"add"`
+	// Manage is Authentik's list of the account's passkeys.
+	Manage string `json:"manage"`
+}
+
+// PasskeyURLs are the passkey pages of the shared sign-in at authentik
+// for a radio at app (R137; ADR 0079). The flow's slug and the
+// credentials page are PagerArchive's and Authentik 2026.11's.
+func PasskeyURLs(authentik, app *url.URL) *Passkeys {
+	ret := url.Values{"return": {app.JoinPath("/passkeys").String()}}
+	return &Passkeys{
+		Add:    authentik.JoinPath("/if/flow/pagerarchive-passkey-setup/").String() + "?" + ret.Encode(),
+		Manage: authentik.JoinPath("/if/user/settings/credentials").String(),
+	}
 }
 
 func (s *Service) account(w http.ResponseWriter, r *http.Request) {
@@ -765,6 +795,7 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 		p = &v
 	}
 	st.Account, st.Profile, st.Saves = who, p, true
+	st.Passkeys = s.cfg.Passkeys
 	writeJSON(w, http.StatusOK, st)
 }
 

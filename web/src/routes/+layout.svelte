@@ -398,6 +398,10 @@
 					{/if}
 					<!-- The listener's alias requests (R134; ADR 0077). -->
 					<a class="button ghost requests" href="/requests" onclick={() => close()}>My requests</a>
+					{#if acct.passkeys}
+						<!-- Beside PagerArchive, the shared sign-in's passkeys (R137; ADR 0079). -->
+						<a class="button ghost requests" href="/passkeys" onclick={() => close()}>Passkeys</a>
+					{/if}
 				{/if}
 			{/snippet}
 		</AccountMenu>

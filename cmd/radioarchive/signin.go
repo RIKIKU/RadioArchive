@@ -44,6 +44,10 @@ type signInConfig struct {
 	// PagerArchive's users, by the blueprint's pagerarchive_user claim, and
 	// radio admins may sign in (R103, R107; ADR 0066).
 	pagerArchiveOnly bool
+	// passkeys is PAGERARCHIVE_URL being set too: the shared sign-in flow,
+	// PagerArchive's, has passkeys, so a signed-in account is shown the
+	// pages for adding and removing one (R137; ADR 0079).
+	passkeys bool
 }
 
 func (c signInConfig) on() bool { return c.authentikURL != nil }
@@ -198,5 +202,16 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 		DeleteAuthentikUsers: true,
 		SilentSignIn:         c.silent,
 		PagerArchiveOnly:     c.pagerArchiveOnly,
+		Passkeys:             c.passkeyPages(),
 	})
+}
+
+// passkeyPages are the shared sign-in's passkey pages (R137; ADR 0079),
+// only in the combined deployment, where PagerArchive's sign-in flow has
+// passkeys. Standalone, none: the radio's own flow has none.
+func (c signInConfig) passkeyPages() *account.Passkeys {
+	if !c.passkeys {
+		return nil
+	}
+	return account.PasskeyURLs(c.authentikURL, c.appURL)
 }

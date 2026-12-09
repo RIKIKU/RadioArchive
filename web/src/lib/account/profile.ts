@@ -32,6 +32,18 @@ export interface AccountState {
 	profile: Profile | null;
 	/** Whether the account can hold settings (an administrator's can't). */
 	saves: boolean;
+	/**
+	 * The shared sign-in's passkey pages (R137; ADR 0079): only for a
+	 * signed-in account in the combined deployment, whose sign-in flow,
+	 * PagerArchive's, has passkeys.
+	 */
+	passkeys?: Passkeys;
+}
+
+/** Authentik's pages for adding a passkey and for listing and removing them. */
+export interface Passkeys {
+	add: string;
+	manage: string;
 }
 
 /** The browser's own settings, as a profile. */
