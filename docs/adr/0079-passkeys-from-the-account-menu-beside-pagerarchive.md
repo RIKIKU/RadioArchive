@@ -12,10 +12,10 @@ The owner decided on 2026-12-09 that passkeys are passwordless, optional and add
 
 | Part | Choice |
 |---|---|
-| **Where** | The account menu, after My requests and before Sign out. The radio has no profile page: the menu is where an account's own things are (its saved settings, Clear saved settings, My requests) |
-| **What** | PagerArchive's Profile section, word for word: the heading **Passkeys**, its help, **Add a passkey**, **See or remove your passkeys**, and the hint about the email field. The help is the menu's small muted text, the links are the menu's rows (as My requests) |
+| **Where** | A **Passkeys** row in the account menu, after My requests and before Sign out, opening the radio's own **Passkeys** page, `/passkeys`. The radio has no profile page; that page stands in for PagerArchive's Profile section |
+| **What** | PagerArchive's Profile section, word for word and in its look, on the page: its help, **Add a passkey** and **See or remove your passkeys** as secondary buttons, and the hint about the email field. Signed out, the page offers sign-in back to it; signed in with no passkeys (standalone, reached by its address), it says they aren't available here |
 | **Adding** | `AUTHENTIK_URL/if/flow/pagerarchive-passkey-setup/?return=…`, in the same tab |
-| **Coming back** | To the page the menu was opened from. The server gives `return` as the radio's root (`APP_URL` + `/`); the page swaps in its own address only when it's on the same site (scheme, host and port) as that root |
+| **Coming back** | To the Passkeys page: `return` is `APP_URL/passkeys`, set by the server |
 | **Removing** | `AUTHENTIK_URL/if/user/settings/credentials`, Authentik 2026.11's list of the user's MFA devices |
 | **When it shows** | Only with `PAGERARCHIVE_URL` set, and only to a signed-in account. No new setting |
 | **How the page learns it** | `GET /api/v1/account` carries `passkeys: {add, manage}` for a signed-in account in the combined deployment; standalone or signed out, the field is absent |
@@ -28,14 +28,15 @@ The owner decided on 2026-12-09 that passkeys are passwordless, optional and add
   
   The cost is ordering: a radio release with this must not reach a deployment before PagerArchive's setup flow does. Until then, **Add a passkey** would open a flow that doesn't exist. That's a release-note rule (docs/deploy.md), not a setting kept forever.
 - **The server builds the links.** The API already has `AUTHENTIK_URL` and `APP_URL`. Building the links there keeps the flow's slug and the credentials path in one place (`account.PasskeyURLs`). It also gives the Android app, which reads the same answer with its token, links it can open from its Settings without knowing Authentik's paths (the app's own issue).
-- **Back to where you were.** The menu opens on every page, so coming back to that page is what someone expects. PagerArchive's flow follows `return` only to the site of an exact redirect URI of a provider signing in with its flow. The radio's browser provider's redirect URI is `APP_URL/auth/callback`, exact, so the radio's own site qualifies with nothing to configure. A page reached by another host name (an internal address, say) isn't on that site. There the page keeps the server's root, so the flow comes back to the radio rather than to PagerArchive's Profile.
-- **Not on the radio's account answer when signed out.** The pages are for an account's own passkeys, and the setup flow needs an Authentik session. The menu shows the section only when signed in anyway.
+- **A page, not the menu.** The first try put the whole section in the account menu. It made the menu taller than a 720 px screen, so the dock covered its last rows (Sign out among them), and the owner wants menus short and calm. One row in the menu and a page of its own keeps the menu as it was, plus a row, and gives the section PagerArchive's look exactly. It's also a fixed place for the setup flow to come back to.
+- **Coming back to the page.** PagerArchive's flow follows `return` only to the site of an exact redirect URI of a provider signing in with its flow. The radio's browser provider's redirect URI is `APP_URL/auth/callback`, exact, so `APP_URL/passkeys` qualifies with nothing to configure.
+- **Not in the account answer when signed out.** The pages are for an account's own passkeys, and the setup flow needs an Authentik session.
 - **No list of passkeys in the radio.** As in PagerArchive (its ADR 0059, decision 4), Authentik already lists, renames and deletes them. A list in the radio would need an Authentik permission the radio's service account doesn't have.
 - **Glossary.** Passkey is Authentik's and the browser's word, not the radio's domain, so it isn't added to GLOSSARY.md.
 
 ## Consequences
 
 - No migration, no new setting. A release with this is a minor version.
-- Production has `PAGERARCHIVE_URL` set, so the section appears with the upgrade. Upgrade the radio only after PagerArchive's release with passkeys is live in the shared Authentik.
+- Production has `PAGERARCHIVE_URL` set, so the Passkeys row appears with the upgrade. Upgrade the radio only after PagerArchive's release with passkeys is live in the shared Authentik.
 - A standalone deployment shows nothing new.
 - The Android app can show the same links from `passkeys` in the account answer; that's tracked in its repository.

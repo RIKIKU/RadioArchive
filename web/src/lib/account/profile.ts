@@ -46,24 +46,6 @@ export interface Passkeys {
 	manage: string;
 }
 
-/**
- * The setup flow's link coming back to the page it's opened from (R137):
- * its return set to here, in place of the radio's root the server gave,
- * when here is on the same site as that root (the flow follows only the
- * radio's own site). Otherwise, or if either won't parse, it's left as is.
- */
-export function passkeyAddFrom(add: string, here: string): string {
-	try {
-		const u = new URL(add);
-		const root = u.searchParams.get('return');
-		if (!root || new URL(root).origin !== new URL(here).origin) return add;
-		u.searchParams.set('return', here);
-		return u.toString();
-	} catch {
-		return add;
-	}
-}
-
 /** The browser's own settings, as a profile. */
 export function profileOf(set: Entry[], look: Look, theme: Theme, alerts: boolean, basket: Basket = emptyBasket()): Profile {
 	return {

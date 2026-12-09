@@ -24,7 +24,7 @@ func TestPasskeysInTheAccount(t *testing.T) {
 	if st.Passkeys == nil {
 		t.Fatal("signed in: no passkeys")
 	}
-	if want := "http://auth.example.test:9000/if/flow/pagerarchive-passkey-setup/?return=" + url.QueryEscape(w.app.URL+"/"); st.Passkeys.Add != want {
+	if want := "http://auth.example.test:9000/if/flow/pagerarchive-passkey-setup/?return=" + url.QueryEscape(w.app.URL+"/passkeys"); st.Passkeys.Add != want {
 		t.Errorf("add: %s, want %s", st.Passkeys.Add, want)
 	}
 	if want := "http://auth.example.test:9000/if/user/settings/credentials"; st.Passkeys.Manage != want {

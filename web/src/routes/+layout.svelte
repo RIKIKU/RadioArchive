@@ -30,7 +30,7 @@
 	import { hopURL, mark, mayCheck } from '#lib/account/silent.ts';
 	import { basketState } from '#lib/basket/state.svelte.ts';
 	import { dockIcons } from '#lib/audio/icons.ts';
-	import { passkeyAddFrom, type Profile } from '#lib/account/profile.ts';
+	import type { Profile } from '#lib/account/profile.ts';
 	import { adminGroup, adminPages } from '#lib/admin/menu.ts';
 	import { refreshWaiting, waiting } from '#lib/requests/waiting.svelte.ts';
 	import { tryingAgain } from '#lib/limits.ts';
@@ -399,19 +399,8 @@
 					<!-- The listener's alias requests (R134; ADR 0077). -->
 					<a class="button ghost requests" href="/requests" onclick={() => close()}>My requests</a>
 					{#if acct.passkeys}
-						<!-- R137 (ADR 0079): beside PagerArchive, the shared sign-in's
-						     optional passkeys, added and removed on Authentik's own
-						     pages, worded as PagerArchive's Profile. Adding one comes
-						     back to this page. -->
-						<section class="passkeys" aria-labelledby="passkeys-heading">
-							<h2 id="passkeys-heading">Passkeys</h2>
-							<p class="help">
-								Sign in with your fingerprint, face, phone or security key instead of typing your password. It's optional: your password keeps working, and "Forgot password" still gets you back in if you lose a passkey.
-							</p>
-							<a class="button ghost menu-link" href={passkeyAddFrom(acct.passkeys.add, page.url.href)}>Add a passkey</a>
-							<a class="button ghost menu-link" href={acct.passkeys.manage}>See or remove your passkeys</a>
-							<p class="help">On the sign-in page, choose the email field: your browser offers your passkey there.</p>
-						</section>
+						<!-- Beside PagerArchive, the shared sign-in's passkeys (R137; ADR 0079). -->
+						<a class="button ghost requests" href="/passkeys" onclick={() => close()}>Passkeys</a>
 					{/if}
 				{/if}
 			{/snippet}
@@ -520,38 +509,11 @@
 	}
 	/* As the menu's own rows. */
 	.clear,
-	.requests,
-	.menu-link {
+	.requests {
 		justify-content: flex-start;
 		width: 100%;
 		padding: 0 var(--space-md);
 		font-weight: var(--weight-normal);
-	}
-	/* The account menu's passkeys (R137): a heading and help as the menu's
-	   own small text, the links as its rows. The help wraps to the menu's
-	   width and never widens it. */
-	.passkeys {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2xs);
-		margin-top: var(--space-2xs);
-		padding-top: var(--space-xs);
-		border-top: var(--border-width) solid var(--border);
-	}
-	.passkeys h2 {
-		margin: 0;
-		padding: 0 var(--space-md);
-		font-size: var(--text-sm);
-		font-weight: var(--weight-strong);
-	}
-	.passkeys .help {
-		width: 0;
-		min-width: 100%;
-		margin: 0;
-		padding: 0 var(--space-md);
-		box-sizing: border-box;
-		color: var(--muted);
-		font-size: var(--text-sm);
 	}
 	.alert {
 		margin: 0 0 var(--space-md);

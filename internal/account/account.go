@@ -740,8 +740,8 @@ type State struct {
 // ADR 0079): PagerArchive's setup flow, which comes back to the radio,
 // and Authentik's user settings, where passkeys are listed and removed.
 type Passkeys struct {
-	// Add opens the setup flow with return set to the radio's root; the
-	// browser sets return to the page it's on.
+	// Add opens the setup flow, which comes back to the radio's Passkeys
+	// page (/passkeys).
 	Add string `json:"add"`
 	// Manage is Authentik's list of the account's passkeys.
 	Manage string `json:"manage"`
@@ -751,7 +751,7 @@ type Passkeys struct {
 // for a radio at app (R137; ADR 0079). The flow's slug and the
 // credentials page are PagerArchive's and Authentik 2026.11's.
 func PasskeyURLs(authentik, app *url.URL) *Passkeys {
-	ret := url.Values{"return": {app.JoinPath("/").String()}}
+	ret := url.Values{"return": {app.JoinPath("/passkeys").String()}}
 	return &Passkeys{
 		Add:    authentik.JoinPath("/if/flow/pagerarchive-passkey-setup/").String() + "?" + ret.Encode(),
 		Manage: authentik.JoinPath("/if/user/settings/credentials").String(),

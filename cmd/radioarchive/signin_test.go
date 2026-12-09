@@ -119,7 +119,7 @@ func TestPasskeyPages(t *testing.T) {
 	if p == nil {
 		t.Fatal("combined: none")
 	}
-	if want := "https://auth.example.test/if/flow/pagerarchive-passkey-setup/?return=https%3A%2F%2Fradio.example.test%2F"; p.Add != want {
+	if want := "https://auth.example.test/if/flow/pagerarchive-passkey-setup/?return=https%3A%2F%2Fradio.example.test%2Fpasskeys"; p.Add != want {
 		t.Errorf("add: %s, want %s", p.Add, want)
 	}
 	if want := "https://auth.example.test/if/user/settings/credentials"; p.Manage != want {
