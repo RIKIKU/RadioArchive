@@ -21,6 +21,11 @@
 #   RA_BACKCHANNEL_LOGOUT_URL  where Authentik posts the radio's logout tokens
 #                           (ADR 0066); default http://api:8080/auth/backchannel-logout,
 #                           the standalone deployment's api service
+#   RA_AUTHENTICATION_FLOW  the slug of the sign-in flow all three providers
+#                           name (ADR 0078); default pagerarchive-authentication,
+#                           PagerArchive's, for the combined deployment. The
+#                           standalone compose.yaml sets its own sign-in's,
+#                           radioarchive-authentication.
 # and, as each token is made:
 #   RA_PAGERARCHIVE_GROUP   PagerArchive's users' group, whose members'
 #                           tokens say pagerarchive_user true (ADR 0066);
@@ -35,6 +40,12 @@ metadata:
     blueprints.goauthentik.io/description: RadioArchive's OIDC clients (the radio's and the PowerShell module's) and their sign-out
 context:
   app_url: !Env [RA_APP_URL, "http://localhost:8080"]
+  # Each provider names the deployment's sign-in flow itself (ADR 0078):
+  # Authentik 2026.11 keeps each server process's brand in memory, so for a
+  # while after the brand changes a provider without one can send a sign-in
+  # to Authentik's default flow. A slug that names no flow leaves the
+  # providers on the brand's, as before.
+  authentication_flow: !Env [RA_AUTHENTICATION_FLOW, "pagerarchive-authentication"]
 entries:
   # ------------------------------------------------------------ sign-out
   # The provider's invalidation flow, which the radio's sign-out reaches
@@ -116,6 +127,7 @@ entries:
     identifiers:
       name: RadioArchive
     attrs:
+      authentication_flow: !Find [authentik_flows.flow, [slug, !Context authentication_flow]]
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !KeyOf sign-out
       client_type: confidential
@@ -135,10 +147,12 @@ entries:
       # Back-channel logout (R103, R107; ADR 0066): when an Authentik
       # session ends (a sign-out from either app, a revoked session, a user
       # switched off), Authentik posts a signed logout token to the radio,
-      # which ends its sessions from it. Authentik tells only a client
-      # still holding an unexpired access token from that session, so the
-      # access token lasts as long as a radio session, 30 days. The radio
-      # never keeps or uses the browser's access token.
+      # which ends its sessions from it. Authentik 2026.8 tells only a
+      # client still holding an unexpired access token from that session,
+      # so the access token lasts as long as a radio session, 30 days. The
+      # radio never keeps or uses the browser's access token. (2026.11
+      # tells every client of the session; ADR 0078 says when this can be
+      # shortened.)
       logout_method: backchannel
       logout_uri: !Env [RA_BACKCHANNEL_LOGOUT_URL, "http://api:8080/auth/backchannel-logout"]
       access_token_validity: days=30
@@ -195,6 +209,7 @@ entries:
     identifiers:
       name: RadioArchive PowerShell
     attrs:
+      authentication_flow: !Find [authentik_flows.flow, [slug, !Context authentication_flow]]
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !KeyOf sign-out
       client_type: public
@@ -247,6 +262,7 @@ entries:
     identifiers:
       name: RadioArchive Android
     attrs:
+      authentication_flow: !Find [authentik_flows.flow, [slug, !Context authentication_flow]]
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !KeyOf sign-out
       client_type: public

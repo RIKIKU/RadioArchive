@@ -338,6 +338,21 @@ echo "$provider"
 [ "$provider" = "e2e-combined.sh: backchannel http://radioarchive-api:8080/auth/backchannel-logout days=30" ] ||
 	fail "the radio's provider in PagerArchive's Authentik isn't the blueprint's: $provider"
 echo "ok: the radio's provider has logout_method=backchannel, to radioarchive-api"
+# All three of the radio's providers name PagerArchive's sign-in flow, the
+# blueprint's default (ADR 0078), so a sign-in never lands on Authentik's
+# default flow while a server process holds an old brand.
+flows=$(akshell "
+from authentik.providers.oauth2.models import OAuth2Provider
+for n in ['RadioArchive', 'RadioArchive PowerShell', 'RadioArchive Android']:
+    f = OAuth2Provider.objects.get(name=n).authentication_flow
+    print('e2e-combined.sh:', n, f.slug if f else None)
+")
+echo "$flows"
+[ "$flows" = "e2e-combined.sh: RadioArchive pagerarchive-authentication
+e2e-combined.sh: RadioArchive PowerShell pagerarchive-authentication
+e2e-combined.sh: RadioArchive Android pagerarchive-authentication" ] ||
+	fail "the radio's providers don't all name PagerArchive's sign-in flow: $flows"
+echo "ok: the radio's three providers name pagerarchive-authentication"
 
 # On both of Authentik's networks, `api` is PagerArchive's API alone, and
 # radioarchive-api is the radio's forwarder.

@@ -27,7 +27,7 @@ x-authentik: &authentik
   # so changed blueprints take effect, as PagerArchive's. A test
   # (deploy/compose_test.go) checks it and prints the right value.
   labels:
-    radioarchive.config: "e0b29d520cf74dc3"
+    radioarchive.config: "ac0e4175a2b0f8bb"
   environment:
     AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY in .env}
     AUTHENTIK_POSTGRESQL__HOST: db
@@ -67,6 +67,9 @@ x-authentik: &authentik
     # Where Authentik posts the radio's back-channel logout tokens (ADR 0066):
     # the api service, on this project's network.
     RA_BACKCHANNEL_LOGOUT_URL: ${BACKCHANNEL_LOGOUT_URL:-http://api:8080/auth/backchannel-logout}
+    # The sign-in flow the radio's providers name (ADR 0078): this
+    # Authentik's own, from radioarchive-standalone.yaml.
+    RA_AUTHENTICATION_FLOW: ${AUTHENTICATION_FLOW:-radioarchive-authentication}
   # File by file: a file that's dropped can't stay in use because it's
   # still in the folder.
   volumes:

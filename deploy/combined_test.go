@@ -231,6 +231,11 @@ func TestStandaloneUnchanged(t *testing.T) {
 		if v, _ := envOf(s, "RA_BACKCHANNEL_LOGOUT_URL"); v != "http://api:8080/auth/backchannel-logout" {
 			t.Errorf("%s's RA_BACKCHANNEL_LOGOUT_URL is %q", name, v)
 		}
+		// Its providers name its own sign-in flow, not the blueprint's
+		// combined default (ADR 0078).
+		if v, _ := envOf(s, "RA_AUTHENTICATION_FLOW"); v != "radioarchive-authentication" {
+			t.Errorf("%s's RA_AUTHENTICATION_FLOW is %q", name, v)
+		}
 	}
 	if v, _ := envOf(c.Services["api"], "AUTHENTIK_INTERNAL_URL"); v != "http://authentik-server:9000" {
 		t.Errorf("the API reaches Authentik at %q", v)

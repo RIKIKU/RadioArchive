@@ -187,3 +187,56 @@ func TestBackchannelLogoutUnavailable(t *testing.T) {
 		t.Errorf("the store down = %d %+v", code, e)
 	}
 }
+
+// Authentik 2026.11 sends a logout token to every client that signed in
+// during the Authentik session, also when the client's own session is long
+// gone (ADR 0078). A token naming a session or an account the radio no
+// longer holds is a success that ends nothing: 200, one info line, no
+// warning or error, and other sessions stay.
+func TestBackchannelLogoutNothingHeld(t *testing.T) {
+	w := newWorld(t)
+	w.signIn(t, "/")
+	_, row := w.ss.only(t)
+	w.logs.Reset()
+	cases := []struct{ name, token string }{
+		{"a sid it never held", w.p.LogoutToken(t, subject, "a-session-the-radio-never-saw", nil, false)},
+		{"an account with no sessions", w.p.LogoutToken(t, "99", "another-session", nil, false)},
+		{"an account alone with no sessions", w.p.LogoutToken(t, "99", "", map[string]any{"sid": nil}, false)},
+	}
+	for _, c := range cases {
+		code, e, h := w.postLogout(t, c.token)
+		if code != http.StatusOK || e.Code != "" || h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %+v, Cache-Control %q; want 200 with no body", c.name, code, e, h.Get("Cache-Control"))
+		}
+	}
+	if w.ss.count() != 1 || w.sids()[row.se.AuthentikSID] != true {
+		t.Fatalf("a token for nothing held ended the radio's session: %d left", w.ss.count())
+	}
+	if st := w.state(t); st.Account == nil {
+		t.Fatal("the browser was signed out")
+	}
+	lines := strings.Split(strings.TrimSpace(w.logs.String()), "\n")
+	ended := 0
+	for _, l := range lines {
+		var rec struct {
+			Level string `json:"level"`
+			Msg   string `json:"msg"`
+			Ended *int   `json:"sessions_ended"`
+		}
+		if err := json.Unmarshal([]byte(l), &rec); err != nil {
+			t.Fatalf("not a log line: %q", l)
+		}
+		if rec.Level != "INFO" && rec.Level != "DEBUG" {
+			t.Errorf("logged at %s: %s", rec.Level, l)
+		}
+		if rec.Msg == "back-channel logout: sessions ended" {
+			if rec.Ended == nil || *rec.Ended != 0 {
+				t.Errorf("sessions_ended isn't 0: %s", l)
+			}
+			ended++
+		}
+	}
+	if ended != len(cases) {
+		t.Errorf("%d info lines for %d tokens:\n%s", ended, len(cases), w.logs)
+	}
+}
