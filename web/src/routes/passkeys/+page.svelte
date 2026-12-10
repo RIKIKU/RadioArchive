@@ -26,7 +26,9 @@
 				working, and "Forgot password" still gets you back in if you lose a passkey.
 			</p>
 			<div class="actions">
-				<a class="button secondary" href={acct.passkeys.add}>Add a passkey</a>
+				<!-- The server's own hop (/passkeys/add), signing in and then
+				     opening the setup flow: a full page load, not the app's router. -->
+				<a class="button secondary" href={acct.passkeys.add} data-sveltekit-reload>Add a passkey</a>
 				<a class="button secondary" href={acct.passkeys.manage}>See or remove your passkeys</a>
 			</div>
 			<p class="help">On the sign-in page, choose the email field: your browser offers your passkey there.</p>

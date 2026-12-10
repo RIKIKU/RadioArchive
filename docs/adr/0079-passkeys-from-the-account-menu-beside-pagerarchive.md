@@ -1,10 +1,18 @@
 ---
-status: accepted (2026-12-10; the owner's decisions on passkeys, the rest by the implementer)
+status: accepted (2026-12-10; the owner's decisions on passkeys, the rest by the implementer; adding amended 2026-12-10)
 ---
 
 # 79. Passkeys from the account menu, beside PagerArchive
 
 Date: 2026-12-10
+
+> **Amended 2026-12-10 after the owner's report from production.** Add a passkey linked straight to the setup flow, and the owner got Authentik's "Request has been denied. Flow does not apply to current user." The flow needs an Authentik session, and the radio's session outlives Authentik's: the shared flow's login stage keeps Authentik's session for the browser session only, unless "remember me" is ticked, while the radio's lasts 30 days from its last use. So someone signed in to the radio with no Authentik session was refused.
+>
+> Add a passkey now opens the radio's own hop, `APP_URL/passkeys/add`, and `passkeys.add` in the account answer is that address. The hop redirects to the radio's sign-in, `/auth/signin`, coming back to a second hop, `/passkeys/setup`. Authentik's authorize step passes straight through with a live session (the radio's providers use implicit consent) and asks the person to sign in without one. Signed in, `/passkeys/setup` redirects to the setup flow with `return=APP_URL/passkeys`. It never starts a sign-in itself, so nothing loops: signed out, it's the Passkeys page. The hop takes an optional `return`, a local path kept as sign-in keeps its return, and `/passkeys` by default. The Android app opens `APP_URL/passkeys/add?return=/` in a Custom Tab and comes back to `APP_URL/`. Both hops are outside `/auth` because a sign-in's return never leads under `/auth`. Standalone, both are the Passkeys page, which says passkeys aren't available.
+>
+> Two other fixes were ruled out. Passing `next=` to the setup flow doesn't help: Authentik's denied handling reads `next` from the flow executor's API request, not from the flow's address, so it still denies (tried). Linking to the shared sign-in flow with `next=` would make people who are signed in to Authentik sign in again, since that flow applies to anyone. Neither changes PagerArchive's flows, which are PagerArchive's to change.
+>
+> Where the summary's **Adding** and **How the page learns it** rows name the setup flow as `add`, that no longer holds. The rest stands.
 
 The owner decided on 2026-12-09 that passkeys are passwordless, optional and added from Profile. The password stays for everyone, and the emailed-code reset restores password access if a passkey is lost ([#252](https://github.com/RIKIKU/RadioArchive/issues/252)). PagerArchive adds them to the shared sign-in flow, `pagerarchive-authentication`, with Authentik 2026.11's WebAuthn on its identification stage. Its Profile gets a **Passkeys** section linking to a small setup flow on Authentik and to Authentik's list of the user's passkeys (PagerArchive's ADR 0059, its pull request #150). The radio's three providers already name that flow (ADR 0078), so radio sign-in gets passkeys with it. This is R137, checked by A69.
 
