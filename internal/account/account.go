@@ -54,6 +54,16 @@ const (
 	// BackchannelLogoutPath is where Authentik posts logout tokens (ADR
 	// 0066): the browser provider's logout_uri.
 	BackchannelLogoutPath = AuthPath + "/backchannel-logout"
+
+	// PasskeyAddPath and PasskeySetupPath are adding a passkey's two hops
+	// (R137; ADR 0079): the first signs in through the radio's own sign-in,
+	// and the second, where that sign-in comes back to, opens the shared
+	// sign-in's setup flow. They sit beside the Passkeys page, outside
+	// AuthPath, because a sign-in's return path never leads under AuthPath.
+	PasskeyAddPath   = "/passkeys/add"
+	PasskeySetupPath = "/passkeys/setup"
+	// passkeysPage is the browser app's Passkeys page.
+	passkeysPage = "/passkeys"
 )
 
 // Cookies. All host-only (no Domain), HttpOnly and SameSite=Lax, and Secure
@@ -268,6 +278,8 @@ func (s *Service) Routes() []Route {
 		{Pattern: "DELETE " + ProfilePath, Handler: http.HandlerFunc(s.clearProfile)},
 		{Pattern: "GET " + modulePath, Handler: http.HandlerFunc(s.moduleSettings)},
 		{Pattern: "GET " + appPath, Handler: http.HandlerFunc(s.appSettings)},
+		{Pattern: "GET " + PasskeyAddPath, Handler: http.HandlerFunc(s.addPasskey)},
+		{Pattern: "GET " + PasskeySetupPath, Handler: http.HandlerFunc(s.setUpPasskey)},
 	}, s.requestRoutes()...)
 }
 
@@ -736,26 +748,98 @@ type State struct {
 	Passkeys *Passkeys `json:"passkeys,omitempty"`
 }
 
-// Passkeys are Authentik's pages for a signed-in account's passkeys (R137;
-// ADR 0079): PagerArchive's setup flow, which comes back to the radio,
-// and Authentik's user settings, where passkeys are listed and removed.
+// Passkeys are the pages for a signed-in account's passkeys (R137; ADR
+// 0079): the radio's own hop for adding one, which signs in and then opens
+// PagerArchive's setup flow, and Authentik's user settings, where passkeys
+// are listed and removed.
 type Passkeys struct {
-	// Add opens the setup flow, which comes back to the radio's Passkeys
-	// page (/passkeys).
+	// Add is the radio's PasskeyAddPath. It ends at the setup flow, which
+	// comes back to the radio's Passkeys page (/passkeys), or to the local
+	// path the hop's return names.
 	Add string `json:"add"`
 	// Manage is Authentik's list of the account's passkeys.
 	Manage string `json:"manage"`
+	// setup is the setup flow's address, without its return.
+	setup string
 }
 
-// PasskeyURLs are the passkey pages of the shared sign-in at authentik
-// for a radio at app (R137; ADR 0079). The flow's slug and the
+// PasskeyURLs are the passkey pages for a radio at app beside the shared
+// sign-in at authentik (R137; ADR 0079). The flow's slug and the
 // credentials page are PagerArchive's and Authentik 2026.11's.
 func PasskeyURLs(authentik, app *url.URL) *Passkeys {
-	ret := url.Values{"return": {app.JoinPath("/passkeys").String()}}
 	return &Passkeys{
-		Add:    authentik.JoinPath("/if/flow/pagerarchive-passkey-setup/").String() + "?" + ret.Encode(),
+		Add:    app.JoinPath(PasskeyAddPath).String(),
 		Manage: authentik.JoinPath("/if/user/settings/credentials").String(),
+		setup:  authentik.JoinPath("/if/flow/pagerarchive-passkey-setup/").String(),
 	}
+}
+
+// SetupURL is the setup flow, coming back to back, an address on the
+// radio. The flow follows its return only to the site of an exact redirect
+// URI of a provider signing in with the shared flow, as the radio's
+// browser provider is.
+func (p *Passkeys) SetupURL(back string) string {
+	return p.setup + "?" + url.Values{"return": {back}}.Encode()
+}
+
+// addPasskey starts adding a passkey (R137; ADR 0079). The setup flow needs
+// an Authentik session, and the radio's session outlives Authentik's (a
+// browser session unless "remember me" was ticked), so the radio doesn't
+// link to the flow directly: it signs in through its own sign-in first.
+// Authentik passes straight through that with a live session and asks for
+// sign-in without one, and the sign-in comes back to setUpPasskey, which
+// carries the return path on. Without passkeys (standalone, or sign-in
+// off) it's the Passkeys page, which says they aren't available.
+func (s *Service) addPasskey(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.On() || s.cfg.Passkeys == nil {
+		http.Redirect(w, r, passkeysPage, http.StatusSeeOther)
+		return
+	}
+	next := PasskeySetupPath + "?" + url.Values{"return": {passkeyReturn(r)}}.Encode()
+	http.Redirect(w, r, signInPath+"?"+url.Values{"return": {next}}.Encode(), http.StatusSeeOther)
+}
+
+// setUpPasskey is where addPasskey's sign-in comes back to: signed in, it
+// opens the setup flow, coming back to APP_URL and the return path. It
+// never signs in itself, so it can't loop: signed out (reached by its
+// address, or the session gone), it's the Passkeys page, which offers
+// sign-in.
+func (s *Service) setUpPasskey(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.On() || s.cfg.Passkeys == nil {
+		http.Redirect(w, r, passkeysPage, http.StatusSeeOther)
+		return
+	}
+	se, ok, err := s.current(w, r)
+	if err != nil && !errors.Is(err, errBadBearer) {
+		s.cfg.Log.Warn("passkeys: couldn't read the session", "error", err.Error())
+	}
+	if err != nil || !ok || se.Bearer {
+		http.Redirect(w, r, passkeysPage, http.StatusSeeOther)
+		return
+	}
+	back := strings.TrimSuffix(s.cfg.AppURL.String(), "/") + passkeyReturn(r)
+	http.Redirect(w, r, s.cfg.Passkeys.SetupURL(back), http.StatusSeeOther)
+}
+
+// passkeyReturn is where adding a passkey comes back to: the request's
+// return, a local path as after sign-in (localPath), or the Passkeys page
+// when it names none or names one of the adding hops themselves.
+func passkeyReturn(r *http.Request) string {
+	p := r.URL.Query().Get("return")
+	if p == "" {
+		return passkeysPage
+	}
+	p = localPath(p)
+	raw, _, _ := strings.Cut(p, "?")
+	raw, _, _ = strings.Cut(raw, "#")
+	if dec, err := url.PathUnescape(raw); err == nil {
+		if c := path.Clean(dec); c == PasskeyAddPath || c == PasskeySetupPath {
+			return passkeysPage
+		}
+	}
+	return p
 }
 
 func (s *Service) account(w http.ResponseWriter, r *http.Request) {

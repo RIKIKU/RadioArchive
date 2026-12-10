@@ -35,7 +35,7 @@ type RouteKind int
 // the health check, the recorder client's (under RecorderPath, behind its
 // client key), the admin API's (under AdminPath, behind the admin
 // authenticator), public, the listener's account (under account.AuthPath
-// and account.AccountPath), or the app's. A public route can only come from
+// and account.AccountPath, and adding a passkey's two hops), or the app's. A public route can only come from
 // internal/public, whose handlers read through the hidden-talkgroup gate
 // (ADR 0004), and lives under APIPath; it never sees the request's cookies
 // or credentials, so signing in can't change its answer (P3, ADR 0009). An
@@ -105,10 +105,17 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiPath says whether path is the API's rather than the app's: the sign-in
-// hops are the API's too.
+// hops are the API's too, and so are adding a passkey's two hops.
 func apiPath(path string) bool {
 	return path == "/healthz" || path == MetricsPath || path == APIPath || under(path, APIPath) ||
-		path == account.AuthPath || under(path, account.AuthPath)
+		path == account.AuthPath || under(path, account.AuthPath) || passkeyHop(path)
+}
+
+// passkeyHop says whether path is one of adding a passkey's hops (R137; ADR
+// 0079), the account's, beside the app's Passkeys page and outside the
+// sign-in hops so a sign-in can come back to them.
+func passkeyHop(path string) bool {
+	return path == account.PasskeyAddPath || path == account.PasskeySetupPath
 }
 
 // Routes are every route the API serves, and their kinds. The A10 harness
@@ -140,7 +147,7 @@ func (a *API) handle(kind RouteKind, pattern string, h http.Handler) {
 			!under(path, account.AccountPath) &&
 			path != RecorderPath && path != AdminPath && path != account.AccountPath
 	case AccountRoute:
-		fits = under(path, account.AuthPath) || path == account.AccountPath || under(path, account.AccountPath)
+		fits = under(path, account.AuthPath) || path == account.AccountPath || under(path, account.AccountPath) || passkeyHop(path)
 	case AppRoute:
 		fits = strings.HasPrefix(path, "/") && !apiPath(path)
 	case PageRoute:

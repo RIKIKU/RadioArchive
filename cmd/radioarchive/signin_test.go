@@ -119,8 +119,13 @@ func TestPasskeyPages(t *testing.T) {
 	if p == nil {
 		t.Fatal("combined: none")
 	}
-	if want := "https://auth.example.test/if/flow/pagerarchive-passkey-setup/?return=https%3A%2F%2Fradio.example.test%2Fpasskeys"; p.Add != want {
+	// Adding one is the radio's own hop, which signs in first (the setup
+	// flow needs an Authentik session) and then opens the flow.
+	if want := "https://radio.example.test/passkeys/add"; p.Add != want {
 		t.Errorf("add: %s, want %s", p.Add, want)
+	}
+	if got, want := p.SetupURL("https://radio.example.test/passkeys"), "https://auth.example.test/if/flow/pagerarchive-passkey-setup/?return=https%3A%2F%2Fradio.example.test%2Fpasskeys"; got != want {
+		t.Errorf("setup: %s, want %s", got, want)
 	}
 	if want := "https://auth.example.test/if/user/settings/credentials"; p.Manage != want {
 		t.Errorf("manage: %s, want %s", p.Manage, want)

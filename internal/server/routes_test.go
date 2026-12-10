@@ -38,6 +38,14 @@ func TestRouteTableRefusesMisplacedRoutes(t *testing.T) {
 		{AccountRoute, "GET /api/v1/catalogue", false},
 		{AccountRoute, "GET " + AdminPath + "/systems", false},
 		{AccountRoute, "GET /", false},
+		// Adding a passkey's two hops (R137; ADR 0079), and no other path
+		// beside the app's Passkeys page.
+		{AccountRoute, "GET /passkeys/add", true},
+		{AccountRoute, "GET /passkeys/setup", true},
+		{AccountRoute, "GET /passkeys", false},
+		{AccountRoute, "GET /passkeys/other", false},
+		{AppRoute, "GET /passkeys/add", false},
+		{PageRoute, "GET /passkeys/setup", false},
 		{PublicRoute, "GET /api/v1/account", false},
 		{PublicRoute, "GET /api/v1/account/profile", false},
 		{AppRoute, "GET /auth/signin", false},

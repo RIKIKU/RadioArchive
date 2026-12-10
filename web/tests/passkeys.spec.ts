@@ -1,13 +1,16 @@
 /// <reference types="node" />
 // A69 (SPEC.md R137; ADR 0079): beside PagerArchive, the account menu's
-// Passkeys link and the Passkeys page, linking to the shared sign-in's
-// pages for adding a passkey (coming back to the page) and for listing and
-// removing them; and nobody else sees it.
+// Passkeys link and the Passkeys page, linking to the radio's own hop for
+// adding a passkey (/passkeys/add, which signs in and then opens the
+// shared setup flow) and to Authentik's page for listing and removing
+// them; and nobody else sees it.
 //
 // The account with passkeys is the test's own (the combined deployment's
 // answer, as internal/account's tests check the server gives it), since
-// the combined test binary has no sign-in. The standalone half signs in
-// for real, through the made-up Authentik, from the root URL.
+// the combined test binary has no sign-in. The hop itself, through a real
+// Authentik with and without its session, is web/silent-tests'. The
+// standalone half signs in for real, through the made-up Authentik, from
+// the root URL.
 import { test, expect, type Page } from '@playwright/test';
 import { axe, inLook, looks, saveLook, shot, signIn, themes, widths } from './admin.ts';
 
@@ -26,7 +29,7 @@ async function quietFeed(page: Page) {
 
 /** The combined deployment's answer for a signed-in listener, as the server gives it. */
 async function combinedAccount(page: Page, baseURL: string, passkeys = true) {
-	const back = new URL('/passkeys', baseURL).toString();
+	const add = new URL('/passkeys/add', baseURL).toString();
 	await page.route('**/api/v1/account', (r) =>
 		r.fulfill({
 			json: {
@@ -36,7 +39,7 @@ async function combinedAccount(page: Page, baseURL: string, passkeys = true) {
 				saves: false,
 				...(passkeys && {
 					passkeys: {
-						add: `${AUTH}/if/flow/pagerarchive-passkey-setup/?return=${encodeURIComponent(back)}`,
+						add,
 						manage: `${AUTH}/if/user/settings/credentials`
 					}
 				})
@@ -69,26 +72,31 @@ test.describe('beside PagerArchive', () => {
 		await expect(main).toContainText('Sign in with your fingerprint, face, phone or security key instead of typing your password.');
 		await expect(main).toContainText('"Forgot password" still gets you back in if you lose a passkey.');
 		await expect(main).toContainText('On the sign-in page, choose the email field: your browser offers your passkey there.');
-		// Adding one opens the shared setup flow, coming back to this page.
-		const add = new URL((await main.getByRole('link', { name: 'Add a passkey' }).getAttribute('href'))!);
-		expect(`${add.origin}${add.pathname}`).toBe(`${AUTH}/if/flow/pagerarchive-passkey-setup/`);
-		expect(add.searchParams.get('return')).toBe(new URL('/passkeys', baseURL).toString());
+		// Adding one is the radio's own hop, which signs in first and then
+		// opens the shared setup flow, coming back to this page.
+		await expect(main.getByRole('link', { name: 'Add a passkey' })).toHaveAttribute('href', new URL('/passkeys/add', baseURL).toString());
 		await expect(main.getByRole('link', { name: 'See or remove your passkeys' })).toHaveAttribute('href', `${AUTH}/if/user/settings/credentials`);
 		for (const name of ['Add a passkey', 'See or remove your passkeys']) await expect(main.getByRole('link', { name })).not.toHaveAttribute('target', /./);
 	});
 
-	test('choosing Add a passkey goes to the setup flow', async ({ page, baseURL }) => {
+	test("choosing Add a passkey loads the server's hop, not the app's page", async ({ page, baseURL }) => {
 		await combinedAccount(page, baseURL!);
 		await quietFeed(page);
+		// The hop stands in for the server's sign-in and setup flow (the
+		// test binary has no sign-in). The app's router would ask the server
+		// nothing, and show its own page.
 		let asked = '';
-		await page.route(`${AUTH}/**`, (r) => {
-			asked = r.request().url();
-			return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Made-up Authentik</title><p>Passkey setup</p>' });
-		});
+		await page.route(
+			(u) => u.pathname === '/passkeys/add',
+			(r) => {
+				if (r.request().isNavigationRequest()) asked = r.request().url();
+				return r.fulfill({ contentType: 'text/html', body: "<!doctype html><title>The server's hop</title><p>On to sign-in</p>" });
+			}
+		);
 		await page.goto('/passkeys');
 		await page.getByRole('link', { name: 'Add a passkey' }).click();
-		await expect(page).toHaveTitle('Made-up Authentik');
-		expect(new URL(asked).searchParams.get('return')).toBe(new URL('/passkeys', baseURL).toString());
+		await expect(page).toHaveTitle("The server's hop");
+		expect(asked).toBe(new URL('/passkeys/add', baseURL).toString());
 	});
 
 	for (const look of looks)

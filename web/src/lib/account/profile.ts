@@ -40,9 +40,11 @@ export interface AccountState {
 	passkeys?: Passkeys;
 }
 
-/** Authentik's pages for adding a passkey and for listing and removing them. */
+/** The pages for adding a passkey and for listing and removing them. */
 export interface Passkeys {
+	/** The radio's own hop, `APP_URL/passkeys/add`: it signs in, then opens the setup flow. */
 	add: string;
+	/** Authentik's list of the account's passkeys. */
 	manage: string;
 }
 
