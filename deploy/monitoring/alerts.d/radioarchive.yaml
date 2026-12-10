@@ -212,10 +212,12 @@ groups:
             failing. It clears when they arrive, or a day after the call.
 
       # R38, R91: live delay p95 over 2 s for 5 minutes, from the recorder's
-      # first PCM to the server passing the first frame on.
+      # first PCM to the server passing the first frame on, with at least 5
+      # calls over 2 s in the 10 minutes it looks at. On a quiet night one
+      # slow call among a handful lifts p95 alone; 5 late calls are a problem.
       - uid: ra-live-delay
         title: Live delay high
-        condition: slow
+        condition: tripped
         data:
           - refId: p95
             relativeTimeRange: {from: 600, to: 0}
@@ -224,7 +226,17 @@ groups:
               refId: p95
               instant: true
               range: false
-              expr: histogram_quantile(0.95, sum by (le) (rate(radioarchive_live_delay_seconds_bucket{job="radioarchive"}[5m])))
+              expr: histogram_quantile(0.95, sum by (le) (rate(radioarchive_live_delay_seconds_bucket{job="radioarchive"}[10m])))
+          # Calls over 2 s in the window: all calls less those at or under
+          # the 2-second bucket. The bucket's le must be the threshold below.
+          - refId: late
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: late
+              instant: true
+              range: false
+              expr: round(sum(increase(radioarchive_live_delay_seconds_count{job="radioarchive"}[10m])) - sum(increase(radioarchive_live_delay_seconds_bucket{job="radioarchive", le="2"}[10m])))
           - refId: slow
             datasourceUid: __expr__
             model:
@@ -236,6 +248,24 @@ groups:
                     type: gt
                     # THE THRESHOLD: seconds (R38, R91: 2).
                     params: [2]
+          - refId: enough
+            datasourceUid: __expr__
+            model:
+              refId: enough
+              type: threshold
+              expression: late
+              conditions:
+                - evaluator:
+                    type: gt
+                    # THE MINIMUM: more than this many calls over 2 s in
+                    # 10 minutes (R91: at least 5).
+                    params: [4]
+          - refId: tripped
+            datasourceUid: __expr__
+            model:
+              refId: tripped
+              type: math
+              expression: $slow && $enough
         # No calls, no delay to measure.
         noDataState: OK
         execErrState: Error
@@ -246,9 +276,11 @@ groups:
         annotations:
           summary: "Live calls reach the server {{ humanize $values.p95.Value }} s behind the radio (p95)"
           description: >-
-            Listeners hear calls later than the 2-second budget (R38). Check the
-            recorder host's load and network, and its clock: the delay is taken
-            on the recorder host's and the server's clocks.
+            Listeners hear calls later than the 2-second budget (R38):
+            {{ printf "%.0f" $values.late.Value }} calls in the last 10 minutes
+            took over 2 s. Check the recorder host's load and network, and its
+            clock: the delay is taken on the recorder host's and the server's
+            clocks.
 
       # R88, R91: the recordings volume under 15 % free (admins see it too).
       - uid: ra-recordings-disk

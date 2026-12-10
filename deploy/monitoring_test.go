@@ -32,6 +32,7 @@ type ruleFile struct {
 				Model struct {
 					Expr       string `yaml:"expr"`
 					Type       string `yaml:"type"`
+					Expression string `yaml:"expression"`
 					Conditions []struct {
 						Evaluator struct {
 							Params []float64 `yaml:"params"`
@@ -46,6 +47,9 @@ type ruleFile struct {
 }
 
 var metricName = regexp.MustCompile(`radioarchive_[a-z0-9_]+`)
+
+// mathRef is a node a Grafana math expression names: $name or ${name}.
+var mathRef = regexp.MustCompile(`\$\{?([A-Za-z0-9_]+)\}?`)
 
 // exported says whether a name in a query is one the API exports.
 func exported(name string) bool {
@@ -91,19 +95,42 @@ func TestAlertRules(t *testing.T) {
 	var got []string
 	for _, r := range f.Groups[0].Rules {
 		got = append(got, r.UID)
-		params := 0
+		// Each threshold has its value as one param. The condition is a
+		// threshold, or math combining only thresholds (ra-live-delay).
+		thresholds := map[string]bool{}
+		condType, condExpr := "", ""
 		for _, d := range r.Data {
 			if d.Model.Expr != "" {
 				checkQuery(t, r.UID, d.Model.Expr)
 			}
-			if d.RefID == r.Condition && d.Model.Type == "threshold" {
+			if d.Model.Type == "threshold" {
+				thresholds[d.RefID] = true
+				params := 0
 				for _, c := range d.Model.Conditions {
 					params += len(c.Evaluator.Params)
 				}
+				if params != 1 {
+					t.Errorf("%s: threshold %s has %d params, want its value as one", r.UID, d.RefID, params)
+				}
+			}
+			if d.RefID == r.Condition {
+				condType, condExpr = d.Model.Type, d.Model.Expression
 			}
 		}
-		if params != 1 {
-			t.Errorf("%s: its condition has %d params, want its threshold as one", r.UID, params)
+		switch condType {
+		case "threshold":
+		case "math":
+			refs := mathRef.FindAllStringSubmatch(condExpr, -1)
+			for _, m := range refs {
+				if !thresholds[m[1]] {
+					t.Errorf("%s: its condition %q uses %s, which isn't a threshold", r.UID, condExpr, m[1])
+				}
+			}
+			if len(refs) < 2 {
+				t.Errorf("%s: its condition %q combines %d thresholds", r.UID, condExpr, len(refs))
+			}
+		default:
+			t.Errorf("%s: its condition %q is a %q, want a threshold or math over thresholds", r.UID, r.Condition, condType)
 		}
 		if r.Labels["app"] != "radioarchive" || r.Annotations["summary"] == "" || r.Annotations["description"] == "" {
 			t.Errorf("%s: labels %v, annotations %v", r.UID, r.Labels, r.Annotations)
@@ -122,6 +149,54 @@ func TestAlertRules(t *testing.T) {
 			t.Errorf("%s waits %q, want %s (R91)", uid, fors[uid], d)
 		}
 	}
+}
+
+// TestLiveDelayNeedsLateCalls: R91's live delay alert fires on p95 over
+// R38's 2 s only with at least 5 calls over 2 s in its window, so one slow
+// call on a quiet night doesn't page anyone. The late calls are counted at
+// the histogram bucket the p95 threshold names, so the two can't drift.
+func TestLiveDelayNeedsLateCalls(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("monitoring", "alerts.d", "radioarchive.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f ruleFile
+	if err := yaml.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range f.Groups[0].Rules {
+		if r.UID != "ra-live-delay" {
+			continue
+		}
+		nodes := map[string]string{}
+		params := map[string][]float64{}
+		for _, d := range r.Data {
+			nodes[d.RefID] = d.Model.Expr + d.Model.Expression
+			for _, c := range d.Model.Conditions {
+				params[d.RefID] = append(params[d.RefID], c.Evaluator.Params...)
+			}
+		}
+		if !slices.Equal(params["slow"], []float64{2}) || nodes["slow"] != "p95" {
+			t.Errorf("slow: %v over %q, want p95 > 2 (R38)", params["slow"], nodes["slow"])
+		}
+		if !slices.Equal(params["enough"], []float64{4}) || nodes["enough"] != "late" {
+			t.Errorf("enough: %v over %q, want late > 4", params["enough"], nodes["enough"])
+		}
+		if !strings.Contains(nodes["p95"], "histogram_quantile(0.95,") {
+			t.Errorf("p95: %q", nodes["p95"])
+		}
+		if !strings.Contains(nodes["late"], `le="2"`) || !strings.Contains(nodes["late"], "radioarchive_live_delay_seconds_count") {
+			t.Errorf("late: %q, want all calls less those under the threshold's 2-second bucket", nodes["late"])
+		}
+		if r.Condition != "tripped" || nodes["tripped"] != "$slow && $enough" {
+			t.Errorf("condition %q is %q, want $slow && $enough", r.Condition, nodes["tripped"])
+		}
+		if !strings.Contains(r.Annotations["summary"], "$values.p95.Value") {
+			t.Errorf("summary %q doesn't give the p95", r.Annotations["summary"])
+		}
+		return
+	}
+	t.Fatal("no ra-live-delay rule")
 }
 
 // TestDashboards: each dashboard has a UID of its own and the radioarchive
