@@ -16,10 +16,12 @@ import (
 	cp "github.com/RIKIKU/RadioArchive/internal/clientproto"
 )
 
-// TestUploaderKeepsEntryWhileTooOld: a client_too_old refusal (426) removes
-// nothing. The entry and its WAV wait, and go up once the server accepts
-// the client (here, as if it were upgraded).
-func TestUploaderKeepsEntryWhileTooOld(t *testing.T) {
+// TestUploaderKeepsEntryWhileRefused426: an unsupported_protocol refusal
+// (426) removes nothing. The entry and its WAV wait, and go up once the
+// server accepts the client (here, as if it were upgraded). A server from
+// before 2026-12-11 sent client_too_old the same way; that refusal was
+// dropped (R6, amended).
+func TestUploaderKeepsEntryWhileRefused426(t *testing.T) {
 	var mu sync.Mutex
 	accept, refused := false, 0
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +35,7 @@ func TestUploaderKeepsEntryWhileTooOld(t *testing.T) {
 		if !accept {
 			refused++
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_ = json.NewEncoder(w).Encode(cp.ErrorResponse{Error: cp.ErrClientTooOld, ClientVersion: "1.2.0", ServerVersion: "1.4.0"})
+			_ = json.NewEncoder(w).Encode(cp.ErrorResponse{Error: cp.ErrUnsupportedProtocol, Supported: []int{2}})
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -52,12 +54,12 @@ func TestUploaderKeepsEntryWhileTooOld(t *testing.T) {
 	waitUntil(t, "the refusal", 10*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return refused > 0 })
 	time.Sleep(200 * time.Millisecond)
 	if files, _ := os.ReadDir(dir); len(files) != 1 || u.Queue().Count != 1 || !exists(wav) {
-		t.Fatalf("after client_too_old: queue %d, files %v, WAV %v; want the entry and the WAV kept",
+		t.Fatalf("after a 426: queue %d, files %v, WAV %v; want the entry and the WAV kept",
 			u.Queue().Count, files, exists(wav))
 	}
 	select {
 	case o := <-got:
-		t.Fatalf("the entry left the queue (%s) on client_too_old", o)
+		t.Fatalf("the entry left the queue (%s) on a 426", o)
 	default:
 	}
 

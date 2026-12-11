@@ -368,8 +368,10 @@ func (u *uploader) attempt(ctx context.Context, meta cp.RecordingMetadata, ogg [
 	case resp.StatusCode == http.StatusConflict:
 		return outConflict, vDone, status
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusUpgradeRequired:
-		// Key or version refused (client_too_old): the entry waits for
-		// the fix, until QUEUE_MAX_AGE.
+		// Key or protocol refused (unsupported_protocol; client_too_old
+		// only from a server before 2026-12-11): the entry waits for the
+		// fix, until QUEUE_MAX_AGE. A server never refuses a client for
+		// its version alone (R6).
 		return "", vPause, status
 	case resp.StatusCode == http.StatusRequestTimeout, resp.StatusCode == http.StatusTooManyRequests:
 		return "", vRetry, status

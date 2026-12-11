@@ -63,7 +63,7 @@ Client → server: the same `quality` object on the live `call_end`, and the sam
 - **A new client, an old server.** Go's `encoding/json` ignores unknown fields; the call ends and the heartbeat counts as before.
 - **An old client, a new server.** As ADR 0067: everything else as before.
 - **A bad value.** The server reads `quality` and each system's counts on their own. A quality out of range (a negative count, more than a day of audio, a tuning error over 100 kHz) is dropped and counted in `radioarchive_recorder_protocol_events_total{kind="bad_call_quality"}`, and the call ends as usual. Bad counts are dropped and counted as `bad_heartbeats`, and the system's decode rate and the rest of the heartbeat are taken. Neither closes the socket. A reason the server doesn't know is left out, so a later plugin can add one.
-- **Versions.** Nothing changes the protocol version or the rule that refuses a client more than one minor version behind (R6). Each part works with any other; the numbers appear once the plugin, the client and the server are all releases with this ADR.
+- **Versions.** Nothing changes the protocol version. (The rule that refused a client more than one minor version behind (R6) was dropped on 2026-12-11, after it stopped recording in production for about 11 hours: a client is now refused only for its protocol, ADR 0002.) Each part works with any other; the numbers appear once the plugin, the client and the server are all releases with this ADR.
 
 ## Why these choices
 

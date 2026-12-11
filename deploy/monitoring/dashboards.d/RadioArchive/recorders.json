@@ -29,7 +29,7 @@
     },
     {
       "id": 3, "type": "table", "title": "Clients",
-      "description": "The version each recorder's client last connected with, and whether it's a minor version behind the server (R6). A client two behind is refused, and counted below.",
+      "description": "The version each recorder's client last connected with (R6). A client behind the server's minor version is out of date: the Recorders page and the \"Recorder client out of date\" alert say so, and its calls are still recorded. No client is refused for its version (amended 2026-12-11).",
       "gridPos": {"h": 5, "w": 8, "x": 16, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{"refId": "A", "expr": "max by (recorder, version) (radioarchive_recorder_client_info{job=\"radioarchive\"})", "format": "table", "instant": true}],
@@ -63,13 +63,12 @@
       "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []}
     },
     {
-      "id": 7, "type": "timeseries", "title": "Clients refused and out of date",
-      "description": "Recorder client connections and uploads refused for being more than one minor version behind, and connections from clients one behind (R6), in each 5 minutes. Recorder clients are upgraded by hand (R86).",
+      "id": 7, "type": "timeseries", "title": "Clients out of date",
+      "description": "Live connections from recorder clients behind the server's minor version (R6), in each 5 minutes. They're accepted and their calls recorded; upgrade them by hand (R86).",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"refId": "A", "expr": "sum(increase(radioarchive_recorder_clients_too_old_total{job=\"radioarchive\"}[5m]))", "legendFormat": "refused, too old"},
-        {"refId": "B", "expr": "sum(increase(radioarchive_recorder_clients_out_of_date_total{job=\"radioarchive\"}[5m]))", "legendFormat": "out of date"}
+        {"refId": "A", "expr": "sum(increase(radioarchive_recorder_clients_out_of_date_total{job=\"radioarchive\"}[5m]))", "legendFormat": "out of date"}
       ],
       "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []}
     },

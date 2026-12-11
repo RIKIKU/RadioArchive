@@ -375,8 +375,8 @@ type RecorderStatus struct {
 	Systems           []RecorderSystem `json:"systems"`
 	Signals           RecorderSignals  `json:"signals"`
 	DeafReason        *string          `json:"deaf_reason"` // DeafNoHeartbeat or DeafDecodeRate, when deaf
-	// Warning is the page's badge: any signal tripped. Warnings say which,
-	// in the page's words.
+	// Warning is the page's badge: any signal tripped, or the client out
+	// of date (R6). Warnings say which, in the page's words.
 	Warning  bool     `json:"warning"`
 	Warnings []string `json:"warnings"`
 }
@@ -450,6 +450,11 @@ func (s status) public(atts []db.ListAttachmentsRow, now time.Time) RecorderStat
 	}
 	if s.quiet {
 		o.Warnings = append(o.Warnings, "Quiet: no calls for "+minutes(s.quietFor))
+	}
+	if r.ClientOutOfDate {
+		// Not a signal: it never raises the recorder notice, and the client
+		// is never refused for it (R6, amended 2026-12-11).
+		o.Warnings = append(o.Warnings, "Client out of date: upgrade the recorder host. Its calls are still recorded")
 	}
 	o.Warning = len(o.Warnings) > 0
 	return o

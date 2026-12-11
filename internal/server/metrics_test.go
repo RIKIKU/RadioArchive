@@ -34,22 +34,28 @@ func wantMetrics(t *testing.T, out string, want ...string) {
 	}
 }
 
-// TestIntegrationA29Metrics is A29's metric (R6, R90): a 1.4 server counts
-// the 1.2 client it refuses, and shows the 1.3 one as out of date.
+// TestIntegrationA29Metrics is A29's metric (R6, R90; amended 2026-12-11):
+// a 1.4 server takes a 1.2 client and a 1.3 one, counts both as out of
+// date, and shows the recorder as out of date.
 func TestIntegrationA29Metrics(t *testing.T) {
 	e := newEnvAt(t, "1.4.0")
 	name, key := e.recorder(t)
 	withVersion := func(v string) http.Header { h := hdr(key); h.Set(cp.HeaderClientVersion, v); return h }
-	if _, _, err := e.dial(t, withVersion("1.2.0")); err == nil {
-		t.Fatal("a 1.2 client connected")
+	old, _, err := e.dial(t, withVersion("1.2.0"))
+	if err != nil {
+		t.Fatalf("a 1.2 client was refused: %v", err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := old.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old.CloseNow()
 	c, _, err := e.dial(t, withVersion("1.3.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.CloseNow()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	if _, _, err := c.Read(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +67,7 @@ func TestIntegrationA29Metrics(t *testing.T) {
 	})
 	r := fmt.Sprintf("recorder=%q", name)
 	wantMetrics(t, out,
-		"radioarchive_recorder_clients_too_old_total 1",
-		"radioarchive_recorder_clients_out_of_date_total 1",
+		"radioarchive_recorder_clients_out_of_date_total 2",
 		"radioarchive_recorder_client_out_of_date{"+r+"} 1",
 		"radioarchive_recorder_client_info{"+r+`,version="1.3.0"} 1`,
 		"radioarchive_recorder_connected{"+r+"} 1",

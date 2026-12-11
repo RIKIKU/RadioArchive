@@ -431,6 +431,47 @@ groups:
             drops them after QUEUE_MAX_AGE (24 hours, R5). Check the client's
             logs for why its uploads fail.
 
+      # R6, R91 (amended 2026-12-11): a recorder's client is older than the
+      # server's minor version. It's still accepted and its calls recorded;
+      # this only says to upgrade it. It clears when the client reconnects
+      # with a current version.
+      - uid: ra-recorder-client-out-of-date
+        title: Recorder client out of date
+        condition: behind
+        data:
+          - refId: flag
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: flag
+              instant: true
+              range: false
+              expr: max by (recorder) (radioarchive_recorder_client_out_of_date{job="radioarchive"})
+          - refId: behind
+            datasourceUid: __expr__
+            model:
+              refId: behind
+              type: threshold
+              expression: flag
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+          app: radioarchive
+        annotations:
+          summary: "{{ $labels.recorder }}'s recorder client is older than the server: upgrade it"
+          description: >-
+            The recorder client connected with a version behind the server's
+            minor version. The server still takes its live calls and uploads
+            (only a protocol it can't speak is refused), so nothing is lost, but
+            upgrade the recorder host by hand (R86): Admin → Recorders shows
+            both versions.
+
       # R91: the API can't be scraped, so it's down or unreachable.
       - uid: ra-api-unreachable
         title: RadioArchive API unreachable
