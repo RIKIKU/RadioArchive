@@ -23,7 +23,7 @@ var (
 	RecorderClient = &Desc{Name: "radioarchive_recorder_client_info", Type: Gauge, Labels: []string{"recorder", "version"},
 		Help: "Always 1: the version the recorder's client last connected with."}
 	RecorderOutOfDate = &Desc{Name: "radioarchive_recorder_client_out_of_date", Type: Gauge, Labels: []string{"recorder"},
-		Help: "1 when the recorder's client is a minor version behind the server (R6)."}
+		Help: "1 when the recorder's client is behind the server's minor version (R6). It is still accepted: upgrade it by hand (R86)."}
 	RecorderDecodeRate = &Desc{Name: "radioarchive_recorder_decode_rate", Type: Gauge, Labels: []string{"recorder", "short_name"},
 		Help: "Control-channel messages a second, per system the recorder's plugin reports (R14)."}
 	RecorderQueueEntries = &Desc{Name: "radioarchive_recorder_queue_entries", Type: Gauge, Labels: []string{"recorder"},
@@ -36,10 +36,8 @@ var (
 		Help: "Times a recorder's signal went from clear to tripped."}
 	RecorderNotice = &Desc{Name: "radioarchive_recorder_notice_active", Type: Gauge,
 		Help: "1 while listeners see \"Some talkgroups aren't being received right now\" (R15)."}
-	ClientsTooOld = &Desc{Name: "radioarchive_recorder_clients_too_old_total", Type: Counter,
-		Help: "Recorder client connections and uploads refused for being more than one minor version behind (R6)."}
 	ClientsOutOfDate = &Desc{Name: "radioarchive_recorder_clients_out_of_date_total", Type: Counter,
-		Help: "Live connections opened by a recorder client one minor version behind (R6)."}
+		Help: "Live connections opened by a recorder client behind the server's minor version (R6)."}
 	RecorderErrors = &Desc{Name: "radioarchive_recorder_protocol_events_total", Type: Counter, Labels: []string{"kind"},
 		Help: "Recorder protocol events: frames for unstarted calls, unknown types, sockets closed for bad input or a revoked key, bad heartbeat systems, calls withdrawn because trunk-recorder concluded them without a recording."}
 	Uploads = &Desc{Name: "radioarchive_recorder_uploads_total", Type: Counter, Labels: []string{"status"},
@@ -177,7 +175,7 @@ var All = []*Desc{
 	BuildInfo,
 	RecorderConnected, RecorderSignal, RecorderDeaf, RecorderQuietAfter, RecorderLastCall, RecorderLastConnected,
 	RecorderClient, RecorderOutOfDate, RecorderDecodeRate, RecorderQueueEntries, RecorderQueueOldest,
-	RecorderLastHeartbeat, SignalsTripped, RecorderNotice, ClientsTooOld, ClientsOutOfDate, RecorderErrors, Uploads,
+	RecorderLastHeartbeat, SignalsTripped, RecorderNotice, ClientsOutOfDate, RecorderErrors, Uploads,
 	RecorderHostCPU, RecorderHostCPUs, RecorderHostLoad1, RecorderHostLoad5, RecorderHostLoad15, RecorderHostMemory, RecorderHostInfo,
 	RecorderCallsActive, RecorderCallsStarted,
 	RecorderCallAudio, RecorderCallErrors, RecorderCallSpikes, RecorderCallErrorRate, RecorderCallFreqError,

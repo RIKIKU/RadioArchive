@@ -90,7 +90,6 @@ func newMetricsCache(fresh bool) *metricsCache {
 // and calls in progress (ADR 0067), and its call quality (ADR 0069).
 func (rs *Recorders) Collect(ctx context.Context, w *telemetry.Writer) {
 	c := &rs.Stat
-	w.Set(telemetry.ClientsTooOld, float64(c.ClientsTooOld.Load()))
 	w.Set(telemetry.ClientsOutOfDate, float64(c.ClientsOutOfDate.Load()))
 	w.Set(telemetry.FramesRefused, float64(c.FramesRefused.Load()))
 	for kind, n := range map[string]uint64{

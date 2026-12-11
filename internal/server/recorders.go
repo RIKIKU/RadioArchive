@@ -46,8 +46,8 @@ type RecordersConfig struct {
 	RecordingsDir string
 	// Live is optional.
 	Live LiveSink
-	// ServerVersion is sent in the welcome, and clients are checked against
-	// it (R6). It must be MAJOR.MINOR.PATCH.
+	// ServerVersion is sent in the welcome, and a client behind it is
+	// flagged out of date, never refused (R6). It must be MAJOR.MINOR.PATCH.
 	ServerVersion string
 	// Notice is told when the recorder notice goes on or off (R15).
 	// Optional.
@@ -89,8 +89,7 @@ type Counters struct {
 	Withdrawn        atomic.Uint64 // calls deleted because trunk-recorder concluded them without a recording (ADR 0053)
 	BadQuality       atomic.Uint64 // call_end qualities dropped as invalid (ADR 0069)
 	FramesRefused    atomic.Uint64 // frames of live calls refused by R12, R17 or R18
-	ClientsTooOld    atomic.Uint64 // live sockets and uploads refused with client_too_old (R6)
-	ClientsOutOfDate atomic.Uint64 // live sockets opened by a client one minor version behind (R6)
+	ClientsOutOfDate atomic.Uint64 // live sockets opened by a client behind the server's minor version (R6)
 	Uploads          sync.Map      // status -> *atomic.Uint64
 	Rejected         sync.Map      // reason -> *atomic.Uint64: calls refused, each counted once (R90)
 	// LiveDelay is each live call's delay from its first PCM to its first
@@ -319,16 +318,9 @@ func (rs *Recorders) authenticate(w http.ResponseWriter, r *http.Request) (store
 		writeJSON(w, http.StatusServiceUnavailable, cp.ErrorResponse{Error: "unavailable"})
 		return store.Recorder{}, false
 	}
-	// R6: up to one minor version behind the server.
-	cv := r.Header.Get(cp.HeaderClientVersion)
-	if version.Check(cv, rs.cfg.ServerVersion) == version.TooOld {
-		rs.Stat.ClientsTooOld.Add(1)
-		rs.log.Warn("refused a recorder client that is too old", "recorder", rec.Name,
-			"client_version", clip(cv), "server_version", rs.cfg.ServerVersion)
-		writeJSON(w, http.StatusUpgradeRequired, cp.ErrorResponse{Error: cp.ErrClientTooOld,
-			ClientVersion: clip(cv), ServerVersion: rs.cfg.ServerVersion})
-		return store.Recorder{}, false
-	}
+	// R6 (amended 2026-12-11): a client is never refused for its version,
+	// only for a protocol this server doesn't speak. An out-of-date client
+	// is flagged when its live connection opens (recordClient).
 	p, err := strconv.Atoi(r.Header.Get(cp.HeaderProtocol))
 	if err != nil || p != cp.Protocol {
 		writeJSON(w, http.StatusUpgradeRequired, cp.ErrorResponse{Error: cp.ErrUnsupportedProtocol, Protocol: &p, Supported: []int{cp.Protocol}})
@@ -354,7 +346,7 @@ func (rs *Recorders) recordClient(ctx context.Context, rec store.Recorder, clien
 	out := version.Check(clientVersion, rs.cfg.ServerVersion) == version.OutOfDate
 	if out {
 		rs.Stat.ClientsOutOfDate.Add(1)
-		rs.log.Warn("recorder client is one minor version behind the server; upgrade it", "recorder", rec.Name,
+		rs.log.Warn("recorder client is out of date, older than the server: upgrade it (its calls are still recorded)", "recorder", rec.Name,
 			"client_version", clip(clientVersion), "server_version", rs.cfg.ServerVersion)
 	}
 	v := clip(clientVersion)

@@ -267,7 +267,10 @@ type UploadResponse struct {
 
 // Refusals before the WebSocket upgrade or of an upload.
 const (
-	ErrInvalidClientKey    = "invalid_client_key"
+	ErrInvalidClientKey = "invalid_client_key"
+	// ErrClientTooOld was sent by servers before 2026-12-11, which refused
+	// a client more than one minor version behind. A server never sends it
+	// now (R6, amended): only an unsupported protocol is refused.
 	ErrClientTooOld        = "client_too_old"
 	ErrUnsupportedProtocol = "unsupported_protocol"
 )
@@ -275,8 +278,8 @@ const (
 // ErrorResponse is a refusal before the WebSocket upgrade or of an upload.
 type ErrorResponse struct {
 	Error         string `json:"error"`
-	ClientVersion string `json:"client_version,omitempty"` // client_too_old
-	ServerVersion string `json:"server_version,omitempty"` // client_too_old
+	ClientVersion string `json:"client_version,omitempty"` // client_too_old, from servers before 2026-12-11
+	ServerVersion string `json:"server_version,omitempty"` // client_too_old, from servers before 2026-12-11
 	Protocol      *int   `json:"protocol,omitempty"`
 	Supported     []int  `json:"supported,omitempty"`
 }

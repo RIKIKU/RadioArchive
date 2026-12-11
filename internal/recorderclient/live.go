@@ -113,8 +113,9 @@ func (l *liveConn) session(ctx context.Context) (welcomed bool, err error) {
 			resp.Body.Close()
 			var er cp.ErrorResponse
 			if json.Unmarshal(body, &er) == nil && er.Error == cp.ErrClientTooOld {
-				// R6. It still retries with backoff; recordings stay
-				// queued until the client is upgraded.
+				// Only a server from before 2026-12-11 refuses a client
+				// for its version (R6, amended). It still retries with
+				// backoff; recordings stay queued until it's accepted.
 				l.log.Error("the server refuses this recorder client as too old; upgrade it",
 					"client_version", er.ClientVersion, "server_version", er.ServerVersion)
 			}

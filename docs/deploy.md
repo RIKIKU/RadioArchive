@@ -198,7 +198,7 @@ gh attestation verify libradioarchive-arm64.so --repo RIKIKU/RadioArchive
 
 ### Upgrading a recorder
 
-Recorder clients and the plugin are upgraded by hand. The server accepts clients up to one minor version behind its own and flags them on **Admin → Recorders**; an older one is refused, naming both versions. With Docker, get the new release's `recorder-compose.yaml`, then `docker compose pull && docker compose up -d`.
+Recorder clients and the plugin are upgraded by hand. The server never refuses a client for its version, only for a protocol it doesn't speak, so upgrading the server first never stops recording. A client older than the server's minor version is flagged out of date on **Admin → Recorders**, and the **Recorder client out of date** alert fires until it's upgraded. (Until 2026-12-11 a client more than one minor version behind was refused; that stopped recording in production for about 11 hours.) With Docker, get the new release's `recorder-compose.yaml`, then `docker compose pull && docker compose up -d`.
 
 ## Your own changes
 

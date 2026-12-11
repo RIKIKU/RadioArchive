@@ -6,6 +6,8 @@ status: accepted (2026-11-24, by the owner)
 
 Date: 2026-11-24
 
+> **Amended 2026-12-11 after an 11-hour outage in production.** Production's server was upgraded to 0.14.0 while the recorder host's client was 0.12.0. The server refused the client, more than one minor version behind, with `426 client_too_old` on both the live connection and its uploads, and no calls were recorded for about 11 hours until someone noticed; the client kept them all queued. Nothing on the wire had changed between the two versions. The owner decided that limiting uploads by version is an unnecessary risk (`SPEC.md` R6, amended): **a server never refuses a recorder client for its version**. Compatibility rests on the wire protocol alone, the `RadioArchive-Protocol` header, which already refuses what the server truly can't handle (`426 unsupported_protocol`); the upload's format is versioned by the same header, and both ends ignore unknown fields. A client behind the server's minor version is accepted and flagged **out of date**: a warning on the Recorders page, the `radioarchive_recorder_client_out_of_date` gauge and its counter, and the **Recorder client out of date** alert (ADR 0042). The `radioarchive_recorder_clients_too_old_total` counter is gone. The client already never refuses a newer server; it still keeps its queue on any `426`, which now only means an unsupported protocol (or `client_too_old` from a server older than this change). The text below is amended to match.
+
 The audio path from ADR 0001 has two legs, and this ADR fixes the wire format of both. The **recorder plugin** sends the **recorder client** one UDP datagram per message on localhost: raw PCM with a small binary header that carries the call's full identity, plus JSON control messages (transmission, `call_end`, heartbeat) in the same envelope. The recorder client sends the server live Opus frames and call events over one WebSocket, and uploads each **recording** with a separate HTTPS POST. Both use the same client key. Live audio is best effort and the recording is the source of truth, so nothing is retransmitted. Decided with the owner in [Recorder protocol ADR and a fake recorder](https://github.com/RIKIKU/RadioArchive/issues/31) (`SPEC.md` R1-R5, R16, R19).
 
 trunk-recorder references are to the pinned release, [v5.2.1](https://github.com/TrunkRecorder/trunk-recorder/tree/v5.2.1) (commit `f0ace2c`), as `file:line`.
@@ -21,7 +23,7 @@ trunk-recorder references are to the pinned release, [v5.2.1](https://github.com
 | **Loss** | Best effort. Large `SO_RCVBUF`, gaps counted from sequence numbers, no retransmission. The recording fills in what live audio missed |
 | **Client → server, live** | One WebSocket, `/api/v1/recorder/live`. Binary messages are Opus frames, text messages are JSON events and heartbeats |
 | **Client → server, recordings** | `POST /api/v1/recorder/recordings` over HTTPS, multipart (metadata JSON + Ogg/Opus). Idempotent by call identity, acknowledged with the server's SHA-256 of the file |
-| **Auth and versions** | `Authorization: Bearer <client key>` on the WebSocket upgrade and on every upload. Client and protocol versions in headers. An unsupported version is refused before the upgrade with an error naming both versions |
+| **Auth and versions** | `Authorization: Bearer <client key>` on the WebSocket upgrade and on every upload. Client and protocol versions in headers. An unsupported protocol is refused before the upgrade; the client's version never is, and a client behind the server is flagged out of date (amended 2026-12-11) |
 | **Malformed input** | Plugin → client: drop, count, rate-limited log, never crash. Client → server: unknown types ignored and counted; an undecodable or invalid message closes the WebSocket with 1007 or 1008; the client reconnects with backoff |
 | **Patch de-duplication (R16)** | Nothing to de-duplicate in the normal case: unlike simplestream, the plugin sends each recorder's audio once. The client drops a second call only when it overlaps an active call on the same system, frequency and TDMA slot and the two talkgroups are in one patch |
 | **Fake recorder** | Go, `testing/fakerecorder`. Scenarios are JSON timelines with millisecond offsets |
@@ -198,7 +200,7 @@ The first call (earlier `start_time_ms`, then lower `call_num`) is kept. The cop
 Before upgrading, the server answers:
 
 - `401` with `{"error": "invalid_client_key"}` for a missing, unknown, rotated or retired key (R10).
-- `426` with `{"error": "client_too_old", "client_version": "0.2.0", "server_version": "0.4.0"}` for a client more than one minor version behind (R6), counted in a metric.
+- Never for the client's version (R6, amended 2026-12-11). A client behind the server's minor version is accepted, recorded as out of date and counted in a metric. Until 2026-12-11 a client more than one minor version behind got `426` with `{"error": "client_too_old", "client_version": "0.2.0", "server_version": "0.4.0"}`.
 - `426` with `{"error": "unsupported_protocol", "protocol": 2, "supported": [1]}` for a protocol it doesn't speak.
 
 On success the server's first text message is `{"type": "welcome", "server_version": "0.4.0", "protocol": 1}`. If the key is rotated or retired while connected, the server closes with `1008` and reason `client key revoked`.
@@ -286,7 +288,7 @@ The metadata holds everything R19 stores, so a recording can be stored even if t
 | `200` `{"status": "rejected", "reason": "not_attached" \| "unknown_talkgroup" \| "ignored_talkgroup"}` | Refused by R12, R17 or R18, and counted by the server | Removes the queue entry |
 | `409` `{"error": "identity_conflict", "sha256": "…"}` | Same identity already stored with a different file | Removes the entry, counts it, logs it. The server keeps the first |
 | `400`, `413`, `415` `{"error": "…"}` | Malformed, too large, wrong type | Removes the entry, counts it, logs it. Retrying won't help |
-| `401`, `426` | Key or version refused (as for the WebSocket) | Keeps the entry, pauses uploads until the key or client is fixed |
+| `401`, `426` | Key or protocol refused (as for the WebSocket; never the version, amended 2026-12-11) | Keeps the entry, pauses uploads until the key or client is fixed |
 | `5xx`, timeout, network error | Transient | Keeps the entry and retries with backoff |
 
 The server writes the file to a temporary name, checks its SHA-256 and size against the metadata (a mismatch is `400`), then renames it into place and commits the row in one step. A retry after a lost acknowledgement therefore gets `duplicate`, not a second call.
@@ -321,7 +323,7 @@ Spec R3 said "one authenticated connection". A recording upload on the same WebS
 | Loss | Retransmission or acknowledgements from the client | Late audio isn't live, and the recording already carries every sample |
 | Client → server | Everything on one WebSocket, recordings in chunks | Head-of-line blocking of live frames behind uploads, and a hand-built acknowledgement and resume protocol |
 | Client → server | Live frames over HTTP/2 streaming POST | No gain over a WebSocket, and less certain through home reverse proxies |
-| Auth | Key in the first WebSocket message | The server would have to accept the upgrade before knowing who it is. A header refuses bad keys and old versions before the upgrade |
+| Auth | Key in the first WebSocket message | The server would have to accept the upgrade before knowing who it is. A header refuses bad keys and unsupported protocols before the upgrade |
 | Upload | `PUT` to a URL built from the identity | Also idempotent, but the metadata would be split between path and body. One POST with a metadata part keeps it in one place |
 | Server, malformed client message | Ignore every bad message | A client sending garbage is broken. Closing makes that visible, and the reconnect costs nothing because recordings are queued |
 | Patch de-duplication | Keep the supergroup's copy | `get_talkgroup_patch` doesn't say which talkgroup is the supergroup (`trunk-recorder/systems/system_impl.cc:758-770`) |
@@ -354,5 +356,5 @@ Spec R3 said "one authenticated connection". A recording upload on the same WebS
 | Patch copies dropped | Fake recorder scenario: a patched call and a copy on the same frequency and slot. One call reaches the server. A second scenario on the same frequency without a patch keeps both | First milestone |
 | Fake recorder | A test replays a scenario and asserts what a UDP listener receives (issue #31 acceptance) | First milestone |
 | Upload idempotency | Integration test: the same upload twice gives `stored` then `duplicate`, one row and one file | First milestone |
-| Version and key refusal | Integration test: an old client version, a bad protocol and a revoked key each get the documented status, and a revoked key mid-session closes with 1008 | First milestone |
+| Protocol and key refusal | Integration test: a bad protocol and a revoked key each get the documented status, an old client version is accepted and flagged out of date (amended 2026-12-11), and a revoked key mid-session closes with 1008 | First milestone |
 | No head-of-line blocking | Integration test: a large upload during a live call, the live call's frame delay stays within R38 | First milestone |

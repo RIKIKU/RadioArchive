@@ -30,7 +30,7 @@ import (
 //     recording is given up: there's no reason to keep WAVs (owner). An
 //     unexpected refusal (another rejection reason, 409, or any other 4xx)
 //     keeps its WAV, logged with its path and counted, since that means a
-//     bug for a person to investigate. A client_too_old or invalid-key
+//     bug for a person to investigate. An unsupported-protocol or invalid-key
 //     refusal (426, 401) removes nothing: the entry waits for the fix,
 //     until QUEUE_MAX_AGE;
 //   - the entry, after its WAV in those cases, or when the entry leaves the

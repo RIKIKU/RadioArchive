@@ -156,28 +156,17 @@ func TestQueueSurvivesClientRestart(t *testing.T) {
 	})
 }
 
-// TestA29OldClient is SPEC.md A29 through the real client: a 1.2 client of
-// a 1.4 server is refused (and counted), so its recordings stay queued; once
-// upgraded to 1.3 it connects, is recorded as out of date, and its queue
-// drains.
+// TestA29OldClient is SPEC.md A29 through the real client (amended
+// 2026-12-11): a 1.2 client of a 1.4 server is never refused. It connects,
+// is recorded and counted as out of date, and its calls and recordings are
+// stored. Until then it was refused, and on 2026-12-11 that stopped
+// recording for about 11 hours.
 func TestA29OldClient(t *testing.T) {
 	r := newRig(t, "1.4.0")
 	r.serverUp(t)
 	r.clientUp(t, "1.2.0")
-	waitFor(t, "the refusal", 10*time.Second, func() bool { return r.rs.Stat.ClientsTooOld.Load() > 0 })
-	if r.client.LiveConnected() {
-		t.Fatal("a 1.2 client connected to a 1.4 server")
-	}
-	wavs := r.replay(t, "a1-overlapping.json")
-	waitFor(t, "both calls to queue", 10*time.Second, func() bool { return r.client.Queue().Count == 2 })
-	time.Sleep(time.Second) // the uploads are tried and refused
-	if n := len(r.calls(t)); n != 0 {
-		t.Errorf("%d calls stored from a refused client", n)
-	}
-	r.clientDown()
-
-	r.clientUp(t, "1.3.0") // the upgrade, on the same queue
 	waitFor(t, "the live connection", 10*time.Second, r.client.LiveConnected)
+	wavs := r.replay(t, "a1-overlapping.json")
 	r.waitRecordings(t, 2)
 	var v string
 	var out bool
@@ -185,8 +174,11 @@ func TestA29OldClient(t *testing.T) {
 		`SELECT client_version, client_out_of_date FROM recorders WHERE name = $1`, r.name).Scan(&v, &out); err != nil {
 		t.Fatal(err)
 	}
-	if v != "1.3.0" || !out {
-		t.Errorf("recorder's client %q, out of date %v; want 1.3.0, true", v, out)
+	if v != "1.2.0" || !out {
+		t.Errorf("recorder's client %q, out of date %v; want 1.2.0, true", v, out)
+	}
+	if n := r.rs.Stat.ClientsOutOfDate.Load(); n == 0 {
+		t.Error("the out-of-date client wasn't counted")
 	}
 	waitFor(t, "the WAVs to go", 10*time.Second, func() bool { return gone(wavs[1]) && gone(wavs[2]) })
 }

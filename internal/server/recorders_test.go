@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -374,29 +375,17 @@ func TestIntegrationLiveRefusals(t *testing.T) {
 	}
 }
 
-// TestIntegrationA29 is SPEC.md A29: a server at 1.4 refuses a 1.2 client,
-// naming both versions, and counts it; a 1.3 client connects and is
-// recorded as out of date; a 1.4 client is current. An upload from a 1.2
-// client is refused the same way.
+// TestIntegrationA29 is SPEC.md A29 (amended 2026-12-11): a server at 1.4
+// accepts a 1.2 client and a 1.3 one, records both as out of date and
+// counts them, and warns on the Recorders page; a 1.4 client is current. An
+// upload from a 1.2 client is accepted too. Only a protocol the server
+// doesn't speak is refused.
 func TestIntegrationA29(t *testing.T) {
 	e := newEnvAt(t, "1.4.0")
 	name, key := e.recorder(t)
 	withVersion := func(v string) http.Header { h := hdr(key); h.Set(cp.HeaderClientVersion, v); return h }
-
-	_, resp, err := e.dial(t, withVersion("1.2.0"))
-	if err == nil || resp == nil {
-		t.Fatal("a 1.2 client connected")
-	}
-	body, _ := io.ReadAll(resp.Body)
-	var er cp.ErrorResponse
-	if resp.StatusCode != 426 || json.Unmarshal(body, &er) != nil || er.Error != "client_too_old" ||
-		er.ClientVersion != "1.2.0" || er.ServerVersion != "1.4.0" {
-		t.Errorf("1.2 client: %d %s, want 426 client_too_old naming 1.2.0 and 1.4.0", resp.StatusCode, body)
-	}
-	if n := e.rs.Stat.ClientsTooOld.Load(); n != 1 {
-		t.Errorf("too-old count = %d, want 1", n)
-	}
-
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	clientRow := func() (v *string, out bool) {
 		if err := e.st.Pool.QueryRow(context.Background(),
 			`SELECT client_version, client_out_of_date FROM recorders WHERE name = $1`, name).Scan(&v, &out); err != nil {
@@ -404,28 +393,31 @@ func TestIntegrationA29(t *testing.T) {
 		}
 		return v, out
 	}
-	if v, _ := clientRow(); v != nil {
-		t.Errorf("a refused client's version was recorded: %s", *v)
+
+	for i, cv := range []string{"1.2.0", "1.3.0"} {
+		c, _, err := e.dial(t, withVersion(cv))
+		if err != nil {
+			t.Fatalf("a %s client was refused: %v", cv, err)
+		}
+		if _, _, err := c.Read(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if v, out := clientRow(); v == nil || *v != cv || !out {
+			t.Errorf("%s client recorded as %v, out of date %v; want %s, true", cv, v, out, cv)
+		}
+		if n := e.rs.Stat.ClientsOutOfDate.Load(); n != uint64(i+1) {
+			t.Errorf("out-of-date count = %d, want %d", n, i+1)
+		}
+		s := e.waitStatus(t, name, "connected", func(s server.RecorderStatus) bool { return s.Connected })
+		if !s.ClientOutOfDate || !s.Warning || !slices.ContainsFunc(s.Warnings, func(w string) bool {
+			return strings.HasPrefix(w, "Client out of date")
+		}) {
+			t.Errorf("%s client: Recorders page shows out of date %v, warnings %v", cv, s.ClientOutOfDate, s.Warnings)
+		}
+		c.CloseNow()
 	}
 
-	c, _, err := e.dial(t, withVersion("1.3.0"))
-	if err != nil {
-		t.Fatalf("a 1.3 client was refused: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, _, err := c.Read(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if v, out := clientRow(); v == nil || *v != "1.3.0" || !out {
-		t.Errorf("1.3 client recorded as %v, out of date %v; want 1.3.0, true", v, out)
-	}
-	if n := e.rs.Stat.ClientsOutOfDate.Load(); n != 1 {
-		t.Errorf("out-of-date count = %d, want 1", n)
-	}
-	c.CloseNow()
-
-	c, _, err = e.dial(t, withVersion("1.4.2"))
+	c, _, err := e.dial(t, withVersion("1.4.2"))
 	if err != nil {
 		t.Fatalf("a 1.4 client was refused: %v", err)
 	}
@@ -437,20 +429,30 @@ func TestIntegrationA29(t *testing.T) {
 	}
 	c.CloseNow()
 
-	// Uploads are checked the same way (ADR 0002).
+	// Uploads are never refused for the version either (ADR 0002).
 	audio := oggBytes(1)
 	req := uploadRequest(t, e.srv.URL, withVersion("1.2.0"), recording(ident, audio), audio)
-	resp, err = http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ = io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 426 || !strings.Contains(string(body), `"client_too_old"`) {
-		t.Errorf("upload from 1.2: %d %s", resp.StatusCode, body)
+	if resp.StatusCode == http.StatusUpgradeRequired || resp.StatusCode >= 400 || strings.Contains(string(body), "client_too_old") {
+		t.Errorf("upload from 1.2: %d %s, want it taken", resp.StatusCode, body)
 	}
-	if n := e.rs.Stat.ClientsTooOld.Load(); n != 2 {
-		t.Errorf("too-old count = %d, want 2", n)
+
+	// A protocol the server doesn't speak is still refused, whatever the
+	// version.
+	h := withVersion("1.4.2")
+	h.Set(cp.HeaderProtocol, "2")
+	_, resp, err = e.dial(t, h)
+	if err == nil || resp == nil {
+		t.Fatal("a protocol 2 client connected")
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusUpgradeRequired || !strings.Contains(string(body), `"unsupported_protocol"`) {
+		t.Errorf("protocol 2: %d %s, want 426 unsupported_protocol", resp.StatusCode, body)
 	}
 }
 
