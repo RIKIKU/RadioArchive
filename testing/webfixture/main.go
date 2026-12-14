@@ -5,7 +5,8 @@
 // fireground channel number 41), 1003 "Admin" (hidden) and 1004 (ignored).
 // 1003 and 1004 have fireground channel numbers too (43 and 44), and 1003 is
 // in group North, so the browser tests can show neither leaks through a
-// fireground link or a group. Its units (R26) are 5001 "Engine 1" and
+// fireground link or a group. 1002 was heard a day ago, so its fireground
+// channel is available (R124). Its units (R26) are 5001 "Engine 1" and
 // 5100-5199 "Portables", and 9003 "Covert radio", heard only on 1003, and
 // 9000-9009 "Covert fleet", whose radios are heard only on 1003, 1004 and a
 // call patched with 1003, which unit search must never find (ADR 0019). It
@@ -101,6 +102,10 @@ INSERT INTO units (system_id, first_id, last_id, alias)
 VALUES (1, 5001, 5001, 'Engine 1'), (1, 5100, 5199, 'Portables'), (1, 9003, 9003, 'Covert radio'),
        (1, 9000, 9009, 'Covert fleet')
 ON CONFLICT DO NOTHING;
+-- The radio heard 1002 a day ago, so fireground links to 41 find it
+-- (R124: only a channel heard is available).
+INSERT INTO talkgroup_last_heard (system_id, talkgroup_id, last_heard_at, public_heard_at)
+VALUES (1, 1002, now() - interval '1 day', now() - interval '1 day') ON CONFLICT DO NOTHING;
 `
 
 // history is the Audit log page's made-up past (issue #112; ADR 0029,

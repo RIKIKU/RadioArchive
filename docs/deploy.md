@@ -358,13 +358,13 @@ LOOK_COOKIE_DOMAIN=example.org
 
 ### PagerArchive's Listen links
 
-PagerArchive's **Listen** button links only to fireground channels the radio has live now. Its server reads them from the radio's `GET /api/v1/fireground/available` (`SPEC.md` R124):
+PagerArchive's **Listen** button links only to fireground channels the radio can play. Its server reads them from the radio's `GET /api/v1/fireground/available` (`SPEC.md` R124):
 
 ```json
 {"channels":[41,508],"as_of":"2026-12-01T09:30:00Z"}
 ```
 
-`channels` is the fireground channel numbers of public talkgroups that aren't quiet, ascending; `as_of` is when quiet was worked out, in UTC. A hidden, ignored or unknown number is never there. The path needs no sign-in or token and is publicly cacheable for a minute (`Cache-Control: public, max-age=60`).
+`channels` is the fireground channel numbers of public talkgroups the radio has heard within the last 30 days of receiving time (a recorder outage stops the clock), ascending; `as_of` is when that was worked out, in UTC. A channel never heard is never there, even with Always show set, and nor is a hidden, ignored, delayed or unknown one. A fireground link to a channel not listed says "This channel isn't available". The path needs no sign-in or token and is publicly cacheable for a minute (`Cache-Control: public, max-age=60`).
 
 PagerArchive asks from its server, never the browser, at the address its `RADIOARCHIVE_INTERNAL_URL` names: the radio's API on a Docker network both apps' containers join, such as `http://radioarchive:8080` on the network your reverse proxy shares with them, if the API is on it under that name. That request never passes a sign-in gate in front of the radio, so nothing here changes for it. If PagerArchive must use the radio's public address instead, let `/api/v1/fireground/available` through the gate ([Behind a sign-in gate](#behind-a-sign-in-gate)). Its requests count against the public API's limits as one client; PagerArchive caches the list for a few minutes, far below them.
 

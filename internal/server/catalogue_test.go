@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/public"
@@ -342,15 +343,24 @@ func TestIntegrationSearch(t *testing.T) {
 }
 
 // TestIntegrationFireground: a fireground channel number answers with its
-// talkgroup only if that talkgroup is public. An unknown number, a hidden
-// or ignored talkgroup's, and anything that isn't a number get one
-// identical answer that names nothing (R33, R100, R101; A15's server side).
+// talkgroup only if that talkgroup is public and the radio has heard it
+// (R124). An unknown number, a hidden or ignored talkgroup's, a channel
+// never heard, and anything that isn't a number get one identical answer
+// that names nothing (R33, R100, R101; A15's server side).
 func TestIntegrationFireground(t *testing.T) {
 	e := newEnv(t)
 	sys := e.fixture(t)
 	tg := func(id int) string { return fmt.Sprintf("/systems/%d/talkgroups/%d", sys, id) }
 	e.mustAdmin(t, "PATCH", tg(1003), map[string]any{"fireground_channel": 43}, 200)
 	e.mustAdmin(t, "PATCH", tg(1004), map[string]any{"fireground_channel": "0044"}, 200)
+	// Never heard, 41 answers as an unknown number does.
+	if a, unknown := e.pub(t, "GET", public.FiregroundURL("41"), ""), e.pub(t, "GET", public.FiregroundURL("99"), ""); a.String() != unknown.String() {
+		t.Errorf("41, never heard, answers\n%s\nbut an unknown number answers\n%s", a, unknown)
+	}
+	// Heard, hidden and ignored talkgroups' numbers stay unknown.
+	for _, id := range []int32{1002, 1003, 1004} {
+		e.heardAt(t, sys, id, time.Now().Add(-time.Hour))
+	}
 
 	for _, n := range []string{"041", "41", "0000041"} {
 		a := e.pub(t, "GET", public.FiregroundURL(n), "")
@@ -393,6 +403,10 @@ func TestIntegrationFiregrounds(t *testing.T) {
 	e.mustAdmin(t, "PATCH", tg(1001), map[string]any{"fireground_channel": 8}, 200)
 	e.mustAdmin(t, "PATCH", tg(1003), map[string]any{"fireground_channel": 43}, 200)
 	e.mustAdmin(t, "PATCH", tg(1004), map[string]any{"fireground_channel": 44}, 200)
+	// Each heard (R124): only the public ones are found.
+	for _, id := range []int32{1001, 1002, 1003, 1004} {
+		e.heardAt(t, sys, id, time.Now().Add(-time.Hour))
+	}
 	ask := func(ns ...string) answer {
 		t.Helper()
 		return e.pub(t, "GET", public.FiregroundsPath+"?"+url.Values{public.FiregroundsParam: ns}.Encode(), "")

@@ -25,6 +25,10 @@ func TestIntegrationFiregroundNamesA62(t *testing.T) {
 	e.mustAdmin(t, "PUT", tg(1005), map[string]any{"tag": "fireground", "name": "Strike Team", "fireground_channel": 540}, 201)
 	e.mustAdmin(t, "PUT", tg(1006), map[string]any{"tag": "fireground", "name": "Fireground 77", "fireground_channel": 77}, 201)
 
+	// The radio has heard them, so the lookups find them (R124).
+	for _, id := range []int32{1002, 1005} {
+		e.heardAt(t, e.sys, id, time.Now().Add(-time.Hour))
+	}
 	want := map[int32]string{1001: "Dispatch North", 1002: "FGD 41", 1005: "Strike Team 540", 1006: "Fireground 77"}
 	c, _ := e.catalogue(t)
 	for _, x := range c.Talkgroups {
