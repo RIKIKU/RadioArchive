@@ -34,7 +34,9 @@ test -n "$key"
 # The test fixture's EX with 1001 public, 1002 "Fireground 41" public with
 # fireground channel number 41, and 1003 "Admin" hidden, here with number
 # 43. The fixture's calls are dated November 2025, so retention is set long
-# enough that a nightly run (R88) during the test keeps them.
+# enough that a nightly run (R88) during the test keeps them. 1002 was heard
+# a day ago, so fireground 41 is available (R124), though no call here is
+# on it.
 psql "INSERT INTO settings (key, value) VALUES ('retention_days', '3650')
 	ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 	INSERT INTO systems (id, label, name) VALUES (1, 'EX', 'Example network') ON CONFLICT DO NOTHING;
@@ -50,7 +52,9 @@ psql "INSERT INTO settings (key, value) VALUES ('retention_days', '3650')
 	INSERT INTO units (system_id, first_id, last_id, alias)
 	VALUES (1, 5001, 5001, 'Engine 1'), (1, 5100, 5199, 'Portables'), (1, 5101, 5101, 'Covert radio'), (1, 5102, 5102, 'Covert scanner'),
 		(1, 5000, 5009, 'Engines'), (1, 5101, 5102, 'Covert pair'), (1, 5990, 5999, 'Quiet fleet')
-	ON CONFLICT DO NOTHING;" >/dev/null
+	ON CONFLICT DO NOTHING;
+	INSERT INTO talkgroup_last_heard (system_id, talkgroup_id, last_heard_at, public_heard_at)
+	VALUES (1, 1002, now() - interval '1 day', now() - interval '1 day') ON CONFLICT DO NOTHING;" >/dev/null
 
 mkdir -p "$media/app/media"
 docker run -d --name "$client" --network host --user "$(id -u):$(id -g)" \
