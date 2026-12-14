@@ -197,7 +197,7 @@ An account an admin has switched off: signed out of the radio at once, refused a
 _Avoid_: Banned, blocked, suspended (PagerArchive's word for the same is deactivated)
 
 **Deleting an account**:
-An admin removing an account for good: its record, its saved settings, its sessions and its Authentik user. The audit log keeps who it was.
+An admin removing an account for good: its record, its saved settings, its sessions and, standalone, its Authentik user. Beside PagerArchive the shared Authentik user stays, so the person keeps their PagerArchive sign-in and signing in again starts a new account. The audit log keeps who it was.
 _Avoid_: Purging, erasing
 
 **Audit log**:

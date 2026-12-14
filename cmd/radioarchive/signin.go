@@ -48,6 +48,12 @@ type signInConfig struct {
 	// PagerArchive's, has passkeys, so a signed-in account is shown the
 	// pages for adding and removing one (R137; ADR 0079).
 	passkeys bool
+	// deleteAuthentikUsers is PAGERARCHIVE_URL being unset: only the
+	// standalone deployment's Authentik is the radio's own, so only there
+	// does deleting an account delete its Authentik user (ADR 0033,
+	// amended 2026-12-14). Beside PagerArchive the Authentik is shared,
+	// and its users are PagerArchive's too.
+	deleteAuthentikUsers bool
 }
 
 func (c signInConfig) on() bool { return c.authentikURL != nil }
@@ -197,9 +203,10 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 		Log:          log,
 		Directory:    dir,
 		// The standalone deployment's Authentik is the radio's own, so
-		// deleting an account deletes its user there too. (The combined
-		// deployment, M7, leaves PagerArchive's users.)
-		DeleteAuthentikUsers: true,
+		// deleting an account deletes its user there too. The combined
+		// deployment's is PagerArchive's, whose users the radio never
+		// deletes (ADR 0033, amended 2026-12-14).
+		DeleteAuthentikUsers: c.deleteAuthentikUsers,
 		SilentSignIn:         c.silent,
 		PagerArchiveOnly:     c.pagerArchiveOnly,
 		Passkeys:             c.passkeyPages(),

@@ -250,3 +250,72 @@ func TestIntegrationDisableAccount(t *testing.T) {
 	}
 	p4NoAddresses(t, logs)
 }
+
+// TestIntegrationCombinedDeleteLeavesAuthentik (SPEC.md R107; ADR 0033,
+// amended 2026-12-14 after a security review): beside PagerArchive
+// (PAGERARCHIVE_URL set) the Authentik is shared, so deleting an account
+// deletes the radio's account, profile and sessions and never the
+// Authentik user: no DELETE reaches Authentik, even with the accounts
+// token set. Disabling and enabling still switch the user off and on in
+// the shared Authentik, which locks them out of both apps (R107).
+func TestIntegrationCombinedDeleteLeavesAuthentik(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := oidctest.New(t, p4ClientSecret, "1", initialAdmin, "Made Up")
+	p.ServeUsers(accountsToken)
+	p.SetClaim("pagerarchive_user", true)
+	st, _, srv, _ := binaryServer(t, ctx, p.URL, environ{"INITIAL_ADMIN_EMAIL": initialAdmin, "AUTHENTIK_API_TOKEN": accountsToken, "PAGERARCHIVE_URL": "https://pager.example.test"})
+	owner, _ := signInAs(t, p, srv.URL, "1", initialAdmin, true)
+	if !isAdmin(t, owner, srv.URL) {
+		t.Fatal("not an admin")
+	}
+	listener, _ := signInAs(t, p, srv.URL, "2", "listener@example.test", true)
+	if code, b := call(t, listener, srv.URL, "PUT", "/api/v1/account/profile", `{"v":1,"talkgroups":[],"look":"console"}`); code != http.StatusNoContent {
+		t.Fatalf("save the profile = %d %s", code, b)
+	}
+
+	// Disabling and enabling reach the shared Authentik (R107).
+	if code, b := call(t, owner, srv.URL, "PATCH", "/api/v1/admin/accounts/2", `{"status":"disabled"}`); code != 200 || !strings.Contains(b, `"authentik_pending":false`) {
+		t.Fatalf("disable = %d %s", code, b)
+	}
+	if u, _ := p.UserOf("2"); u.Active {
+		t.Error("disabled, but still active in the shared Authentik")
+	}
+	if code, b := call(t, owner, srv.URL, "PATCH", "/api/v1/admin/accounts/2", `{"status":"active"}`); code != 200 || !strings.Contains(b, `"authentik_pending":false`) {
+		t.Fatalf("enable = %d %s", code, b)
+	}
+	if u, _ := p.UserOf("2"); !u.Active {
+		t.Error("enabled, but still off in the shared Authentik")
+	}
+
+	// Deleting: the radio's account goes, the Authentik user stays, and
+	// Authentik is never asked to delete anyone.
+	code, b := call(t, owner, srv.URL, "DELETE", "/api/v1/admin/accounts/2", "")
+	if code != 200 || !strings.Contains(b, `"id":"2"`) {
+		t.Fatalf("delete = %d %s", code, b)
+	}
+	if who := signedInAs(t, listener, srv.URL); who != "" {
+		t.Errorf("deleted, still signed in as %q", who)
+	}
+	if _, ok := accountOf(t, owner, srv.URL, "2"); ok {
+		t.Error("still listed")
+	}
+	var profiles int
+	if err := st.Pool.QueryRow(ctx, `SELECT count(*) FROM listener_profiles WHERE subject = '2'`).Scan(&profiles); err != nil || profiles != 0 {
+		t.Errorf("%d profiles left, %v", profiles, err)
+	}
+	if u, there := p.UserOf("2"); !there || !u.Active {
+		t.Errorf("the shared Authentik's user = %+v, %v; want them there and active", u, there)
+	}
+	if calls := p.UserCalls(); slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "DELETE") }) {
+		t.Errorf("Authentik was asked to delete a user: %v", calls)
+	}
+	// Signing in again makes a new account with an empty profile.
+	again, _ := signInAs(t, p, srv.URL, "2", "listener@example.test", true)
+	if who := signedInAs(t, again, srv.URL); who != "2" {
+		t.Fatalf("not signed in again: %q", who)
+	}
+	if _, body := call(t, again, srv.URL, "GET", "/api/v1/account", ""); strings.Contains(body, `"look":"console"`) {
+		t.Errorf("the deleted profile came back: %s", body)
+	}
+}

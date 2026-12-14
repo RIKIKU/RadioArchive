@@ -30,6 +30,15 @@
 #                           applied first (ADR 0078); default PagerArchive.
 #                           The standalone compose.yaml sets
 #                           "RadioArchive standalone".
+#   RA_DELETE_USERS         true: this Authentik is the radio's own, so the
+#                           accounts service account may delete users (ADR
+#                           0033, amended 2026-12-14). Only the standalone
+#                           compose.yaml sets it; unset (the combined
+#                           deployment, PagerArchive's Authentik) or
+#                           anything else, it may not.
+#   RA_PAGERARCHIVE_URL     set (the radio is beside PagerArchive): no
+#                           deleting, whatever RA_DELETE_USERS says, as the
+#                           radio then never deletes Authentik's users
 # and, as each token is made:
 #   RA_PAGERARCHIVE_GROUP   PagerArchive's users' group, whose members'
 #                           tokens say pagerarchive_user true (ADR 0066);
@@ -51,6 +60,12 @@ context:
   # providers on the brand's, as before.
   authentication_flow: !Env [RA_AUTHENTICATION_FLOW, "pagerarchive-authentication"]
   sign_in_blueprint: !Env [RA_SIGN_IN_BLUEPRINT, "PagerArchive"]
+  # Whether the accounts service account may delete users (ADR 0033,
+  # amended 2026-12-14): RA_DELETE_USERS exactly "true" and
+  # RA_PAGERARCHIVE_URL empty, the standalone deployment, where the radio
+  # deletes an account's Authentik user. (!Condition compares truth, not
+  # text, so !AtIndex reads the setting.)
+  deletes_users: !If [!Env [RA_PAGERARCHIVE_URL, ""], false, !AtIndex [{"true": true}, !Env [RA_DELETE_USERS, ""], false]]
 entries:
   # The blueprint that makes the sign-in flow is applied first, so the
   # providers below find it on a new install, whichever file Authentik
@@ -317,25 +332,43 @@ entries:
 
   # ------------------------------------ the accounts service account
   # When an admin disables, enables or deletes an account, the radio
-  # switches the Authentik user off or on, or deletes them, with this
-  # account's token (ADR 0033; owner, 2026-11-25). A service account, not a
-  # person, in no superuser group, whose role holds the least that needs:
-  # viewing, changing and deleting users. Who is a radio admin lives in
-  # RadioArchive's database (ADR 0025), so nothing this token can change,
-  # groups included, makes anyone a radio admin. The radio refuses to
-  # switch off or delete an Authentik superuser or a service account. Its
-  # names are new: the old API account's ("radioarchive-api", "RadioArchive
-  # API") are removed below and stay removed.
+  # switches the Authentik user off or on, or (standalone) deletes them,
+  # with this account's token (ADR 0033; owner, 2026-11-25). A service
+  # account, not a person, in no superuser group, whose roles hold the
+  # least that needs. Who is a radio admin lives in RadioArchive's database
+  # (ADR 0025), so nothing this token can change, groups included, makes
+  # anyone a radio admin. The radio refuses to switch off or delete an
+  # Authentik superuser or a service account. Its names are new: the old
+  # API account's ("radioarchive-api", "RadioArchive API") are removed
+  # below and stay removed.
+  #
+  # Two roles (ADR 0033, amended 2026-12-14, after a security review):
+  # "RadioArchive switches users", viewing and changing users, everywhere;
+  # and "RadioArchive deletes users", deleting them, only where the radio
+  # deletes Authentik's users (deletes_users above: the standalone
+  # deployment). In the combined deployment the Authentik is PagerArchive's
+  # and the role doesn't exist, so the token can't delete anyone there.
+  # Authentik's model permissions are all-or-nothing across users, and a
+  # blueprint only adds a role's permissions, never takes them away, so the
+  # earlier single role, "RadioArchive accounts", which held all three, is
+  # removed below rather than narrowed.
   #
   # The token's key is RA_AUTHENTIK_API_TOKEN, the API's AUTHENTIK_API_TOKEN.
   - model: authentik_rbac.role
-    id: accounts-role
+    id: switch-role
     identifiers:
-      name: RadioArchive accounts
+      name: RadioArchive switches users
     attrs:
       permissions:
         - authentik_core.view_user
         - authentik_core.change_user
+  - model: authentik_rbac.role
+    id: delete-role
+    state: !If [!Context deletes_users, present, absent]
+    identifiers:
+      name: RadioArchive deletes users
+    attrs:
+      permissions:
         - authentik_core.delete_user
   - model: authentik_core.group
     id: accounts-group
@@ -343,8 +376,7 @@ entries:
       name: RadioArchive accounts
     attrs:
       is_superuser: false
-      roles:
-        - !KeyOf accounts-role
+      roles: !If [!Context deletes_users, [!KeyOf switch-role, !KeyOf delete-role], [!KeyOf switch-role]]
   - model: authentik_core.user
     id: accounts-user
     identifiers:
@@ -361,7 +393,7 @@ entries:
     attrs:
       intent: api
       expiring: false
-      description: RadioArchive switches users off and on, and deletes them, when an admin disables, enables or deletes an account (ADR 0033)
+      description: RadioArchive switches users off and on, and in its own Authentik deletes them, when an admin disables, enables or deletes an account (ADR 0033)
       user: !KeyOf accounts-user
       key: !Env RA_AUTHENTIK_API_TOKEN
 
@@ -394,3 +426,14 @@ entries:
     state: absent
     identifiers:
       name: RadioArchive API
+
+  # ------------------------- removed: the accounts service account's old role
+  # Until 2026-12-14 one role, "RadioArchive accounts", held viewing,
+  # changing and deleting users everywhere, the combined deployment's
+  # shared Authentik included. The two roles above replace it (ADR 0033,
+  # amended 2026-12-14). Deleting it takes its permissions with it; the
+  # group above no longer names it.
+  - model: authentik_rbac.role
+    state: absent
+    identifiers:
+      name: RadioArchive accounts

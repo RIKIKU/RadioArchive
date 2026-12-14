@@ -382,6 +382,37 @@ on_net=$(docker network inspect "$network" -f '{{range .Containers}}{{.Name}} {{
 echo "$on_net" | tr ' ' '\n' | grep "^$name-radio-" | grep -qv "radioarchive-api" && fail "more of the radio's than its forwarder on $network: $on_net"
 echo "ok: on the shared network: $on_net"
 
+# The radio's accounts service account in PagerArchive's Authentik (ADR
+# 0033, amended 2026-12-14, after a security review): its group has the
+# role that views and changes users and not the one that deletes them,
+# which isn't there, nor is the earlier role that held all three. With its
+# token, a person's user can be read but not deleted: the radio never
+# deletes the shared Authentik's users, and a leaked token can't either.
+roles=$(akshell "
+from authentik.core.models import Group
+from authentik.rbac.models import Role
+print('e2e-combined.sh:', sorted(r.name for r in Group.objects.get(name='RadioArchive accounts').roles.all()),
+    sorted(Role.objects.filter(name__in=['RadioArchive accounts', 'RadioArchive deletes users']).values_list('name', flat=True)))
+")
+[ "$roles" = "e2e-combined.sh: ['RadioArchive switches users'] []" ] ||
+	fail "the radio's accounts service account's roles in PagerArchive's Authentik: $roles"
+victim=$(akshell "
+from authentik.core.models import User
+u = User.objects.create(username='radio-cannot-delete-$run', name='Kept Person', path='users/elsewhere')
+print('e2e-combined.sh:', u.pk)
+" | sed 's/^e2e-combined.sh: //')
+[ -n "$victim" ] || fail "couldn't make the user the radio's token mustn't delete"
+as_radio() { curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -x "http://127.0.0.1:$edge_port" -X "$1" -H "Authorization: Bearer $ra_api_token" "http://auth.example.test/api/v3/core/users/$victim/"; }
+[ "$(as_radio GET)" = 200 ] || fail "the radio's token can't read a user in PagerArchive's Authentik: $(as_radio GET)"
+[ "$(as_radio DELETE)" = 403 ] || fail "the radio's token deleting a user in PagerArchive's Authentik: $(as_radio DELETE), want 403"
+kept=$(akshell "
+from authentik.core.models import User
+print('e2e-combined.sh:', User.objects.filter(pk=$victim).exists())
+User.objects.filter(pk=$victim).delete()
+")
+[ "$kept" = "e2e-combined.sh: True" ] || fail "the radio's token deleted a user in PagerArchive's Authentik"
+echo "ok: in PagerArchive's Authentik the radio's token reads users and can't delete them"
+
 # ── For the browser: the fixture, a user who isn't PagerArchive's, a token ─
 cd "$repo"
 pg_password=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/radio/.env")
