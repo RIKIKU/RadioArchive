@@ -176,7 +176,7 @@ clientheld="$tmp/client-held"
 			sleep 0.5
 			continue
 		fi
-		SERVER_URL="http://127.0.0.1:$port" CLIENT_KEY="$key" UDP_ADDR="127.0.0.1:$udp" QUEUE_DIR="$tmp/queue" \
+		SERVER_URL="http://127.0.0.1:$port" CLIENT_KEY="$key" UDP_ADDR="127.0.0.1:$udp" QUEUE_DIR="$tmp/queue" RECORDINGS_DIR="$tmp/media" \
 			"$tmp/radioarchive-client" >>"$tmp/client.log" 2>&1 &
 		c=$!
 		while kill -0 "$c" 2>/dev/null && [ ! -e "$clientheld" ]; do sleep 0.5; done

@@ -82,6 +82,7 @@ type rig struct {
 func newRig() *rig {
 	r := &rig{live: &fakeLive{}, up: &fakeUploader{}, m: NewMetrics(), now: time.UnixMilli(1764000000000)}
 	r.e = newEngine(slog.New(slog.DiscardHandler), r.m, r.live, r.up, newFake, func() time.Time { return r.now })
+	r.e.dirs = recordingDirs{"/"} // the scenarios' filenames are anywhere; recordings_test.go checks the folders
 	r.e.remove = func(p string) error { r.removed = append(r.removed, p); return nil }
 	return r
 }

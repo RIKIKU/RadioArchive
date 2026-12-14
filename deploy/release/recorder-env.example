@@ -12,4 +12,8 @@ CLIENT_KEY=
 # UDP_ADDR=127.0.0.1:9850
 # A recording the server couldn't take is kept on disk this long, then dropped.
 # QUEUE_MAX_AGE=24h
+# The folder the recorder writes its recordings in, as the client sees it:
+# its captureDir, or the plugin's handoffDir. The client reads and deletes
+# only files inside it.
+# RECORDINGS_DIR=/app/media
 TZ=Australia/Melbourne

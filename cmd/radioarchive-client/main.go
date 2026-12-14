@@ -13,6 +13,11 @@
 //	                 restart (default /var/lib/radioarchive-client/queue)
 //	QUEUE_MAX_AGE    drop a queued recording older than this, as a Go
 //	                 duration (default 24h)
+//	RECORDINGS_DIR   the folder the recorder writes its recordings in, as
+//	                 the client sees it (its captureDir, or the plugin's
+//	                 handoffDir), or several separated by ":" (default
+//	                 /app/media). The client reads and deletes only regular
+//	                 files inside it
 //	METRICS_ADDR     serve /metrics here (default off)
 package main
 
@@ -24,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -90,16 +96,21 @@ func run(log *slog.Logger) error {
 			return fmt.Errorf("QUEUE_MAX_AGE %q must be a positive duration such as 24h", s)
 		}
 	}
+	recordings := os.Getenv("RECORDINGS_DIR")
+	if recordings == "" {
+		recordings = "/app/media"
+	}
 	m := recorderclient.NewMetrics()
 	c, err := recorderclient.New(recorderclient.Config{
-		ServerURL:   os.Getenv("SERVER_URL"),
-		ClientKey:   key,
-		UDPAddr:     os.Getenv("UDP_ADDR"),
-		QueueDir:    queueDir,
-		QueueMaxAge: maxAge,
-		NewEncoder:  newEncoder,
-		Log:         log,
-		Metrics:     m,
+		ServerURL:      os.Getenv("SERVER_URL"),
+		ClientKey:      key,
+		UDPAddr:        os.Getenv("UDP_ADDR"),
+		QueueDir:       queueDir,
+		QueueMaxAge:    maxAge,
+		RecordingsDirs: filepath.SplitList(recordings),
+		NewEncoder:     newEncoder,
+		Log:            log,
+		Metrics:        m,
 	})
 	if err != nil {
 		return err

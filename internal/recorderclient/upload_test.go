@@ -254,7 +254,7 @@ func newTestUploader(t *testing.T, base string, hc *http.Client, dir string, now
 		t.Fatal(err)
 	}
 	return newUploader(q, base+cp.RecordingsPath, "rak_test", "0.1.0-test", hc, slog.New(slog.DiscardHandler), m,
-		newFake, now, QueueMaxAge)
+		newFake, now, QueueMaxAge, recordingDirs{os.TempDir()}) // every test's WAVs are in a t.TempDir()
 }
 
 func TestUploadMissingWAV(t *testing.T) {

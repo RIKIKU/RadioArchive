@@ -169,6 +169,8 @@ Fill in `.env`: `SERVER_URL` (the radio's public address) and `CLIENT_KEY` (from
 
 Then `docker compose up -d`. The image is trunk-recorder's official image of the release it was built against, with the plugin added. The client shares trunk-recorder's network (the plugin sends only to 127.0.0.1) and its media folder, uploads each finished call, and deletes trunk-recorder's file once the server has it. While the server can't be reached it keeps recordings on disk, for up to `QUEUE_MAX_AGE` (24 hours).
 
+The client reads and deletes only regular files inside `RECORDINGS_DIR`, the folder the recorder writes its recordings in, as the client sees it (default `/app/media`, the `captureDir` above; several folders are separated by `:`). If your `captureDir` is somewhere else, set `RECORDINGS_DIR` in `.env` to match, or every recording is refused: the client logs `a recordings folder (RECORDINGS_DIR) isn't a directory` at start, and counts each refused `call_end` as malformed (`reason="filename"`). This came from a security review on 2026-12-14: the plugin's datagrams aren't authenticated, so without it any process on the recorder host could have the client upload or delete any file it can reach ([ADR 0002](adr/0002-recorder-protocol.md#the-recordings-folders)).
+
 ### For a recorder you share with another uploader
 
 If trunk-recorder already feeds another site through another uploader plugin, you can add RadioArchive without changing what that recorder does. Leave `audioArchive` as it is (usually `false`) and give the plugin a `handoffDir` ([ADR 0045](adr/0045-the-handoff-directory.md)):
@@ -180,7 +182,7 @@ If trunk-recorder already feeds another site through another uploader plugin, yo
 At each call's end the plugin hard-links the finished WAV into `handoffDir` under a name of its own and tells the client that name. trunk-recorder deletes or keeps its own file as it always did, and the other uploader sees nothing new. The client deletes only its link, once the server has the recording.
 
 - `handoffDir` is an absolute path, as trunk-recorder sees it, **on the same mount as the recordings**: a hard link can't cross mounts, even two bind mounts of one disk. Put it inside the folder or volume that holds trunk-recorder's recordings (its `captureDir`, `/app/media` above, or trunk-recorder's working folder when `captureDir` isn't set). Create it before starting trunk-recorder, writable by trunk-recorder's user.
-- The client must see the links at the same path, and be able to delete them. It doesn't need the rest of trunk-recorder's folder: mount just the hand-off folder, read-write, at the same path in the client.
+- The client must see the links at the same path, and be able to delete them. It doesn't need the rest of trunk-recorder's folder: mount just the hand-off folder, read-write, at the same path in the client, and set `RECORDINGS_DIR` to it (`RECORDINGS_DIR=/app/media/radioarchive-handoff` above). It must be the folder `handoffDir` names, or one above it.
 - If a link fails, trunk-recorder's log says why (at most once a minute) and the plugin names trunk-recorder's own file, as without `handoffDir`. With `audioArchive` off that recording is lost to RadioArchive; nothing else changes.
 - A link is deleted only by the client. If the client is stopped for long, or misses a call's end, links stay. A daily `find <the hand-off folder> -type f -mmin +1500 -delete` (25 hours, just over `QUEUE_MAX_AGE`) clears them.
 
@@ -194,11 +196,13 @@ gh attestation verify libradioarchive-arm64.so --repo RIKIKU/RadioArchive
 ```
 
 - The plugin goes in trunk-recorder's plugin folder (`/usr/local/lib/trunk-recorder/libradioarchive.so`); it must be built for the trunk-recorder release the release notes name. For a recorder you share with another uploader, see [above](#for-a-recorder-you-share-with-another-uploader).
-- The client needs `libopus0`. Run it under systemd as the user that owns trunk-recorder's media folder, with `SERVER_URL`, `CLIENT_KEY` (or `CLIENT_KEY_FILE`) and `QUEUE_DIR` set (`radioarchive-client` with no settings lists them).
+- The client needs `libopus0`. Run it under systemd as the user that owns trunk-recorder's media folder, with `SERVER_URL`, `CLIENT_KEY` (or `CLIENT_KEY_FILE`), `QUEUE_DIR` and `RECORDINGS_DIR` (trunk-recorder's `captureDir`, or the plugin's `handoffDir`) set (`radioarchive-client` with no settings lists them). The client reads and deletes only files inside `RECORDINGS_DIR`.
 
 ### Upgrading a recorder
 
 Recorder clients and the plugin are upgraded by hand. The server never refuses a client for its version, only for a protocol it doesn't speak, so upgrading the server first never stops recording. A client older than the server's minor version is flagged out of date on **Admin → Recorders**, and the **Recorder client out of date** alert fires until it's upgraded. (Until 2026-12-11 a client more than one minor version behind was refused; that stopped recording in production for about 11 hours.) With Docker, get the new release's `recorder-compose.yaml`, then `docker compose pull && docker compose up -d`.
+
+**Upgrading past 2026-12-14 (security review): set `RECORDINGS_DIR` first** if the recorder's recordings aren't under `/app/media` as the client sees them: a `captureDir` elsewhere, a bare-metal install, or a client that mounts only the hand-off folder somewhere else. A client from before then read and deleted whatever file a `call_end` named; from this release it refuses anything outside `RECORDINGS_DIR`, so with the wrong folder no recording uploads (the live audio still does). Check the client's start-up log line `listening for the recorder plugin`, which lists `recordings_dirs`, and that the first call after the upgrade uploads. The plugin needs no change: the wire format is the same, so a new client works with an older plugin and an old client with a newer one.
 
 ## Your own changes
 
