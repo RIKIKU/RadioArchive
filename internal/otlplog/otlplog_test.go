@@ -118,13 +118,20 @@ func TestExporterBatches(t *testing.T) {
 	for i := range 10 {
 		e.Emit(rec(i))
 	}
-	waitFor(t, "10 records sent", func() bool { n, _ := f.records(); return n == 10 })
-	_, reqs := f.records()
-	if reqs != 3 {
-		t.Errorf("10 records in %d requests; want 3 (4, 4 and 2)", reqs)
-	}
+	// Wait on the exporter's count, not the endpoint's: the endpoint keeps a
+	// batch before it answers, and the exporter counts it sent only once the
+	// answer is back, so the endpoint can hold all 10 while the count is
+	// still 8 (#254). Once all 10 are counted, every request has been kept.
+	waitFor(t, "10 records counted sent", func() bool {
+		s, d, fl := e.Counts()
+		return s+d+fl == 10
+	})
 	if s, d, fl := e.Counts(); s != 10 || d != 0 || fl != 0 {
 		t.Errorf("counts: sent %d, dropped %d, failed %d", s, d, fl)
+	}
+	n, reqs := f.records()
+	if n != 10 || reqs != 3 {
+		t.Errorf("%d records in %d requests; want 10 in 3 (4, 4 and 2)", n, reqs)
 	}
 }
 
