@@ -59,7 +59,8 @@ const (
 const MaxQuery = 100
 
 // channelUnavailable is the one answer for a fireground number that names no
-// public talkgroup: unknown, hidden, ignored or not a number (R33, R101).
+// public talkgroup the radio has heard: unknown, hidden, ignored, not a
+// number (R33, R101) or not heard within gate.AvailableDays (R124).
 var channelUnavailable = apiError{Code: "channel_unavailable", Message: "This channel isn't available."}
 
 // CatalogueSystem is a system, listed only when there are several (R15).
@@ -164,9 +165,10 @@ type FiregroundResponse struct {
 }
 
 // FiregroundsResponse is the talkgroups several fireground channel numbers
-// name: one for each number a public talkgroup has, in the order the
-// numbers were asked, each once. A number that names none (unknown, hidden,
-// ignored or not a number) is simply not there, so an answer with one is
+// name: one for each number a public talkgroup the radio has heard has
+// (R124), in the order the numbers were asked, each once. A number that
+// names none (unknown, hidden, ignored, not a number or not heard) is
+// simply not there, so an answer with one is
 // byte for byte the answer without it (R33).
 type FiregroundsResponse struct {
 	Systems    []CatalogueSystem    `json:"systems,omitempty"`
@@ -174,8 +176,9 @@ type FiregroundsResponse struct {
 }
 
 // FiregroundAvailable is GET /api/v1/fireground/available (R124): the
-// fireground channel numbers of public talkgroups that aren't quiet, in
-// ascending order, and when quiet was worked out (RFC 3339, UTC). A hidden,
+// fireground channel numbers of public talkgroups the radio has heard
+// within gate.AvailableDays of receiving time, in ascending order, and
+// when that was worked out (RFC 3339, UTC). A hidden,
 // ignored or unknown number is simply not there, so the answer with one is
 // byte for byte the answer without it (R33).
 type FiregroundAvailable struct {
@@ -326,7 +329,7 @@ func (a *API) fireground(w http.ResponseWriter, r *http.Request) {
 		a.failed(w, r, err)
 		return
 	}
-	t, err := c.Fireground(r.PathValue("number"))
+	t, err := c.FiregroundAvailable(q, r.PathValue("number"))
 	if errors.Is(err, gate.ErrChannelUnavailable) {
 		writeJSON(w, http.StatusNotFound, channelUnavailable)
 		return
@@ -363,7 +366,7 @@ func (a *API) firegroundAvailable(w http.ResponseWriter, r *http.Request) {
 // firegrounds looks up the first MaxFiregrounds values of ?n=, each read
 // as the one-number lookup reads it, in one request, so a link naming 10
 // channels costs one of the listener's requests, not 10 (R73). It always
-// answers 200, with no talkgroups when none is public.
+// answers 200, with no talkgroups when none is available.
 func (a *API) firegrounds(w http.ResponseWriter, r *http.Request) {
 	c, q, err := a.catalogueAndQuiet(r)
 	if err != nil {
@@ -382,7 +385,7 @@ func (a *API) firegrounds(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[n] = true
-		t, err := c.Fireground(s)
+		t, err := c.FiregroundAvailable(q, s)
 		if errors.Is(err, gate.ErrChannelUnavailable) {
 			continue
 		}

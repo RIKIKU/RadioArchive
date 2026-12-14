@@ -80,16 +80,25 @@ func storeCalls(ctx context.Context, conn *pgx.Conn, recorder, dir string, now t
 
 // lastHeard is the TouchTalkgroupsHeard query's rule (internal/store's
 // queries.sql) for system EX: talkgroups EX lists, heard at the given time
-// or now if that's earlier, never moved back.
+// or now if that's earlier, never moved back; and heard publicly too when
+// none of the call's talkgroups is hidden or ignored (the quiet talkgroups'
+// and the live fireground list's, R115, R124).
 const lastHeard = `
-INSERT INTO talkgroup_last_heard (system_id, talkgroup_id, last_heard_at)
-SELECT t.system_id, t.talkgroup_id, least($2::timestamptz, now())
+INSERT INTO talkgroup_last_heard (system_id, talkgroup_id, last_heard_at, public_heard_at)
+SELECT t.system_id, t.talkgroup_id, least($2::timestamptz, now()),
+       CASE WHEN NOT EXISTS (SELECT 1 FROM talkgroups x WHERE x.system_id = 1
+                             AND x.talkgroup_id = ANY ($1::integer[]) AND x.state <> 'public')
+            THEN least($2::timestamptz, now()) END
 FROM talkgroups t
 WHERE t.system_id = 1 AND t.talkgroup_id = ANY ($1::integer[])
 ORDER BY t.talkgroup_id
 ON CONFLICT (system_id, talkgroup_id) DO UPDATE
-SET last_heard_at = EXCLUDED.last_heard_at
-WHERE talkgroup_last_heard.last_heard_at < EXCLUDED.last_heard_at`
+SET last_heard_at = greatest(talkgroup_last_heard.last_heard_at, EXCLUDED.last_heard_at),
+    public_heard_at = greatest(talkgroup_last_heard.public_heard_at, EXCLUDED.public_heard_at)
+WHERE talkgroup_last_heard.last_heard_at < EXCLUDED.last_heard_at
+   OR (EXCLUDED.public_heard_at IS NOT NULL
+       AND (talkgroup_last_heard.public_heard_at IS NULL
+            OR talkgroup_last_heard.public_heard_at < EXCLUDED.public_heard_at))`
 
 // storeCall stores one call, and its recording unless it's in progress,
 // and returns its ID. n tells the calls apart. It moves the talkgroups'

@@ -24,8 +24,8 @@ import (
 // next request.
 
 // ErrChannelUnavailable is the fireground lookup's only refusal: no
-// talkgroup has the number, or the one that has it is hidden or ignored, or
-// the number isn't one (R33, R101).
+// talkgroup has the number, or the one that has it is hidden or ignored,
+// or the number isn't one (R33, R101), or the radio hasn't heard it (R124).
 var ErrChannelUnavailable = errors.New("this channel isn't available")
 
 // LED is an LED colour as each look and theme draws it (package led, ADR
@@ -331,15 +331,16 @@ func ParseFireground(s string) (int32, bool) {
 }
 
 // FiregroundsAvailable is the fireground channel numbers live now, in
-// ascending order (R124): each a public talkgroup's that q doesn't hold
-// quiet. The catalogue holds public talkgroups only (R32), so a hidden or
-// ignored talkgroup's number is never here, just as a number no talkgroup
-// has isn't. Quiet is q.Of, the rule the listener's lists and the
-// catalogue's quiet mark use (R114, R115), so the two never disagree.
+// ascending order (R124): each a public talkgroup's that the radio has
+// heard (q.Available: within AvailableDays of receiving time, owner,
+// 2026-12-14). The catalogue holds public talkgroups only (R32), so a
+// hidden or ignored talkgroup's number is never here, just as a number no
+// talkgroup has isn't. It's the rule FiregroundAvailable answers links by,
+// so the list and the links never disagree.
 func (c *Catalogue) FiregroundsAvailable(q *Quiet) []int32 {
 	out := make([]int32, 0, len(c.fireground))
 	for n, i := range c.fireground {
-		if quiet, _ := q.Of(c.Talkgroups[i]); !quiet {
+		if q.Available(c.Talkgroups[i]) {
 			out = append(out, n)
 		}
 	}
@@ -347,8 +348,22 @@ func (c *Catalogue) FiregroundsAvailable(q *Quiet) []int32 {
 	return out
 }
 
+// FiregroundAvailable finds the public talkgroup with a fireground channel
+// number for a fireground link (R101), only while q says the radio has
+// heard it (R124), or answers ErrChannelUnavailable, whatever the reason:
+// a channel never heard reads exactly as an unknown, hidden or ignored
+// number does.
+func (c *Catalogue) FiregroundAvailable(q *Quiet, number string) (CatalogueTalkgroup, error) {
+	t, err := c.Fireground(number)
+	if err != nil || !q.Available(t) {
+		return CatalogueTalkgroup{}, ErrChannelUnavailable
+	}
+	return t, nil
+}
+
 // Fireground finds the public talkgroup with a fireground channel number
-// (R101), or answers ErrChannelUnavailable, whatever the reason.
+// (R100), heard or not, or answers ErrChannelUnavailable, whatever the
+// reason. Links use FiregroundAvailable.
 func (c *Catalogue) Fireground(number string) (CatalogueTalkgroup, error) {
 	n, ok := ParseFireground(number)
 	if !ok {

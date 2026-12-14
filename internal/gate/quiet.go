@@ -39,6 +39,13 @@ const (
 	QuietDaysKey = "quiet_window_days"
 )
 
+// AvailableDays is how long, in receiving time, a fireground channel stays
+// on the live fireground list and answers its links after it was last
+// heard (R124; owner, 2026-12-14). Not a setting: a fireground channel
+// is heard in bursts, a fire at a time, and a month covers the gaps
+// between them while still dropping a site the recorder can't reach.
+const AvailableDays = 30
+
 // ReceivingKept is how long the spans a system was receiving are kept.
 // Longer than any window: a system that has received for less than a
 // window in that time has nothing quiet.
@@ -70,7 +77,11 @@ type Quiet struct {
 	cutoff map[int64]time.Time
 	// received, by system: how long it has been receiving, up to a window.
 	received map[int64]time.Duration
-	heard    map[TalkgroupKey]time.Time
+	// heardCutoff, by system: the same cut-off for AvailableDays, the
+	// fireground list's window (R124). A system that hasn't received for
+	// that long has none, and anything of it heard at all counts.
+	heardCutoff map[int64]time.Time
+	heard       map[TalkgroupKey]time.Time
 }
 
 // Window is the quiet window.
@@ -95,6 +106,29 @@ func (q *Quiet) Of(t CatalogueTalkgroup) (bool, int) {
 		return true, q.WindowDays
 	}
 	return true, max(q.WindowDays, int(q.At.Sub(h)/(24*time.Hour)))
+}
+
+// Available says whether a public talkgroup's fireground channel is
+// available for listening live (R124; owner, 2026-12-14): the radio has
+// heard it publicly within the last AvailableDays of its system's
+// receiving time. It's quiet's record and clock with a longer window, so
+// only calls listeners may have count, a call patched with a hidden
+// talkgroup or refused as ignored among them none (P1), and an outage
+// stops the clock (R115). Never heard is never available, grace or not.
+// Always show changes nothing here: it's about the lists, not the radio.
+// A delayed talkgroup is never available: it can't be listened to live
+// (R23), and its first call putting it on the list would tell the public
+// a call had started.
+func (q *Quiet) Available(t CatalogueTalkgroup) bool {
+	if q == nil || t.DelayMinutes > 0 {
+		return false
+	}
+	h, heard := q.heard[TalkgroupKey{t.System.ID, t.ID}]
+	if !heard {
+		return false
+	}
+	cut, ok := q.heardCutoff[t.System.ID]
+	return !ok || !h.Before(cut)
 }
 
 // Received is how long a system has been receiving, up to the window, and
@@ -204,7 +238,7 @@ func (g *Gate) readQuiet(ctx context.Context, now time.Time) (*Quiet, error) {
 		return nil, fmt.Errorf("heard: %s", store.SafeError(err))
 	}
 	q := &Quiet{At: now, WindowDays: days, cutoff: map[int64]time.Time{}, received: map[int64]time.Duration{},
-		heard: make(map[TalkgroupKey]time.Time, len(heard))}
+		heardCutoff: map[int64]time.Time{}, heard: make(map[TalkgroupKey]time.Time, len(heard))}
 	window := q.Window()
 	bySystem := map[int64][]Span{}
 	for _, s := range spans {
@@ -216,6 +250,9 @@ func (g *Gate) readQuiet(ctx context.Context, now time.Time) (*Quiet, error) {
 		if ok {
 			q.cutoff[sys] = cut
 		}
+		if cut, _, ok := cutoffOf(ss, AvailableDays*24*time.Hour, now); ok {
+			q.heardCutoff[sys] = cut
+		}
 	}
 	for _, h := range heard {
 		q.heard[TalkgroupKey{h.SystemID, h.TalkgroupID}] = h.HeardAt.Time
@@ -225,8 +262,9 @@ func (g *Gate) readQuiet(ctx context.Context, now time.Time) (*Quiet, error) {
 
 // TalkgroupsHeard is told when ingest hears talkgroups of a system on a
 // call whose patch is wholly public. If the last read holds any of them
-// quiet, the next asks again, so a quiet talkgroup comes back at its first
-// call (R117).
+// quiet, or not heard for the fireground list (never, or before its
+// cut-off), the next asks again, so a quiet talkgroup comes back at its
+// first call (R117), and a fireground channel joins the list (R124).
 func (g *Gate) TalkgroupsHeard(system int64, talkgroups []int32) {
 	g.quietMu.Lock()
 	defer g.quietMu.Unlock()
@@ -234,12 +272,11 @@ func (g *Gate) TalkgroupsHeard(system int64, talkgroups []int32) {
 	if q == nil || g.quietStale {
 		return
 	}
-	cut, ok := q.cutoff[system]
-	if !ok {
-		return
-	}
+	cut, quiet := q.cutoff[system]
+	heardCut, listed := q.heardCutoff[system]
 	for _, tg := range talkgroups {
-		if h, heard := q.heard[TalkgroupKey{system, tg}]; !heard || h.Before(cut) {
+		h, heard := q.heard[TalkgroupKey{system, tg}]
+		if !heard || quiet && h.Before(cut) || listed && h.Before(heardCut) {
 			g.quietStale = true
 			return
 		}

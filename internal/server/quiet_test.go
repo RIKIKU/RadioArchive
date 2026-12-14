@@ -183,9 +183,11 @@ func TestIntegrationQuietTalkgroups(t *testing.T) {
 	if a := e.pub(t, "GET", public.SearchPath+"?q=x&"+public.IncludeQuiet+"=yes", ""); a.status != 400 {
 		t.Errorf("include_quiet=yes = %s", a)
 	}
-	// A fireground link still finds a quiet channel (R101).
-	if a := e.pub(t, "GET", public.FiregroundURL("41"), ""); a.status != 200 {
-		t.Errorf("fireground 41, quiet = %s", a)
+	// A fireground link finds only a channel the radio has heard (R124), not
+	// 1002, never heard; quiet itself counts for nothing there
+	// (TestIntegrationFiregroundAvailable).
+	if a := e.pub(t, "GET", public.FiregroundURL("41"), ""); a.status != 404 {
+		t.Errorf("fireground 41, never heard = %s", a)
 	}
 
 	// The admin table shows every talkgroup, quiet ones marked.
