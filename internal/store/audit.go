@@ -18,7 +18,10 @@ import (
 // The audit log (SPEC.md R12, R54; ADR 0029): every admin change, written
 // by Audited in the same transaction as the change, so a change can't
 // commit without its entry and an entry can't exist without its change. It
-// holds names, because admins read it; nothing here logs.
+// holds the names of the admins who made changes, because admins read it;
+// nothing here logs. It never holds the name or email of an account an
+// entry is about: AuditEntries names it as it is when read, or DeletedUser
+// (security review, 2026-12-14; ADR 0080).
 
 // How an admin change was made: from how the request was signed in, never
 // from what the client says.
@@ -59,6 +62,11 @@ const (
 	// (ADR 0032).
 	AuditAudit = "audit"
 )
+
+// DeletedUser is the label of an account entry whose account has been
+// deleted, and the deletion's own entry's (ADR 0080), as alias requests
+// name a deleted account (ADR 0077).
+const DeletedUser = "deleted user"
 
 // AuditKinds are the kinds, in the order the Audit log page lists them.
 var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditAliasRequest, AuditGroup, AuditTag, AuditRegions, AuditAttachment,
@@ -108,6 +116,8 @@ type Change struct {
 	// account's subject; "" for retention.
 	Thing string
 	// Label is the name the thing goes by, for people: "EX 1001 DISP N".
+	// An account's entry has none, or DeletedUser for its deletion: it's
+	// named when read (ADR 0080).
 	Label         string
 	Before, After any
 }
@@ -412,14 +422,56 @@ func (s *Store) AuditEntries(ctx context.Context, f AuditFilter) ([]AuditEntry, 
 	if err != nil {
 		return nil, fmt.Errorf("read the audit log: %s", SafeError(err))
 	}
+	names, err := s.accountNames(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]AuditEntry, 0, len(rows))
 	for _, r := range rows {
 		e := AuditEntry{ID: r.ID, At: r.At.Time, Kind: r.Kind, Thing: r.Thing, Label: r.Label, Action: r.Action,
 			By: Actor{Issuer: r.Issuer, Subject: r.Subject, Name: r.AdminName, Email: r.AdminEmail, Via: r.Via}}
+		if r.Kind == AuditAccount {
+			e.Label = DeletedUser
+			if n, ok := names[accountKey{r.Issuer, r.Thing}]; ok {
+				e.Label = n
+			}
+		}
 		if err := json.Unmarshal(r.Changes, &e.Changes); err != nil {
 			return nil, fmt.Errorf("read the audit log: entry %d: %T", r.ID, err)
 		}
 		out = append(out, e)
+	}
+	return out, nil
+}
+
+// accountKey is an account, by issuer and subject.
+type accountKey struct{ issuer, subject string }
+
+// accountNames names the accounts the account entries among rows are about
+// (an entry's issuer is the admin's, whose accounts they change), as they
+// are now: the name, or the email if it has none. An account deleted since
+// isn't there (ADR 0080).
+func (s *Store) accountNames(ctx context.Context, rows []db.AuditLog) (map[accountKey]string, error) {
+	var p db.AuditAccountNamesParams
+	for _, r := range rows {
+		if r.Kind == AuditAccount {
+			p.Issuers, p.Subjects = append(p.Issuers, r.Issuer), append(p.Subjects, r.Thing)
+		}
+	}
+	if len(p.Subjects) == 0 {
+		return nil, nil
+	}
+	as, err := s.AuditAccountNames(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("read the audit log: %s", SafeError(err))
+	}
+	out := make(map[accountKey]string, len(as))
+	for _, a := range as {
+		n := a.Name
+		if n == "" {
+			n = a.Email
+		}
+		out[accountKey{a.Issuer, a.Subject}] = n
 	}
 	return out, nil
 }

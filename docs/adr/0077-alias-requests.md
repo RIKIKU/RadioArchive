@@ -6,6 +6,8 @@ status: accepted (2026-12-09; the owner's decisions on #205, the rest by the imp
 
 Date: 2026-12-09
 
+**Amended 2026-12-14 (security review):** making a request first takes a transaction advisory lock on the person (`pg_advisory_xact_lock(133, hashtext(issuer || ' ' || subject))`, `LockAliasRequester`), so their submissions run one at a time and two at once for different radios can't both pass the count of 20 waiting. The unit's audit lock serialised only one radio's requests. Namespace 133 is no other lock's (the audit lock's is 112, the import's 115; the one-key locks are a separate space). `TestIntegrationAliasRequestQuotaAtOnce` races twelve at once.
+
 A radio heard with no alias shows as a bare radio ID, and listeners often know what it is. The owner asked for a way to name one from where it's heard, and for listeners to suggest aliases, as PagerArchive's milestone M6 lets its users suggest capcode aliases ([#205](https://github.com/RIKIKU/RadioArchive/issues/205)). The owner's decisions (2026-11-30, 2026-12-09): follow PagerArchive's M6 design (its ADR 0007, R53-R58) where it fits; listeners may suggest a better alias for a radio that has one, as well as an alias for a bare one and a deletion; a radio heard only on hidden talkgroups is never offered to listeners (R32). Both apps share sign-in in the combined deployment, so the two should look and behave the same. This is R131-R136, checked by A63-A68.
 
 ## Summary

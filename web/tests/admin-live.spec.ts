@@ -150,11 +150,13 @@ test('@live A26, the browser half: renaming 1001 and moving an attachment show i
 	const save = page.getByRole('button', { name: "Save the audit log's retention" });
 	await expect(days).toHaveValue('730');
 	try {
-		await days.fill('1000');
+		// Shorter, but nothing is that old: no question. (730 is the most: security review, 2026-12-14.)
+		await days.fill('500');
 		await save.click();
-		await expect(page.locator('p.audit-status')).toHaveText('Saved: audit log entries are kept for 1,000 days.');
-		expect(await period()).toBe(1000);
-		// Shorter, but nothing is that old: no question.
+		await expect(page.locator('p.audit-status')).toHaveText('Saved: audit log entries are kept for 500 days.');
+		await expect(page.getByRole('region', { name: /^Delete/ })).toHaveCount(0);
+		expect(await period()).toBe(500);
+		// Back to the longest.
 		await days.fill('730');
 		await save.click();
 		await expect(page.locator('p.audit-status')).toHaveText('Saved: audit log entries are kept for 730 days.');
@@ -164,6 +166,6 @@ test('@live A26, the browser half: renaming 1001 and moving an attachment show i
 	}
 	await page.goto('/admin/audit?kind=retention');
 	const set = table.getByRole('row').filter({ hasText: 'Audit log retention' });
-	await expect(set.first()).toContainText('Days 1000 → 730');
-	await expect(set.nth(1)).toContainText('Days 730 → 1000');
+	await expect(set.first()).toContainText('Days 500 → 730');
+	await expect(set.nth(1)).toContainText('Days 730 → 500');
 });

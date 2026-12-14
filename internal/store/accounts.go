@@ -46,15 +46,6 @@ type Account struct {
 // Admin says whether the account is an admin now: role admin, active.
 func (a Account) Admin() bool { return a.Role == RoleAdmin && a.Status == StatusActive }
 
-// label is the name the audit log knows the account by: its name, or its
-// email if it has none.
-func (a Account) label() string {
-	if a.Name != "" {
-		return a.Name
-	}
-	return a.Email
-}
-
 func account(r db.Account) Account {
 	return Account{Issuer: r.Issuer, Subject: r.Subject, Name: r.Name, Email: r.Email, Role: r.Role, Status: r.Status,
 		FirstSignedIn: r.FirstSignedInAt.Time, LastSignedIn: r.LastSignedInAt.Time, AuthentikPending: r.AuthentikPending}
@@ -191,7 +182,7 @@ func (s *Store) SetAccountRole(ctx context.Context, issuer string, by Actor, sub
 			return err
 		}
 		out = account(r)
-		return au.Record(Change{Kind: AuditAccount, Thing: subject, Label: out.label(),
+		return au.Record(Change{Kind: AuditAccount, Thing: subject,
 			Before: map[string]string{"role": cur.Role}, After: map[string]string{"role": out.Role}})
 	})
 	switch {
@@ -214,11 +205,11 @@ type statusChange struct {
 	Sessions int64  `json:"sessions"`
 }
 
-// deletedAccount is an account as the audit log records its deletion:
-// everything the admin API showed of it, and what went with it.
+// deletedAccount is an account as the audit log records its deletion: its
+// role and status, and what went with it. Never its name or email: the
+// entry outlives the account by up to the audit log's period, and a
+// deletion removes both (security review, 2026-12-14; ADR 0080).
 type deletedAccount struct {
-	Name         string `json:"name"`
-	Email        string `json:"email"`
 	Role         string `json:"role"`
 	Status       string `json:"status"`
 	Sessions     int64  `json:"sessions"`
@@ -297,7 +288,7 @@ func (s *Store) SetAccountStatus(ctx context.Context, issuer string, by Actor, s
 				return err
 			}
 		}
-		return au.Record(Change{Kind: AuditAccount, Thing: subject, Label: out.label(),
+		return au.Record(Change{Kind: AuditAccount, Thing: subject,
 			Before: statusChange{Status: cur.Status, Sessions: n}, After: statusChange{Status: out.Status}})
 	})
 	switch {
@@ -332,8 +323,8 @@ func (s *Store) SetAccountAuthentikPending(ctx context.Context, issuer string, b
 
 // DeleteAccount deletes the issuer's account subject, as the admin by
 // asks (ADR 0033; owner, 2026-11-25): its row, its saved profile and its
-// sessions, in one transaction with its audit entry, which keeps what was
-// deleted. The rules are disabling's: by must still be an active admin,
+// sessions, in one transaction with its audit entry, which keeps its role,
+// status and what went, never its name or email (ADR 0080). The rules are disabling's: by must still be an active admin,
 // never on their own account, and the last active admin can't be deleted.
 // before, if not nil, runs last in the transaction with the account as it
 // was (deleting its Authentik user). Its error rolls everything back and
@@ -372,8 +363,8 @@ func (s *Store) DeleteAccount(ctx context.Context, issuer string, by Actor, subj
 		if _, err := q.DeleteAccount(ctx, db.DeleteAccountParams{Issuer: issuer, Subject: subject}); err != nil {
 			return err
 		}
-		if err := au.Record(Change{Kind: AuditAccount, Thing: subject, Label: cur.label(),
-			Before: deletedAccount{Name: cur.Name, Email: cur.Email, Role: cur.Role, Status: cur.Status, Sessions: n, SavedProfile: p > 0}}); err != nil {
+		if err := au.Record(Change{Kind: AuditAccount, Thing: subject, Label: DeletedUser,
+			Before: deletedAccount{Role: cur.Role, Status: cur.Status, Sessions: n, SavedProfile: p > 0}}); err != nil {
 			return err
 		}
 		out = cur

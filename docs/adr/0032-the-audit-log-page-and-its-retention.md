@@ -6,6 +6,8 @@ status: accepted (2026-11-25, by the owner)
 
 Date: 2026-11-25
 
+**Amended 2026-12-14 (security review):** the period's maximum is 730 days, not 3,650: the privacy policy promises the audit log is kept "up to 2 years". Migration 00035 changes `audit_log_retention_days()` to read 30 to 730, else 730, and sets a saved period over 730 to 730; `retention.MaxAuditDays` is 730, so the API refuses more. Longer than the default can no longer be chosen; a shorter one still can.
+
 **Amended 2026-11-25 (owner):** the period's minimum is 30 days, not 90; the default (730) and the maximum (3,650) are unchanged. Migration 00029 changes `audit_log_retention_days()` to read 30 to 3,650.
 
 The admin frame gets the **Audit log** page (R84): every admin change from [ADR 0029](0029-the-audit-log.md)'s read API, in ArchiveUx's `DataTable` with the server doing the order and the paging, filtered by who, the kind of thing, the thing and the days, and each change put into words. And the audit log gets a **retention period of its own**: the owner decided on issue #118 (2026-11-25) that old entries are deleted, with the coordinator's default, a setting `AUDIT_RETENTION_DAYS` of 730 days, shown and changed on the Settings page and pruned by the nightly run, whose prune writes one entry of its own. That amends ADR 0029's "kept, nothing is ever deleted". `SPEC.md` R54, R84, R88; A26's browser half; issue #112.

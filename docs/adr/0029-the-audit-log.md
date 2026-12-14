@@ -6,6 +6,8 @@ status: accepted (2026-11-25, by the owner)
 
 Date: 2026-11-25
 
+**Amended 2026-12-14 (security review):** an entry about an account no longer holds that account's name or email. It's named when read, from the account as it is then, or "deleted user" once it's deleted, and migration 00036 took the names out of the entries already written. The admin who made a change is still named as they were. The retention period's maximum is 730 days, not 3,650 (migration 00035). See [ADR 0080](0080-audit-entries-name-accounts-when-read.md) and [ADR 0032](0032-the-audit-log-page-and-its-retention.md).
+
 Every admin change is recorded in one table, `audit_log`, in the same transaction as the change, through one store path, `store.Audited`. An entry says who made the change (the admin's account, with their name and email as they were), how (browser, module or import, from how the request was signed in), when, and what: the kind of thing, which one, and each changed field before and after. A harness lists every state-changing admin route from the route table and fails while any has no test that finds its entry. The read API is `GET /api/v1/admin/audit` (`SPEC.md` R10, R12, R34, R54, R84, R89, R90, A26, A32; issue #112).
 
 Everything here is the implementer's choice (spec "How to use this spec", item 6), and is proposed. It builds on [ADR 0025](0025-admin-accounts-roles-and-admin-sign-in.md), whose `server.AdminFrom` carries the admin to the handlers for this. It completes [ADR 0003](0003-systems-attachments-and-rejected-calls.md)'s note that the audit log comes in M4.

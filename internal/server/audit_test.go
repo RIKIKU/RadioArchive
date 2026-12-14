@@ -256,7 +256,7 @@ func TestIntegrationAuditRetention(t *testing.T) {
 	_, key := e.recorder(t)
 	ctx := context.Background()
 	got := decodeJSON[server.AuditRetention](t, e.mustAdmin(t, "GET", "/audit/retention", nil, 200))
-	if got.Days != 730 || got.DefaultDays != 730 || got.MinDays != 30 || got.MaxDays != 3650 || got.NextRun.IsZero() {
+	if got.Days != 730 || got.DefaultDays != 730 || got.MinDays != 30 || got.MaxDays != 730 || got.NextRun.IsZero() {
 		t.Errorf("the default: %+v", got)
 	}
 	e.backdate(t, 800, "Eight hundred days ago")
@@ -296,7 +296,7 @@ func TestIntegrationAuditRetention(t *testing.T) {
 	}
 
 	// Out of range.
-	for _, d := range []int{29, 3651, 0} {
+	for _, d := range []int{29, 731, 3650, 0} {
 		e.wantRefusal(t, "PUT", "/audit/retention", map[string]any{"days": d}, 400, "invalid_days")
 	}
 	// Shorter, deleting none: saved at once, audited.
@@ -327,7 +327,7 @@ func TestIntegrationAuditRetention(t *testing.T) {
 		t.Errorf("the second prune's entry: %s", b)
 	}
 	// Longer: saved, and nothing comes back.
-	e.mustAdmin(t, "PUT", "/audit/retention", map[string]any{"days": 3650}, 200)
+	e.mustAdmin(t, "PUT", "/audit/retention", map[string]any{"days": 730}, 200)
 	if old := e.audit(t, "who="+url.QueryEscape("old admin")); len(old.Entries) != 0 {
 		t.Errorf("pruned entries are back: %+v", old.Entries)
 	}

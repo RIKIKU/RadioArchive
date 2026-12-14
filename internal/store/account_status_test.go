@@ -191,14 +191,25 @@ func TestIntegrationDisableAdminsAtOnce(t *testing.T) {
 }
 
 // TestIntegrationDeleteAccount (ADR 0033): deleting removes the account's
-// row, profile and sessions, with an entry keeping what was deleted, in
-// one transaction; before runs last in it, and its error rolls everything
-// back and comes back as it is. The same refusals as disabling.
+// row, profile and sessions, with an entry keeping its role, status and
+// what went with it, in one transaction; before runs last in it, and its
+// error rolls everything back and comes back as it is. The same refusals
+// as disabling. No entry holds the deleted account's name or email
+// afterwards, its earlier ones too: they read "deleted user" (security
+// review, 2026-12-14; ADR 0080).
 func TestIntegrationDeleteAccount(t *testing.T) {
 	ctx := context.Background()
 	st := accountsStore(t)
 	signIn(t, st, "1", "owner@example.test", true, "owner@example.test")
 	signIn(t, st, "2", "listener@example.test", true, "")
+	for _, s := range []string{store.StatusDisabled, store.StatusActive} {
+		if _, err := st.SetAccountStatus(ctx, accountsIssuer, by("1"), "2", s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e, _ := newestEntry(t, st); e.Thing != "2" || e.Label != "Made Up 2" {
+		t.Errorf("a live account's entry is named as it is: %+v", e)
+	}
 	startSession(t, st, "2", "phone")
 	if err := st.SaveListenerProfile(ctx, accountsIssuer, "2", []byte(`{"v":1,"talkgroups":[]}`)); err != nil {
 		t.Fatal(err)
@@ -252,8 +263,8 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	}
 	e, _ := newestEntry(t, st)
 	got := changesOf(e)
-	if e.Kind != store.AuditAccount || e.Thing != "2" || e.Action != store.Deleted || e.Label != "Made Up 2" ||
-		got["email"] != `"listener@example.test" -> null` || got["role"] != `"listener" -> null` ||
+	if e.Kind != store.AuditAccount || e.Thing != "2" || e.Action != store.Deleted || e.Label != store.DeletedUser ||
+		got["role"] != `"listener" -> null` || got["status"] != `"active" -> null` ||
 		got["sessions"] != `1 -> null` || got["saved_profile"] != `true -> null` {
 		t.Errorf("the deletion's entry: %+v %v", e, got)
 	}
@@ -261,8 +272,24 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	for _, c := range e.Changes {
 		fields = append(fields, c.Field)
 	}
-	if b, _ := json.Marshal(fields); string(b) != `["name","email","role","status","sessions","saved_profile"]` {
+	if b, _ := json.Marshal(fields); string(b) != `["role","status","sessions","saved_profile"]` {
 		t.Errorf("the entry's fields: %s", b)
+	}
+	// Its earlier entries, the disabling and enabling, now read "deleted
+	// user", and nothing stored names it.
+	es, err := st.AuditEntries(ctx, store.AuditFilter{Kind: store.AuditAccount, Thing: "2", Limit: 10})
+	if err != nil || len(es) != 3 {
+		t.Fatalf("the account's entries: %+v, %v", es, err)
+	}
+	for _, x := range es {
+		if x.Label != store.DeletedUser {
+			t.Errorf("after deletion, an entry about it reads %q: %+v", x.Label, x)
+		}
+	}
+	var named int
+	if err := st.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE kind = 'account'
+		AND (label || changes::text) ~* '(Made Up 2|listener@example\.test)'`).Scan(&named); err != nil || named != 0 {
+		t.Errorf("%d stored entries name the deleted account (%v)", named, err)
 	}
 	// Gone: deleting again is refused; signing in again makes a new listener.
 	if _, err := st.DeleteAccount(ctx, accountsIssuer, by("1"), "2", nil); !errors.Is(err, store.ErrNoAccount) {
