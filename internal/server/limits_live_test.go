@@ -116,9 +116,10 @@ func TestIntegrationA20Live(t *testing.T) {
 	liveRefused(t, "a signed-in listener's 5th", e.liveRefusal(t, remote("192.0.2.20:6104", "Cookie", "radioarchive_session=made-up")),
 		429, "too_many_live", tooMany)
 
-	// 46 more from 12 other clients: 50 in all.
+	// 46 more from 12 other clients, each in a block of its own (R70,
+	// amended 2026-12-14): 50 in all.
 	for i := range 46 {
-		open = append(open, e.listenWith(t, []any{1001}, nil, remote(fmt.Sprintf("198.51.100.%d:7000", i/4))))
+		open = append(open, e.listenWith(t, []any{1001}, nil, remote(fmt.Sprintf("198.51.%d.1:7000", 100+i/4))))
 	}
 	liveRefused(t, "the 51st, from a new client", e.liveRefusal(t, remote("203.0.113.30:8000")), 503, "radio_full", full)
 	liveRefused(t, "the browser's check when full", e.liveCheck(t, remote("203.0.113.30:8001")), 503, "radio_full", full)

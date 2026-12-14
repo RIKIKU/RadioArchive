@@ -293,10 +293,17 @@ func serve(log *slog.Logger) error {
 	}
 	// Expired listener sessions are deleted hourly (ADR 0022).
 	go acc.Run(ctx)
+	// No ReadTimeout or WriteTimeout: each would cut off what's meant to
+	// run long, a recorder's upload, a zip (R72) or a recording played
+	// from a slow phone. A zip has its own minimum speed instead
+	// (limits.ZipMinSpeed), a listener's socket its pings (ADR 0074), and
+	// a WebSocket clears these deadlines when it's taken over. IdleTimeout
+	// closes a kept-alive connection that asks for nothing more.
 	srv := &http.Server{
 		Addr:              listenAddr(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
