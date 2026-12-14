@@ -47,12 +47,13 @@ const (
 
 // The audit log's retention period, in days (owner, 2026-11-25; ADR 0032):
 // the nightly run deletes entries older than it; the minimum is 30 (owner,
-// 2026-11-25; it was 90). Migration 00029's
+// 2026-11-25; it was 90), and the maximum 730, the privacy policy's "up to
+// 2 years" (security review, 2026-12-14; it was 3,650). Migration 00035's
 // audit_log_retention_days() reads the setting with the same bounds.
 const (
 	DefaultAuditDays = 730
 	MinAuditDays     = 30
-	MaxAuditDays     = 3650
+	MaxAuditDays     = 730
 )
 
 // Free space on the recordings volume, as fractions (R88). Below MinFree

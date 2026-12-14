@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,15 +125,17 @@ func TestIntegrationAudited(t *testing.T) {
 // prune deletes the entries past the audit log's period, and only those,
 // and writes one entry saying so; with none past it, it writes nothing.
 // Turning the prune's switch on by hand still deletes nothing the period
-// keeps. The period's one reading takes 30 to 3,650 days, else 730 (30:
-// owner, 2026-11-25).
+// keeps. The period's one reading takes 30 to 730 days, else 730 (30:
+// owner, 2026-11-25; 730, the privacy policy's "up to 2 years": security
+// review, 2026-12-14, migration 00035).
 func TestIntegrationAuditPrune(t *testing.T) {
 	st := accountsStore(t)
 	ctx := context.Background()
 	for _, c := range []struct {
 		value string
 		want  int32
-	}{{"", 730}, {"30", 30}, {"90", 90}, {"3650", 3650}, {"29", 730}, {"89", 89}, {"3651", 730}, {"abc", 730}, {"-5", 730}, {"99999999", 730}} {
+	}{{"", 730}, {"30", 30}, {"90", 90}, {"729", 729}, {"730", 730}, {"29", 730}, {"89", 89}, {"731", 730}, {"3650", 730},
+		{"abc", 730}, {"-5", 730}, {"99999999", 730}} {
 		if c.value != "" {
 			if err := st.SetSetting(ctx, db.SetSettingParams{Key: "audit_retention_days", Value: c.value}); err != nil {
 				t.Fatal(err)
@@ -278,8 +282,9 @@ func TestIntegrationAuditEntries(t *testing.T) {
 	eq("paged", pages, "1:1/5001", "2:1/1002", "1:1/1001", "2:1/1001", "1:1")
 }
 
-// TestIntegrationRoleChangesAudited: a role change is recorded with the
-// account's name as it was; a refused one records nothing.
+// TestIntegrationRoleChangesAudited: a role change is recorded, and read
+// with the account's name as it is now (ADR 0080); a refused one records
+// nothing.
 func TestIntegrationRoleChangesAudited(t *testing.T) {
 	st := accountsStore(t)
 	ctx := context.Background()
@@ -306,5 +311,81 @@ func TestIntegrationRoleChangesAudited(t *testing.T) {
 		e.Label != "Made Up 2" || e.Action != store.Changed || len(e.Changes) != 1 ||
 		string(e.Changes[0].Before) != `"listener"` || string(e.Changes[0].After) != `"admin"` {
 		t.Errorf("entry %+v", e)
+	}
+	// The entry stores no name: renamed since, it reads the new one.
+	var stored string
+	if err := st.Pool.QueryRow(ctx, `SELECT label FROM audit_log WHERE id = $1`, e.ID).Scan(&stored); err != nil || stored != "" {
+		t.Errorf("stored label %q, %v; want none", stored, err)
+	}
+	if _, _, err := st.SignInAccount(ctx, store.SignIn{Issuer: accountsIssuer, Subject: "2", Name: "Renamed Two",
+		Email: "two@example.test", EmailVerified: true, At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if es, err := st.AuditEntries(ctx, store.AuditFilter{Limit: 1}); err != nil || es[0].Label != "Renamed Two" {
+		t.Errorf("after a rename: %+v, %v", es, err)
+	}
+}
+
+// TestIntegrationAuditAccountNamesRemoved (security review, 2026-12-14;
+// ADR 0080): migration 00036 takes the names and emails of the accounts
+// entries are about out of the entries written before it: every account
+// entry's label, and a deletion's name and email fields, the rest kept in
+// order. Other kinds, and the admins who made the changes, are left. Its
+// Up is run again here over entries written as the store wrote them
+// before.
+func TestIntegrationAuditAccountNamesRemoved(t *testing.T) {
+	ctx := context.Background()
+	st := accountsStore(t)
+	sql, err := os.ReadFile("migrations/00036_audit_account_names.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, ok := strings.Cut(string(sql), "-- +goose Down")
+	if !ok {
+		t.Fatal("no Down in 00036")
+	}
+	if _, err := st.Pool.Exec(ctx, `
+INSERT INTO audit_log (issuer, subject, admin_name, admin_email, via, kind, thing, label, action, changes) VALUES
+ ('i', 'admin', 'Old Admin', 'old-admin@example.test', 'browser', 'account', 'gone', 'Gone Person', 'changed',
+  '[{"field":"role","before":"listener","after":"admin"}]'),
+ ('i', 'admin', 'Old Admin', 'old-admin@example.test', 'browser', 'account', 'gone', 'Gone Person', 'deleted',
+  '[{"field":"name","before":"Gone Person","after":null},{"field":"email","before":"gone@example.test","after":null},{"field":"role","before":"admin","after":null},{"field":"status","before":"active","after":null},{"field":"sessions","before":2,"after":null},{"field":"saved_profile","before":true,"after":null}]'),
+ ('i', 'admin', 'Old Admin', 'old-admin@example.test', 'browser', 'talkgroup', '1/1001', 'EX 1001 DISP N', 'changed',
+  '[{"field":"name","before":"A","after":"B"}]')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool.Exec(ctx, up); err != nil {
+		t.Fatalf("00036's Up: %v", err)
+	}
+	rows, err := st.Pool.Query(ctx, `SELECT kind, action, label, admin_name, admin_email, changes::text FROM audit_log ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct{ kind, action, label, name, email, changes string }
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.kind, &x.action, &x.label, &x.name, &x.email, &x.changes)
+	})
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	want := []row{
+		{"account", "changed", "", "Old Admin", "old-admin@example.test", `[{"after": "admin", "field": "role", "before": "listener"}]`},
+		{"account", "deleted", "deleted user", "Old Admin", "old-admin@example.test",
+			`[{"after": null, "field": "role", "before": "admin"}, {"after": null, "field": "status", "before": "active"}, {"after": null, "field": "sessions", "before": 2}, {"after": null, "field": "saved_profile", "before": true}]`},
+		{"talkgroup", "changed", "EX 1001 DISP N", "Old Admin", "old-admin@example.test", `[{"after": "B", "field": "name", "before": "A"}]`},
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d:\n got %+v\nwant %+v", i, got[i], want[i])
+		}
+	}
+	// The table still refuses changes afterwards.
+	if _, err := st.Pool.Exec(ctx, `UPDATE audit_log SET label = 'rewritten'`); err == nil {
+		t.Error("UPDATE went through after 00036")
+	}
+	es, err := st.AuditEntries(ctx, store.AuditFilter{Kind: store.AuditAccount, Limit: 10})
+	if err != nil || len(es) != 2 || es[0].Label != store.DeletedUser || es[1].Label != store.DeletedUser {
+		t.Errorf("read: %+v, %v", es, err)
 	}
 }

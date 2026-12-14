@@ -109,13 +109,9 @@ func (s *Store) EndAccountListenerSessions(ctx context.Context, by Actor, issuer
 		if n, err = endSessions(ctx, q, issuer, subject); err != nil || n == 0 {
 			return err
 		}
-		label := ""
-		if r, err := q.GetAccount(ctx, db.GetAccountParams{Issuer: issuer, Subject: subject}); err == nil {
-			label = account(r).label()
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		return au.Record(Change{Kind: AuditAccount, Thing: subject, Label: label,
+		// No label: the entry is named by the account as it is when read
+		// (ADR 0080).
+		return au.Record(Change{Kind: AuditAccount, Thing: subject,
 			Before: map[string]int64{"sessions": n}, After: map[string]int64{"sessions": 0}})
 	})
 	if errors.Is(err, ErrNoActor) {

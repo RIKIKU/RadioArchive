@@ -129,11 +129,16 @@ FROM (VALUES
   (6, 'http://fixture.example.test', 'fixture-admin', 'Fixture Admin', 'fixture-admin@example.test', 'browser',
    'recorder', 'Bench', 'Bench', 'changed', '[{"field":"quiet_after_minutes","before":null,"after":1}]'),
   (5, 'http://fixture.example.test', 'fixture-second-admin', 'Second Admin', 'second-admin@example.test', 'browser',
-   'account', 'fixture-listener', 'Fixture Listener', 'changed', '[{"field":"sessions","before":2,"after":0}]'),
+   'account', 'fixture-listener', '', 'changed', '[{"field":"sessions","before":2,"after":0}]'),
   (4, 'http://fixture.example.test', 'fixture-admin', 'Fixture Admin', 'fixture-admin@example.test', 'browser',
    'talkgroup', '1/1001', 'EX 1001 DISP N', 'changed', '[{"field":"label","before":"DISP","after":"DISP N"}]')
 ) AS h (d, i, s, n, e, v, k, th, l, a, c)
-WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE subject = 'fixture-second-admin')`
+WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE subject = 'fixture-second-admin');
+-- An account entry holds no name: it's read from the account (ADR 0080),
+-- so the fixture's issuer has the listener's account too.
+INSERT INTO accounts (issuer, subject, name, email, first_signed_in_at, last_signed_in_at)
+VALUES ('http://fixture.example.test', 'fixture-listener', 'Fixture Listener', 'fixture-listener@example.test', now(), now())
+ON CONFLICT DO NOTHING`
 
 // attach is the recorder's attachment: its `ex` is system EX.
 const attach = `

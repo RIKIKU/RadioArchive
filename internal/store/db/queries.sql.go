@@ -349,6 +349,54 @@ func (q *Queries) AttachedSystem(ctx context.Context, arg AttachedSystemParams) 
 	return i, err
 }
 
+const auditAccountNames = `-- name: AuditAccountNames :many
+SELECT a.issuer, a.subject, a.name, a.email
+FROM accounts a
+WHERE (a.issuer, a.subject) IN (SELECT unnest($1::text[]), unnest($2::text[]))
+`
+
+type AuditAccountNamesParams struct {
+	Issuers  []string
+	Subjects []string
+}
+
+type AuditAccountNamesRow struct {
+	Issuer  string
+	Subject string
+	Name    string
+	Email   string
+}
+
+// The accounts an account entry is about, by the entry's issuer and its
+// thing (the account's subject): their name and email now. An entry never
+// holds the name or email of the account it's about; it's named as it is
+// now, and an account deleted since has no row here (security review,
+// 2026-12-14; ADR 0080).
+func (q *Queries) AuditAccountNames(ctx context.Context, arg AuditAccountNamesParams) ([]AuditAccountNamesRow, error) {
+	rows, err := q.db.Query(ctx, auditAccountNames, arg.Issuers, arg.Subjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditAccountNamesRow
+	for rows.Next() {
+		var i AuditAccountNamesRow
+		if err := rows.Scan(
+			&i.Issuer,
+			&i.Subject,
+			&i.Name,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const auditLogSize = `-- name: AuditLogSize :one
 SELECT count(*) AS entries, min(at)::timestamptz AS oldest FROM audit_log
 `
@@ -3626,6 +3674,26 @@ func (q *Queries) LockAliasRequest(ctx context.Context, id int64) (LockAliasRequ
 		&i.RequesterSubject,
 	)
 	return i, err
+}
+
+const lockAliasRequester = `-- name: LockAliasRequester :exec
+SELECT pg_advisory_xact_lock(133, hashtext($1::text || ' ' || $2::text))
+`
+
+type LockAliasRequesterParams struct {
+	Issuer  string
+	Subject string
+}
+
+// One submission per person at a time, so counting their waiting requests
+// and adding one can't let two at once past R133's 20 (security review,
+// 2026-12-14; ADR 0077). The unit's audit lock serialises only one radio's
+// requests. The two-key form's namespace 133 is no other lock's: the audit
+// lock's is 112 and the import's 115, and the one-key locks (the first
+// admin's, retention's) are a separate space.
+func (q *Queries) LockAliasRequester(ctx context.Context, arg LockAliasRequesterParams) error {
+	_, err := q.db.Exec(ctx, lockAliasRequester, arg.Issuer, arg.Subject)
+	return err
 }
 
 const lockAuditThing = `-- name: LockAuditThing :exec

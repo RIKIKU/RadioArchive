@@ -279,13 +279,18 @@ func check(ctx context.Context, q *db.Queries, in RequestInput) (checked, error)
 // radio as it is now, and against by's other requests: one waiting per
 // radio, MaxWaitingRequests in all (R133). Whether the radio is one
 // listeners may be shown (R32) is the caller's to check first. It returns
-// the request's ID.
+// the request's ID. by's submissions run one at a time (their advisory
+// lock, taken first), so two at once for different radios can't both pass
+// the count (security review, 2026-12-14).
 func (s *Store) SubmitAliasRequest(ctx context.Context, by Person, in RequestInput) (int64, error) {
 	if by.Subject == "" || in.SystemID <= 0 || in.Unit <= 0 {
 		return 0, refuse(RefusedNotFound, "unit_not_found", "There's no such unit.")
 	}
 	var id int64
 	err := s.inTx(ctx, func(q *db.Queries) error {
+		if err := q.LockAliasRequester(ctx, db.LockAliasRequesterParams{Issuer: by.Issuer, Subject: by.Subject}); err != nil {
+			return err
+		}
 		c, err := check(ctx, q, in)
 		if err != nil {
 			return err

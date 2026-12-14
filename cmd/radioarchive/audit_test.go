@@ -310,7 +310,7 @@ var auditProbes = []auditProbe{
 		refused: func(w *auditWorld) (int, string) { return w.do("PATCH", "/accounts/3", `{"status":"active"}`) }}, // already so
 	{pattern: "DELETE /api/v1/admin/accounts/{subject}",
 		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/accounts/3", "") },
-		want:    auditWant{"account", "3", "deleted", "email", `"third@example.test"`, `null`},
+		want:    auditWant{"account", "3", "deleted", "role", `"listener"`, `null`},              // never its name or email (ADR 0080)
 		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/accounts/1", "") }}, // own account
 	{pattern: "DELETE /api/v1/admin/systems/{system}",
 		change: func(w *auditWorld) (int, string) {

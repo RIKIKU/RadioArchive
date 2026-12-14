@@ -1138,6 +1138,16 @@ WHERE (sqlc.narg(subject)::text IS NULL OR subject = sqlc.narg(subject)::text)
 ORDER BY at, id
 LIMIT sqlc.arg(page_size);
 
+-- name: AuditAccountNames :many
+-- The accounts an account entry is about, by the entry's issuer and its
+-- thing (the account's subject): their name and email now. An entry never
+-- holds the name or email of the account it's about; it's named as it is
+-- now, and an account deleted since has no row here (security review,
+-- 2026-12-14; ADR 0080).
+SELECT a.issuer, a.subject, a.name, a.email
+FROM accounts a
+WHERE (a.issuer, a.subject) IN (SELECT unnest(sqlc.arg(issuers)::text[]), unnest(sqlc.arg(subjects)::text[]));
+
 -- name: ListAuditAdmins :many
 -- Everyone with an entry, by the name and email of their latest, for the
 -- Audit log page's "who" filter (ADR 0032). The system's prune is one.
@@ -1282,6 +1292,15 @@ WHERE id = sqlc.arg(id) AND status = 'waiting';
 
 -- name: CountWaitingAliasRequests :one
 SELECT count(*) FROM alias_requests WHERE status = 'waiting';
+
+-- name: LockAliasRequester :exec
+-- One submission per person at a time, so counting their waiting requests
+-- and adding one can't let two at once past R133's 20 (security review,
+-- 2026-12-14; ADR 0077). The unit's audit lock serialises only one radio's
+-- requests. The two-key form's namespace 133 is no other lock's: the audit
+-- lock's is 112 and the import's 115, and the one-key locks (the first
+-- admin's, retention's) are a separate space.
+SELECT pg_advisory_xact_lock(133, hashtext(sqlc.arg(issuer)::text || ' ' || sqlc.arg(subject)::text));
 
 -- name: CountWaitingAliasRequestsBy :one
 SELECT count(*) FROM alias_requests

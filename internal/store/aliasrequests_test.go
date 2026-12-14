@@ -436,3 +436,74 @@ func TestIntegrationAliasRequestReviewedOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegrationAliasRequestQuotaAtOnce (R133; security review,
+// 2026-12-14): one person's submissions for different radios at once can't
+// pass 20 waiting between them. With 17 waiting, of 12 at once exactly 3
+// are made and the others refused as too many; another person's aren't
+// held back by them.
+func TestIntegrationAliasRequestQuotaAtOnce(t *testing.T) {
+	ctx := context.Background()
+	st := requestsStore(t)
+	b := listener(t, st, "b")
+	c := listener(t, st, "c")
+	for u := int64(6000); u < 6017; u++ {
+		submit(t, st, b, store.RequestAdd, u, fmt.Sprintf("Radio %d", u), "")
+	}
+	for round := 0; round < 3; round++ {
+		base := int64(7000 + 100*round)
+		var wg sync.WaitGroup
+		errs := make([]error, 12)
+		start := make(chan struct{})
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, errs[i] = st.SubmitAliasRequest(ctx, b, store.RequestInput{Kind: store.RequestAdd, SystemID: exID,
+					Unit: base + int64(i), Alias: "Radio"})
+			}()
+		}
+		var cErr error
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, cErr = st.SubmitAliasRequest(ctx, c, store.RequestInput{Kind: store.RequestAdd, SystemID: exID, Unit: base + 50, Alias: "Radio"})
+		}()
+		close(start)
+		wg.Wait()
+		made := 0
+		for _, err := range errs {
+			if err == nil {
+				made++
+			} else {
+				wantRefused(t, "one past 20", err, "too_many_requests")
+			}
+		}
+		if made != 3 {
+			t.Errorf("round %d: %d made, want 3 (%v)", round, made, errs)
+		}
+		if cErr != nil {
+			t.Errorf("round %d: C's request: %v", round, cErr)
+		}
+		var n int
+		if err := st.Pool.QueryRow(ctx, `SELECT count(*) FROM alias_requests WHERE status = 'waiting' AND requester_subject = 'b'`).Scan(&n); err != nil || n != store.MaxWaitingRequests {
+			t.Fatalf("round %d: %d waiting, %v; want %d", round, n, err, store.MaxWaitingRequests)
+		}
+		// Withdraw three, so the next round races for them again.
+		rs, err := st.MyAliasRequests(ctx, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := 3
+		for _, r := range rs {
+			if r.Status == store.RequestWaiting && left > 0 {
+				if err := st.WithdrawAliasRequest(ctx, b, r.ID); err != nil {
+					t.Fatal(err)
+				}
+				left--
+			}
+		}
+	}
+}

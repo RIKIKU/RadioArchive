@@ -181,13 +181,13 @@ test("Settings: the audit log's period, a problem under its field, and asking be
 	const days = page.getByRole('textbox', { name: 'Keep audit log entries (days) required' });
 	await expect(days).toHaveValue('730');
 	await expect(days).toHaveAttribute('required', '');
-	await expect(page.locator('#audit-days-hint')).toContainText(/From 30 to 3,650 days; 730 by default\..*The log holds [\d,]+ entr(y|ies), the oldest from /);
+	await expect(page.locator('#audit-days-hint')).toContainText(/From 30 to 730 days; 730 by default\..*The log holds [\d,]+ entr(y|ies), the oldest from /);
 	const save = page.getByRole('button', { name: "Save the audit log's retention" });
 	await days.fill('29');
 	await save.click();
 	await expect(days).toHaveAttribute('aria-invalid', 'true');
 	await expect(days).toBeFocused();
-	await expect(page.locator('#audit-days-error')).toHaveText('Enter whole days from 30 to 3,650.');
+	await expect(page.locator('#audit-days-error')).toHaveText('Enter whole days from 30 to 730.');
 	await days.fill('730');
 	await save.click();
 	await expect(page.locator('p.audit-status')).toHaveText('Nothing to change: audit log entries are kept for 730 days.');
