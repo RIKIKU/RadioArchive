@@ -21,11 +21,18 @@ const looks = ['harbour', 'console'] as const;
 const themes = ['light', 'dark'] as const;
 const widths = [375, 1280] as const;
 
-// A client of each test's own, apart for each browser: an IPv6 /64.
-// It starts from the clock, since a retried test's new worker starts the
-// count again, and a client of a minute ago may still be used up.
-let made = Math.floor(Date.now() / 1000) % 9000;
-const client = () => `2001:db8:${(test.info().project.name.charCodeAt(0) % 64) + 1}:${++made}::1`;
+// A client of each test's own, apart for each browser: an IPv6 /64 in an
+// address block (a /48) of its own, so a block's share of the radio's
+// places (R70, amended 2026-12-14) never refuses a test's sockets. The
+// block's third group holds the browser in its top 6 bits and the count in
+// the other 10. The count starts from the clock, since a retried test's new
+// worker starts it again, and a client of a minute ago may still be used up.
+let made = Math.floor(Date.now() / 1000) % 1024;
+const client = () => {
+	const browser = (test.info().project.name.charCodeAt(0) % 63) + 1;
+	made = (made + 1) % 1024;
+	return `2001:db8:${((browser << 10) | made).toString(16)}:1::1`;
+};
 
 /** A browser context whose requests count as from, in a look and theme. */
 async function contextAs(browser: Browser, baseURL: string, from: string | undefined, look = 'harbour', theme = 'light'): Promise<BrowserContext> {

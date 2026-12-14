@@ -11,23 +11,26 @@ import (
 // "retries every 30 s"), as Retry-After says.
 const LiveRetry = 30 * time.Second
 
-// slots counts what each client has open at once, and what's open in all
-// (ADR 0037): listener WebSockets, and zips.
+// slots counts what each client has open at once, what each client's
+// block has open, and what's open in all (ADR 0037): listener WebSockets.
 type slots struct {
 	perClient, total int
 	mu               sync.Mutex
 	by               map[Client]int
+	byBlock          map[Block]int
 	n                int
 }
 
 func newSlots(perClient, total int) *slots {
-	return &slots{perClient: perClient, total: total, by: map[Client]int{}}
+	return &slots{perClient: perClient, total: total, by: map[Client]int{}, byBlock: map[Block]int{}}
 }
 
-// room says whether c may open one more: ok, or which cap is reached.
-// Called with mu held.
+// room says whether c may open one more: ok, or which cap is reached. A
+// block over its share of a busy radio is refused as the radio's cap
+// (R70, amended 2026-12-14). Called with mu held.
 func (s *slots) room(c Client) (clientFull, allFull bool) {
-	return s.by[c] >= s.perClient, s.n >= s.total
+	return s.by[c] >= s.perClient,
+		s.n >= s.total || blockFull(s.byBlock[blockOf(c)], s.n, s.perClient, s.total)
 }
 
 // take opens one for c if there's room, returning how to close it.
@@ -37,7 +40,9 @@ func (s *slots) take(c Client) (release func(), clientFull, allFull bool) {
 	if clientFull, allFull = s.room(c); clientFull || allFull {
 		return nil, clientFull, allFull
 	}
+	b := blockOf(c)
 	s.by[c]++
+	s.byBlock[b]++
 	s.n++
 	var once sync.Once
 	return func() {
@@ -47,6 +52,9 @@ func (s *slots) take(c Client) (release func(), clientFull, allFull bool) {
 			s.n--
 			if s.by[c]--; s.by[c] <= 0 {
 				delete(s.by, c)
+			}
+			if s.byBlock[b]--; s.byBlock[b] <= 0 {
+				delete(s.byBlock, b)
 			}
 		})
 	}, false, false
@@ -79,8 +87,9 @@ func (l *Limits) liveRefusal(clientFull bool) Refusal {
 }
 
 // Live opens a listener socket for c (R71), returning how to close it, or
-// the refusal when c has its cap open or the radio has its total. A
-// refusal is counted in Hits. Existing sockets are never closed by it.
+// the refusal when c has its cap open, or the radio has its total or keeps
+// the rest for other blocks (R70, amended 2026-12-14). A refusal is
+// counted in Hits. Existing sockets are never closed by it.
 func (l *Limits) Live(c Client) (release func(), f Refusal, ok bool) {
 	release, clientFull, allFull := l.live.take(c)
 	if clientFull || allFull {

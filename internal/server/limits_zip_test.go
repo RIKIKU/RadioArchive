@@ -97,8 +97,9 @@ func TestIntegrationA20Zips(t *testing.T) {
 	}
 	start("192.0.2.40:10", "Authorization", "Bearer admin-2")
 
-	// 4 more from 2 other clients: 6 counted in all.
-	for _, addr := range []string{"198.51.100.41:1", "198.51.100.41:2", "198.51.100.42:1", "198.51.100.42:2"} {
+	// 4 more from 2 other clients, in blocks of their own (R70, amended
+	// 2026-12-14): 6 counted in all.
+	for _, addr := range []string{"198.51.100.41:1", "198.51.100.41:2", "198.51.101.42:1", "198.51.101.42:2"} {
 		start(addr)
 	}
 	time.Sleep(500 * time.Millisecond)

@@ -52,8 +52,8 @@ func TestZipCaps(t *testing.T) {
 	l.ZipAnyway("192.0.2.1").Done()
 	start("198.51.100.1", "240000000", 0) // 2 minutes left
 	start("198.51.100.1", "", 0)
-	start("198.51.100.2", "300000000", 0)
-	start("198.51.100.2", "", 0)
+	start("198.51.101.2", "300000000", 0)
+	start("198.51.101.2", "", 0)
 	if n := l.ZipsOpen(); n != 6 {
 		t.Fatalf("%d open", n)
 	}

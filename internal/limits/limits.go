@@ -123,7 +123,8 @@ func ParseTrustedProxy(s string) (netip.Addr, error) {
 }
 
 // Client is who a limit counts: one IPv4 address, or one IPv6 /64 (R70),
-// in text form. It's a key in memory only; it's never logged or stored.
+// in text form. The live sockets and zips are also counted by the client's
+// Block. It's a key in memory only; it's never logged or stored.
 type Client string
 
 // unknownClient is a request whose address can't be read (a Unix socket,
@@ -158,6 +159,46 @@ func clientOf(a netip.Addr) Client {
 		return unknownClient
 	}
 	return Client(p.String())
+}
+
+// Block is the address block a client is in: its IPv4 /24, or its IPv6
+// /48, in text form (R70, amended 2026-12-14). One home, office or tunnel
+// is usually one block however many clients it has, so a block's share of
+// the radio's live sockets and zips is capped (blockFull). Like a Client,
+// it's a key in memory only.
+type Block string
+
+// blockOf is the block a client is in. The unknown client is a block of
+// its own.
+func blockOf(c Client) Block {
+	if a, err := netip.ParseAddr(string(c)); err == nil && a.Is4() {
+		p, _ := a.Prefix(24)
+		return Block(p.String())
+	}
+	if p, err := netip.ParsePrefix(string(c)); err == nil && p.Addr().Is6() {
+		b, _ := p.Addr().Prefix(48)
+		return Block(b.String())
+	}
+	return Block(c)
+}
+
+// blockShare is the most one block may hold once the radio is busy: a
+// quarter of the total, rounded up, and never less than one client's cap
+// (R70, amended 2026-12-14). A deployment that raises a cap raises this
+// with it.
+func blockShare(perClient, total int) int {
+	return max(perClient, (total+3)/4)
+}
+
+// blockFull says whether a block holding held of open places, with total
+// in all, may not take another. While more than half the places are free
+// any block may take one; after that, the free half is kept for blocks
+// holding less than their share. So one block never holds more than half
+// the total, rounded up (or its share, if that's more), and the rest stays
+// for everyone else.
+func blockFull(held, open, perClient, total int) bool {
+	busy := open >= total-total/2
+	return busy && held >= blockShare(perClient, total)
 }
 
 // hostAddr is the address in a host:port, or a bare address, unmapped.
@@ -273,7 +314,11 @@ type Limits struct {
 	live     *slots
 	zips     zips
 	zipPace  *pace // all zips together
-	now      func() time.Time
+	// zipMinSpeed and zipGrace are a counted zip's allowance for waiting
+	// on its listener: ZipMinSpeed and ZipGrace, but for tests.
+	zipMinSpeed int64
+	zipGrace    time.Duration
+	now         func() time.Time
 	// hits counts refusals per kind, for M6's metrics (R90).
 	hits [Zip + 1]atomic.Int64
 }
@@ -288,6 +333,13 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithZipAllowance sets a counted zip's allowance for waiting on its
+// listener: it starts at grace and earns time back at bytesPerSec (see
+// ZipMinSpeed).
+func WithZipAllowance(bytesPerSec int64, grace time.Duration) Option {
+	return func(l *Limits) { l.zipMinSpeed, l.zipGrace = bytesPerSec, grace }
+}
+
 // New returns the limits cfg sets, with every count at nothing.
 func New(cfg Config, opts ...Option) (*Limits, error) {
 	if cfg.Requests < 1 || cfg.Playback < 1 || cfg.LivePerClient < 1 || cfg.LiveTotal < 1 ||
@@ -295,12 +347,13 @@ func New(cfg Config, opts ...Option) (*Limits, error) {
 		return nil, errors.New("limits: every limit must be above 0")
 	}
 	l := &Limits{cfg: cfg,
-		requests: newWindow(cfg.Requests, time.Minute),
-		playback: newWindow(cfg.Playback, time.Minute),
-		live:     newSlots(cfg.LivePerClient, cfg.LiveTotal),
-		zips:     zips{by: map[Client][]*Download{}},
-		zipPace:  newPace(cfg.ZipSpeedTotal),
-		now:      time.Now}
+		requests:    newWindow(cfg.Requests, time.Minute),
+		playback:    newWindow(cfg.Playback, time.Minute),
+		live:        newSlots(cfg.LivePerClient, cfg.LiveTotal),
+		zips:        zips{by: map[Client][]*Download{}, byBlock: map[Block]int{}},
+		zipPace:     newPace(cfg.ZipSpeedTotal),
+		zipMinSpeed: ZipMinSpeed, zipGrace: ZipGrace,
+		now: time.Now}
 	for _, o := range opts {
 		o(l)
 	}

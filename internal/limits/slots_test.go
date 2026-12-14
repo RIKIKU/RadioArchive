@@ -39,9 +39,9 @@ func TestLive(t *testing.T) {
 		t.Error("a second closing made more room")
 	}
 
-	// 46 more, from 12 clients: 50 in all.
+	// 46 more, from 12 clients in blocks of their own: 50 in all.
 	for i := range 46 {
-		if _, f, ok := l.Live(Client(fmt.Sprintf("198.51.100.%d", i/4))); !ok {
+		if _, f, ok := l.Live(Client(fmt.Sprintf("198.51.%d.1", 100+i/4))); !ok {
 			t.Fatalf("socket %d: %+v", i+5, f)
 		}
 	}

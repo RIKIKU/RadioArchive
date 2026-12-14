@@ -24,6 +24,21 @@ const zipUnknownWait = time.Minute
 // MB is a megabyte, as the speed settings count them: a million bytes.
 const MB = 1_000_000
 
+// A counted zip whose listener reads slower than ZipMinSpeed loses its
+// place (R72, amended 2026-12-14). Each zip has an allowance of time to
+// spend waiting on its listener, that is, writing: it starts at ZipGrace,
+// each write spends the time it took, and each write's bytes earn back
+// their time at ZipMinSpeed, never past ZipGrace. A write that would run
+// past what's left fails at its deadline, the handler returns, and the
+// place is free; the browser's download manager can resume, which is a
+// new zip. Time spent waiting for the speed limits isn't counted, so a zip
+// slowed by the server never runs out, and the cap on what's earned means
+// a fast start can't buy a long stall later.
+const (
+	ZipMinSpeed = 64_000 // bytes a second: half a megabit
+	ZipGrace    = time.Minute
+)
+
 // pace is one speed limit (GCRA): each write reserves its bytes' time at
 // perSec, after the reservations before it, and waits for its turn,
 // letting a write through early by up to burst.
@@ -61,17 +76,21 @@ type Download struct {
 	once    sync.Once
 }
 
-// zips counts the zips being sent, by client and in all.
+// zips counts the zips being sent, by client, by block and in all.
 type zips struct {
-	mu  sync.Mutex
-	by  map[Client][]*Download
-	all []*Download
+	mu      sync.Mutex
+	by      map[Client][]*Download
+	byBlock map[Block]int
+	all     []*Download
 }
 
 // zipRoom says whether c may start one more: ok, or which cap is reached.
-// Called with mu held.
+// A block over its share of busy zips is refused as the radio's cap (R70,
+// amended 2026-12-14). Called with mu held.
 func (l *Limits) zipRoom(c Client) (clientFull, allFull bool) {
-	return len(l.zips.by[c]) >= l.cfg.ZipsPerClient, len(l.zips.all) >= l.cfg.ZipsTotal
+	open := len(l.zips.all)
+	return len(l.zips.by[c]) >= l.cfg.ZipsPerClient,
+		open >= l.cfg.ZipsTotal || blockFull(l.zips.byBlock[blockOf(c)], open, l.cfg.ZipsPerClient, l.cfg.ZipsTotal)
 }
 
 // zipRefusal is a zip refused (R72, R73): 429 at the client's cap, 503 at
@@ -117,12 +136,14 @@ func (l *Limits) Zip(c Client) (*Download, Refusal, bool) {
 	}
 	z := &Download{l: l, c: c, counted: true, own: newPace(l.cfg.ZipSpeed)}
 	l.zips.by[c] = append(l.zips.by[c], z)
+	l.zips.byBlock[blockOf(c)]++
 	l.zips.all = append(l.zips.all, z)
 	return z, Refusal{}, true
 }
 
 // ZipAnyway starts a zip that isn't counted, for an admin let in over a
-// cap (R70). It's paced as every zip is.
+// cap (R70). It's paced as every zip is, but holds no place, so a slow
+// reader doesn't lose it.
 func (l *Limits) ZipAnyway(c Client) *Download {
 	return &Download{l: l, c: c, own: newPace(l.cfg.ZipSpeed)}
 }
@@ -155,21 +176,38 @@ func (z *Download) Done() {
 		if l.zips.by[z.c] = without(l.zips.by[z.c], z); len(l.zips.by[z.c]) == 0 {
 			delete(l.zips.by, z.c)
 		}
+		b := blockOf(z.c)
+		if l.zips.byBlock[b]--; l.zips.byBlock[b] <= 0 {
+			delete(l.zips.byBlock, b)
+		}
 		l.zips.all = without(l.zips.all, z)
 	})
 }
 
 // Writer is w, writing the zip's answer at most at the per-zip speed and,
 // with every other zip, at most at the total (R72). A write waits its
-// turn, and gives up when ctx ends (the listener has gone).
+// turn, and gives up when ctx ends (the listener has gone). A counted
+// zip's writes also have deadlines, so a listener reading slower than
+// ZipMinSpeed loses its place.
 func (z *Download) Writer(ctx context.Context, w http.ResponseWriter) http.ResponseWriter {
-	return &pacedWriter{ResponseWriter: w, z: z, ctx: ctx}
+	p := &pacedWriter{ResponseWriter: w, z: z, ctx: ctx, allowance: z.l.zipGrace}
+	if z.counted {
+		p.rc = http.NewResponseController(w)
+	}
+	return p
 }
 
 type pacedWriter struct {
 	http.ResponseWriter
 	z   *Download
 	ctx context.Context
+	// allowance is the time left to spend waiting on the listener: never
+	// more than zipGrace (see ZipMinSpeed).
+	allowance time.Duration
+	// rc sets the connection's write deadlines, for a counted zip only.
+	// net/http clears them after each request, so the connection's next
+	// request doesn't inherit one.
+	rc *http.ResponseController
 }
 
 // Unwrap lets http.ResponseController reach the connection.
@@ -197,7 +235,16 @@ func (p *pacedWriter) Write(b []byte) (int, error) {
 			case <-t.C:
 			}
 		}
+		start := time.Now()
+		if rc := p.rc; rc != nil {
+			// These bytes earn their time at the minimum speed, up to the
+			// grace, and the write may take what's left.
+			earned := time.Duration(float64(n) / float64(p.z.l.zipMinSpeed) * float64(time.Second))
+			p.allowance = min(p.z.l.zipGrace, p.allowance+earned)
+			_ = rc.SetWriteDeadline(start.Add(p.allowance))
+		}
 		m, err := p.ResponseWriter.Write(b[:n])
+		p.allowance -= time.Since(start)
 		written += m
 		p.z.sent.Add(int64(m))
 		if err != nil {

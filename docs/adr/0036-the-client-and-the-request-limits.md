@@ -45,7 +45,7 @@ R70 exempts signed-in admins and the module. Public handlers still see no cookie
 ## Considered options
 
 - **Exempting by reading every request's session first.** That costs a database read on every signed-in listener's request, for nothing in almost every case.
-- **The client's whole IPv6 /56 or /48.** R70 says /64, the usual size of one home or phone network.
+- **The client's whole IPv6 /56 or /48.** R70 says /64, the usual size of one home or phone network. The live sockets and zips are now also counted by a coarser **address block**, an IPv4 /24 or IPv6 /48, but only for a block's share of the radio's places (ADR 0037 and ADR 0038, amended 2026-12-14). The client stays a /64.
 - **A `limit` field in the body** beside `error`. The code already names the limit, and R78 asks only for a stable code and a message.
 - **Configuring which routes count** as requests. The routes are the SPEC's (R73). A deployment tunes the numbers, not the list.
 
