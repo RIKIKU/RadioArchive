@@ -135,6 +135,8 @@ test('deleting asks, naming what goes; the account, its sessions and its sign-in
 	await expect(ask).toContainText(sam.email);
 	await expect(ask).toContainText('saved settings');
 	await expect(ask).toContainText("can't be undone");
+	// Standalone, deleting reaches Authentik, and the question says so.
+	await expect(ask).toContainText('their user in Authentik');
 	await ask.getByRole('button', { name: `Delete ${sam.name}'s account` }).click();
 	await expect(page.getByText(`Deleted ${sam.name}'s account.`)).toBeVisible();
 	await expect(row(page, sam.name)).toHaveCount(0);

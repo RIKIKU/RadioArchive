@@ -340,6 +340,7 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 	sc.silent = ops.combined.PagerArchiveURL != ""
 	sc.pagerArchiveOnly = ops.combined.PagerArchiveURL != ""
 	sc.passkeys = ops.combined.PagerArchiveURL != ""
+	sc.deleteAuthentikUsers = ops.combined.PagerArchiveURL == ""
 	acc, err := sc.service(g, st, log)
 	if err != nil {
 		return nil, nil, nil, err

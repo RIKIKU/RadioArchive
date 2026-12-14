@@ -6,6 +6,8 @@ status: accepted (2026-11-30, by the implementer; protocol and design choices ar
 
 Date: 2026-11-30
 
+> **Amended 2026-12-14 after a security review.** "ADR 0033 stands as it is" below took for granted that its deletion was already off beside PagerArchive; it wasn't. With `PAGERARCHIVE_URL` and `AUTHENTIK_API_TOKEN` both set, a radio admin's **Delete account** deleted the person's user in PagerArchive's Authentik. Now deleting beside PagerArchive never reaches Authentik, and the radio's blueprint gives its accounts service account no permission to delete users there ([ADR 0033](0033-disabling-enabling-and-deleting-accounts.md)'s amendment). Disabling in either app still disables in both (R107).
+
 M7 puts RadioArchive beside PagerArchive (R102-R107). [Issue #128](https://github.com/RIKIKU/RadioArchive/issues/128) left three questions open: how the radio knows a PagerArchive user, what `email_proven` holds, and how a sign-out or a deactivation in one app reaches the other. PagerArchive's coordinator settled PagerArchive's side on 2026-11-30, and all ten items of [PagerArchive#106](https://github.com/RIKIKU/PagerArchive/issues/106) are released (v1.21.0-v1.28.0). This ADR records the radio's side to match. It amends R103, R105, R106 and R107. [ADR 0033](0033-disabling-enabling-and-deleting-accounts.md) (disabling) and [ADR 0056](0056-the-app-switcher-and-the-shared-look.md) (switcher and look) stand as they are.
 
 ## Summary

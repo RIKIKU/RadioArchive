@@ -54,7 +54,10 @@ go run ./testing/webfixture "postgres://radioarchive:$POSTGRES_PASSWORD@127.0.0.
 
 # The accounts service account (ADR 0033): the blueprint made it, with the
 # stack's AUTHENTIK_API_TOKEN as its key, a service account in no superuser
-# group; the API's old account, group, role and token stay removed.
+# group; the API's old account, group, role and token stay removed. Its
+# group has two roles (amended 2026-12-14): viewing and changing users, and,
+# this being the radio's own Authentik, deleting them; the earlier single
+# role is gone.
 wait_for 120 "the accounts service account's token" \
 	curl -fsS -H "Authorization: Bearer $AUTHENTIK_API_TOKEN" "$AUTHENTIK_URL/api/v3/core/users/?username=radioarchive-accounts"
 docker compose exec -T authentik-server ak shell -c "
@@ -62,7 +65,11 @@ from authentik.core.models import Group, Token, User
 from authentik.rbac.models import Role
 u = User.objects.get(username='radioarchive-accounts')
 assert u.type == 'service_account' and not u.is_superuser, 'the accounts service account'
-assert sorted(p.permission.codename for p in Role.objects.get(name='RadioArchive accounts').rolemodelpermission_set.all()) == ['change_user', 'delete_user', 'view_user'], 'the role'
+perms = lambda name: sorted(p.permission.codename for p in Role.objects.get(name=name).rolemodelpermission_set.all())
+assert perms('RadioArchive switches users') == ['change_user', 'view_user'], 'the switching role'
+assert perms('RadioArchive deletes users') == ['delete_user'], 'the deleting role'
+assert sorted(r.name for r in Group.objects.get(name='RadioArchive accounts').roles.all()) == ['RadioArchive deletes users', 'RadioArchive switches users'], 'the group'
+assert not Role.objects.filter(name='RadioArchive accounts').exists(), 'the earlier single role'
 assert not User.objects.filter(username='radioarchive-api').exists(), 'the old user'
 assert not Group.objects.filter(name='RadioArchive API').exists(), 'the old group'
 assert not Role.objects.filter(name='RadioArchive API').exists(), 'the old role'

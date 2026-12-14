@@ -304,3 +304,9 @@ func (s *Service) moduleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, ModuleSettings{Issuer: s.cfg.Module.Issuer, ClientID: s.cfg.Module.ClientID, Scope: ModuleScope})
 }
+
+// DeletesAuthentikUsers says whether Delete deletes the Authentik user
+// too: in the standalone deployment, not in the combined deployment, whose
+// Authentik is shared with PagerArchive (ADR 0033, amended 2026-12-14).
+// The Accounts page's question says which.
+func (s *Service) DeletesAuthentikUsers() bool { return s.cfg.DeleteAuthentikUsers }

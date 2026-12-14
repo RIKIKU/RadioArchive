@@ -46,8 +46,9 @@ off with the accounts service account's token, `AUTHENTIK_API_TOKEN` in
 `.env` (the blueprint makes the account, `radioarchive-accounts`, with that
 key). If Authentik can't be reached, the radio's change stands, the admin is
 told, and doing it again tries Authentik again. Deleting removes the
-account, its saved settings and its sessions, and its Authentik user. A
-development `.env` from before this needs the line once:
+account, its saved settings and its sessions, and, standalone, its Authentik
+user; beside PagerArchive the shared Authentik user stays (ADR 0033, amended
+2026-12-14). A development `.env` from before this needs the line once:
 `echo "AUTHENTIK_API_TOKEN=$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n')" >> .env`.
 
 Every admin change is in the audit log, with who made it, how (browser,
