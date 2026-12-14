@@ -120,6 +120,9 @@ echo "+ docker compose exec api radioarchive recorder add $recorder   (key print
 cd "$work/recorder"
 log cp ../release/recorder-compose.yaml compose.yaml
 sed -e "s#^SERVER_URL=.*#SERVER_URL=http://127.0.0.1:18400#" -e "s#^CLIENT_KEY=.*#CLIENT_KEY=$key#" ../release/recorder-env.example >.env
+# The recordings are in $work/media here, not the default /app/media, so the
+# client is told where, as docs/deploy.md says (RECORDINGS_DIR).
+echo "RECORDINGS_DIR=$work/media" >>.env
 chmod 600 .env
 # No radio here: trunk-recorder's place is held by a container that does
 # nothing, on the host's network, where the fake recorder sends to the client.
