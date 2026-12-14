@@ -163,6 +163,10 @@ type AccountRoles interface {
 	// standalone deployment its Authentik user; if Authentik fails,
 	// nothing is deleted.
 	Delete(ctx context.Context, by account.Admin, subject string) (store.Account, error)
+	// DeletesAuthentikUsers says whether Delete deletes the Authentik
+	// user too: standalone yes, beside PagerArchive no (ADR 0033, amended
+	// 2026-12-14).
+	DeletesAuthentikUsers() bool
 }
 
 // WithAccounts serves the accounts: admins promote and demote other

@@ -82,6 +82,9 @@ func TestIntegrationDisableAccount(t *testing.T) {
 	if !isAdmin(t, owner, srv.URL) {
 		t.Fatal("not an admin")
 	}
+	if !deletesAuthentikUsers(t, owner, srv.URL) {
+		t.Error("standalone, /admin/me says deleting leaves the Authentik user")
+	}
 	phone, _ := signInAs(t, p, srv.URL, "2", "listener@example.test", true)
 	laptop, _ := signInAs(t, p, srv.URL, "2", "listener@example.test", true)
 	if code, b := do(laptop, "PUT", "/api/v1/account/profile", `{"v":1,"talkgroups":[],"look":"console"}`); code != http.StatusNoContent {
@@ -269,6 +272,10 @@ func TestIntegrationCombinedDeleteLeavesAuthentik(t *testing.T) {
 	if !isAdmin(t, owner, srv.URL) {
 		t.Fatal("not an admin")
 	}
+	// The Accounts page is told deleting leaves the shared Authentik user.
+	if deletesAuthentikUsers(t, owner, srv.URL) {
+		t.Error("beside PagerArchive, /admin/me says deleting reaches Authentik")
+	}
 	listener, _ := signInAs(t, p, srv.URL, "2", "listener@example.test", true)
 	if code, b := call(t, listener, srv.URL, "PUT", "/api/v1/account/profile", `{"v":1,"talkgroups":[],"look":"console"}`); code != http.StatusNoContent {
 		t.Fatalf("save the profile = %d %s", code, b)
@@ -318,4 +325,17 @@ func TestIntegrationCombinedDeleteLeavesAuthentik(t *testing.T) {
 	if _, body := call(t, again, srv.URL, "GET", "/api/v1/account", ""); strings.Contains(body, `"look":"console"`) {
 		t.Errorf("the deleted profile came back: %s", body)
 	}
+}
+
+// deletesAuthentikUsers is what GET /api/v1/admin/me tells the Accounts
+// page: whether deleting an account deletes its Authentik user too (ADR
+// 0033, amended 2026-12-14).
+func deletesAuthentikUsers(t *testing.T, admin *http.Client, base string) bool {
+	t.Helper()
+	code, body := call(t, admin, base, "GET", "/api/v1/admin/me", "")
+	var me server.Me
+	if code != 200 || json.Unmarshal([]byte(body), &me) != nil || !strings.Contains(body, `"deletes_authentik_users"`) {
+		t.Fatalf("me = %d %s", code, body)
+	}
+	return me.DeletesAuthentikUsers
 }

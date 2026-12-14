@@ -13,7 +13,9 @@
 	//   Authentik again. Enabling mirrors it, and their saved settings are as
 	//   they left them.
 	// - Deleting removes the account, its saved settings and its sessions,
-	//   and its Authentik user; the question (ArchiveUx's Confirm, a dialog
+	//   and, standalone (GET /admin/me's deletes_authentik_users), its
+	//   Authentik user; beside PagerArchive the shared Authentik user stays.
+	//   The question (ArchiveUx's Confirm, a dialog
 	//   on phones) names what goes. If Authentik doesn't take it, nothing is
 	//   deleted.
 	//
@@ -27,6 +29,8 @@
 
 	interface Me {
 		id: string;
+		/** Deleting deletes the Authentik user too: standalone only (ADR 0033, amended 2026-12-14). */
+		deletes_authentik_users?: boolean;
 	}
 	interface Missed extends AdminError {
 		account?: Account;
@@ -37,6 +41,8 @@
 	let access: Access = $state('checking');
 	let accounts: Account[] = $state([]);
 	let me = $state('');
+	/** Whether deleting reaches Authentik (standalone), as /admin/me says; beside PagerArchive it doesn't. */
+	let deletesAuthentik = $state(true);
 	let timeZone = $state('UTC');
 	let query = $state('');
 	let asking: Asking | undefined = $state();
@@ -53,7 +59,10 @@
 		access = a.access;
 		if (a.access !== 'open' || !a.body) return;
 		accounts = a.body;
-		if (m.access === 'open' && m.body) me = m.body.id;
+		if (m.access === 'open' && m.body) {
+			me = m.body.id;
+			deletesAuthentik = m.body.deletes_authentik_users !== false;
+		}
 	}
 
 	onMount(() => {
@@ -214,7 +223,7 @@
 				<p>{name} can't open the admin pages from their next request.</p>
 			{:else}
 				<p>
-					This deletes {name}{a.email && a.email !== name ? ` (${a.email})` : ''} from the radio: their account, their saved settings (listening set, look and download basket) and every session, and their user in Authentik, so they can't sign in. It can't be undone. The audit log keeps who they were.
+					This deletes {name}{a.email && a.email !== name ? ` (${a.email})` : ''} from the radio: their account, their saved settings (listening set, look and download basket) and every session{#if deletesAuthentik}, and their user in Authentik, so they can't sign in{:else}. Their sign-in is shared with PagerArchive and stays: signing in again starts a new, empty account here{/if}. It can't be undone. The audit log keeps who they were.
 				</p>
 			{/if}
 		</Confirm>

@@ -49,6 +49,11 @@ type Me struct {
 	// links to its reception record (ADR 0073). Absent when GRAFANA_URL
 	// isn't set. Only admins are told where it is.
 	Grafana *Grafana `json:"grafana,omitempty"`
+	// DeletesAuthentikUsers: deleting an account deletes its Authentik
+	// user too, so they can't sign in again (the standalone deployment).
+	// False beside PagerArchive, whose shared Authentik user stays, so the
+	// Accounts page's question says so (ADR 0033, amended 2026-12-14).
+	DeletesAuthentikUsers bool `json:"deletes_authentik_users"`
 }
 
 // Grafana is the monitoring stack's Grafana (GRAFANA_URL, ADR 0073): its
@@ -72,6 +77,9 @@ func (a *Admin) me(r *http.Request, _ string) (int, any, error) {
 		return 0, nil, errors.New("me: no admin in the request")
 	}
 	me := Me{ID: adm.Subject, Name: adm.Name, Email: adm.Email, Role: store.RoleAdmin, Via: adm.Via}
+	if a.accs != nil {
+		me.DeletesAuthentikUsers = a.accs.DeletesAuthentikUsers()
+	}
 	if a.grafana.URL != "" {
 		g := a.grafana
 		me.Grafana = &g
