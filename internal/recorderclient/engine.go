@@ -3,6 +3,7 @@ package recorderclient
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -31,6 +32,16 @@ const (
 	copyForget    = time.Minute      // forget a dropped copy this long after its last packet
 	logEvery      = time.Minute      // at most one log line per malformed reason per minute
 	heartbeatTick = 5 * time.Second
+)
+
+// Bounds on what the client tracks, so a flood of datagrams can't take its
+// memory (security review, 2026-12-14). A recorder has a few dozen calls at
+// once at most; the bounds are far above that.
+const (
+	maxCalls   = 512 // calls tracked at once; a new call past this is dropped and counted
+	maxCopies  = 512 // dropped patch copies remembered at once
+	maxPending = 256 // transmissions held for a call before its call_start
+	maxPatched = 64  // patched talkgroups kept for a call
 )
 
 // Encoder is a 20 ms Opus encoder (internal/opus in the real client).
@@ -82,6 +93,8 @@ type call struct {
 	lastPacket time.Time
 	lastAudio  time.Time
 
+	untracked bool // past maxCalls: not in engine.calls (find)
+
 	rate     int // the live PCM's rate, from the call's first audio
 	enc      Encoder
 	lev      *leveler // brings the live audio to the recordings' loudness (ADR 0047)
@@ -108,7 +121,8 @@ type engine struct {
 	up      Uploader
 	newEnc  NewEncoder
 	now     func() time.Time
-	remove  func(string) error // os.Remove; deletes a dropped copy's WAV
+	remove  func(string) error // recordingDirs.remove; deletes a dropped copy's WAV
+	dirs    recordingDirs      // RECORDINGS_DIR: call_end's filename must be inside
 	version string             // this client's, in the heartbeat
 
 	calls   map[rp.Identity]*call
@@ -129,7 +143,7 @@ type engine struct {
 }
 
 func newEngine(log *slog.Logger, m *Metrics, live Live, up Uploader, newEnc NewEncoder, now func() time.Time) *engine {
-	return &engine{log: log, m: m, live: live, up: up, newEnc: newEnc, now: now, remove: os.Remove, version: version.Version,
+	return &engine{log: log, m: m, live: live, up: up, newEnc: newEnc, now: now, remove: recordingDirs(nil).remove, version: version.Version,
 		host: newHostReader(), calls: map[rp.Identity]*call{}, copies: map[rp.Identity]time.Time{}, logged: map[string]time.Time{}}
 }
 
@@ -205,7 +219,9 @@ func (e *engine) track(h rp.Header) (late bool) {
 }
 
 // find returns the call for id, starting to track it if it's new. It
-// returns nil for a patch copy, which is dropped.
+// returns nil for a patch copy, which is dropped. With maxCalls already
+// tracked, a new call is returned untracked: its audio and transmissions
+// are dropped, and its call_end still queues its recording.
 func (e *engine) find(id rp.Identity, talkgroup int32, freq uint32, slot int8, patched []int32) *call {
 	now := e.now()
 	if _, ok := e.copies[id]; ok {
@@ -219,7 +235,9 @@ func (e *engine) find(id rp.Identity, talkgroup int32, freq uint32, slot int8, p
 	c.addPatched(patched)
 	for _, a := range e.calls {
 		if isPatchCopy(a.channel(), c.channel(), now) {
-			e.copies[id] = now
+			if len(e.copies) < maxCopies {
+				e.copies[id] = now
+			}
 			e.m.Inc(MetricPatchCopies)
 			e.log.Info("dropping a patched copy of a call on the same channel",
 				"sys_num", id.SysNum, "call_num", id.CallNum, "talkgroup", talkgroup,
@@ -227,12 +245,20 @@ func (e *engine) find(id rp.Identity, talkgroup int32, freq uint32, slot int8, p
 			return nil
 		}
 	}
+	if len(e.calls) >= maxCalls {
+		e.malformed("too_many_calls", fmt.Sprintf("already tracking %d calls", len(e.calls)))
+		c.untracked = true
+		return c
+	}
 	e.calls[id] = c
 	return c
 }
 
 func (c *call) addPatched(tgs []int32) {
 	for _, tg := range tgs {
+		if len(c.patched) >= maxPatched {
+			return
+		}
 		if tg != c.talkgroup && !slices.Contains(c.patched, tg) {
 			c.patched = append(c.patched, tg)
 		}
@@ -253,7 +279,7 @@ func (e *engine) audio(a *rp.Audio) {
 		return
 	}
 	c := e.find(a.Identity, a.Talkgroup, a.Freq, a.TDMASlot, nil)
-	if c == nil {
+	if c == nil || c.untracked {
 		return
 	}
 	// One encoder per call, at its first audio's rate. A recorder doesn't
@@ -279,7 +305,7 @@ func (e *engine) audio(a *rp.Audio) {
 
 func (e *engine) transmission(t *rp.Transmission) {
 	c := e.find(t.Identity, t.Talkgroup, t.Freq, t.TDMASlot, t.PatchedTalkgroups)
-	if c == nil {
+	if c == nil || c.untracked {
 		return
 	}
 	c.lastPacket = e.now()
@@ -291,7 +317,9 @@ func (e *engine) transmission(t *rp.Transmission) {
 		if c.unit == 0 {
 			c.unit = t.Unit
 		}
-		c.pending = append(c.pending, *t)
+		if len(c.pending) < maxPending {
+			c.pending = append(c.pending, *t)
+		}
 		return
 	}
 	e.sendTransmission(c, *t)
@@ -377,13 +405,16 @@ func (e *engine) finish(c *call) {
 
 // dropCopy ends a patch copy. Its recording is never sent, and its WAV is
 // deleted: the kept call's recording holds the same audio, and there's no
-// reason to keep trunk-recorder's files (owner, issue #31).
+// reason to keep the recorder's files (owner, issue #31). Only a regular
+// file inside the recordings folders is deleted (recordings.go).
 func (e *engine) dropCopy(ce *rp.CallEnd) {
 	delete(e.copies, ce.Identity)
 	if ce.Filename == "" {
 		return
 	}
-	if err := e.remove(ce.Filename); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := e.remove(ce.Filename); errors.Is(err, ErrOutsideRecordings) || errors.Is(err, ErrNotRegular) {
+		e.malformed("filename", err.Error())
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		e.log.Warn("couldn't delete a patch copy's WAV", "file", ce.Filename, "error", err)
 	}
 }
@@ -417,6 +448,13 @@ func (e *engine) callEnd(ce *rp.CallEnd) {
 	for _, t := range ce.Transmissions {
 		meta.Transmissions = append(meta.Transmissions, cp.RecordingTransmission{Unit: t.Unit,
 			OffsetMS: max(0, t.StartTimeMS-ce.StartTimeMS), DurationMS: max(0, t.StopTimeMS-t.StartTimeMS)})
+	}
+	// A filename outside the recordings folders is never queued, so never
+	// read or deleted (recordings.go); the server reports the recording
+	// missing (R19).
+	if err := e.dirs.plausible(ce.Filename); err != nil {
+		e.malformed("filename", fmt.Sprintf("%q: %v", ce.Filename, err))
+		return
 	}
 	e.up.Enqueue(Recording{Meta: meta, WAV: ce.Filename, Queued: e.now()})
 }

@@ -118,6 +118,7 @@ type rig struct {
 	// moved on apart from the client's.
 	srvClock *clock
 	queue    string // the client's queue directory, kept across its restarts
+	media    string // the client's recordings folder (RECORDINGS_DIR)
 
 	serverVersion string
 	addr          string // the server's address, the same across its restarts
@@ -255,7 +256,7 @@ func newRigOn(t *testing.T, serverVersion, url string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{st: st, sink: &sink{frames: map[string][]cp.Frame{}}, dir: t.TempDir(), queue: t.TempDir(),
+	r := &rig{st: st, sink: &sink{frames: map[string][]cp.Frame{}}, dir: t.TempDir(), queue: t.TempDir(), media: t.TempDir(),
 		name:          fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
 		log:           slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		clock:         &clock{},
@@ -351,7 +352,7 @@ func (r *rig) serverDown(t *testing.T) {
 func (r *rig) clientUp(t *testing.T, clientVersion string) {
 	t.Helper()
 	c, err := recorderclient.New(recorderclient.Config{ServerURL: "http://" + r.addr, ClientKey: r.key,
-		UDPAddr: "127.0.0.1:0", QueueDir: r.queue, NewEncoder: newEncoder, Log: r.log,
+		UDPAddr: "127.0.0.1:0", QueueDir: r.queue, RecordingsDirs: []string{r.media}, NewEncoder: newEncoder, Log: r.log,
 		Version: clientVersion, Now: r.clock.now})
 	if err != nil {
 		t.Fatal(err)
@@ -387,10 +388,14 @@ func (r *rig) replay(t *testing.T, scenario string) map[int64]string {
 }
 
 // play writes the scenario's WAVs where its call_ends say (moved under a
-// temporary directory), then sends it to the client at speed (0: at once).
+// temporary directory in the client's recordings folder), then sends it to
+// the client at speed (0: at once).
 func (r *rig) play(t *testing.T, s *fakerecorder.Scenario, speed float64) map[int64]string {
 	t.Helper()
-	media := t.TempDir()
+	media, err := os.MkdirTemp(r.media, "play")
+	if err != nil {
+		t.Fatal(err)
+	}
 	wavs := map[int64]string{}
 	for i, e := range s.Events {
 		if e.Filename != "" {

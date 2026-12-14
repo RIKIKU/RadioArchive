@@ -37,6 +37,7 @@ type uploader struct {
 	newEnc  NewEncoder
 	now     func() time.Time
 	maxAge  time.Duration
+	dirs    recordingDirs // RECORDINGS_DIR: the only WAVs it reads or deletes
 
 	wake  chan struct{} // a new entry, for an idle queue
 	retry chan struct{} // Kick: retry now
@@ -46,9 +47,9 @@ type uploader struct {
 }
 
 func newUploader(q *diskQueue, url, key, version string, hc *http.Client, log *slog.Logger, m *Metrics,
-	newEnc NewEncoder, now func() time.Time, maxAge time.Duration) *uploader {
+	newEnc NewEncoder, now func() time.Time, maxAge time.Duration, dirs recordingDirs) *uploader {
 	u := &uploader{q: q, url: url, key: key, version: version, http: hc, log: log, m: m, newEnc: newEnc,
-		now: now, maxAge: maxAge, wake: make(chan struct{}, 1), retry: make(chan struct{}, 1)}
+		now: now, maxAge: maxAge, dirs: dirs, wake: make(chan struct{}, 1), retry: make(chan struct{}, 1)}
 	m.SetGauge(MetricQueueEntries, func() float64 { return float64(q.state().Count) })
 	m.SetGauge(MetricQueueOldestAge, func() float64 { return float64(q.state().OldestAgeS) })
 	return u
@@ -118,7 +119,7 @@ func (u *uploader) leave(e *entry, o outcome) {
 			log.Error("dropped a recording that waited longer than QUEUE_MAX_AGE, and deleted its WAV",
 				"file", e.WAV, "queued", e.Queued, "max_age", u.maxAge)
 		}
-		if err := os.Remove(e.WAV); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := u.dirs.remove(e.WAV); err != nil && !errors.Is(err, os.ErrNotExist) {
 			log.Warn("couldn't delete the recording's WAV", "file", e.WAV, "error", err)
 		}
 	case outRejectedOther, outConflict, outInvalid:
@@ -127,8 +128,18 @@ func (u *uploader) leave(e *entry, o outcome) {
 		u.m.Inc(MetricQueueRefused, "result", string(o))
 		log.Error("the server permanently refused the recording; dropped its queue entry and kept its WAV for investigation",
 			"outcome", string(o), "file", e.WAV)
+	case outBad:
+		// Its WAV hung or stopped the client maxReads times: the WAV is
+		// kept, and the entry is moved aside, not deleted.
+		u.m.Inc(MetricQueueErrors, "op", "read")
+		log.Error("the recording's WAV was never read to the end in "+fmt.Sprint(maxReads)+
+			" tries (the client hung or stopped while reading it); moved its queue entry aside as bad and kept the file",
+			"file", e.WAV, "entry", e.file)
+		u.q.setAside(e)
 	}
-	u.q.remove(e)
+	if o != outBad {
+		u.q.remove(e)
+	}
 	if o != outExpired {
 		u.m.Inc(MetricUploads, "result", string(o))
 	}
@@ -146,11 +157,12 @@ const (
 	outRejected  outcome = "rejected"  // refused on purpose (R12, R17, R18); the WAV is deleted
 	// rejected for a reason this client doesn't know: the WAV is kept
 	outRejectedOther outcome = "rejected_unexpected"
-	outConflict      outcome = "conflict" // same identity stored with another file
-	outInvalid       outcome = "invalid"  // 400, 413, 415: retrying won't help
-	outNoFile        outcome = "unreadable"
-	outExpired       outcome = "expired"   // older than QUEUE_MAX_AGE
-	outCancelled     outcome = "cancelled" // the client is stopping; the entry stays
+	outConflict      outcome = "conflict"   // same identity stored with another file
+	outInvalid       outcome = "invalid"    // 400, 413, 415: retrying won't help
+	outNoFile        outcome = "unreadable" // gone, unreadable, or not a recording the client may read
+	outBad           outcome = "bad"        // its read never finished maxReads times: set aside
+	outExpired       outcome = "expired"    // older than QUEUE_MAX_AGE
+	outCancelled     outcome = "cancelled"  // the client is stopping; the entry stays
 )
 
 // verdict is one attempt's result.
@@ -166,7 +178,13 @@ const (
 // a final answer, the entry gets too old, or ctx ends.
 func (u *uploader) process(ctx context.Context, e *entry) outcome {
 	log := u.log.With("sys_num", e.Meta.SysNum, "call_num", e.Meta.CallNum, "start_time", e.Meta.StartTime)
+	if !u.q.startRead(e) {
+		return outBad
+	}
 	ogg, err := u.encode(e.Recording)
+	if err == nil {
+		u.q.readDone(e)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		// Only an acknowledgement deletes it, so after a crash this entry
 		// was done; or someone removed the file.
@@ -231,7 +249,7 @@ func (u *uploader) process(ctx context.Context, e *entry) outcome {
 }
 
 func (u *uploader) encode(r Recording) ([]byte, error) {
-	rate, pcm, err := ReadRecording(r.WAV)
+	rate, pcm, err := u.dirs.read(r.WAV)
 	if errors.Is(err, ErrSampleRate) {
 		u.m.Inc(MetricMalformed, "reason", "sample_rate")
 	}
@@ -246,15 +264,21 @@ func (u *uploader) encode(r Recording) ([]byte, error) {
 // doesn't take (SampleRates).
 var ErrSampleRate = errors.New("unsupported sample rate")
 
-// ReadRecording reads trunk-recorder's WAV at path as the uploader does:
+// ReadRecording reads the recorder's WAV at path as the uploader does:
 // 16-bit mono PCM at one of SampleRates. The plugin's CI test reads the
-// real trunk-recorder's recordings with it.
+// real recorder's recordings with it. It opens path without following a
+// final link or blocking (a FIFO), reads only a regular file, and reads at
+// most MaxRecordingDuration of audio (recordings.go). The uploader checks
+// that path is inside the recordings folders first.
 func ReadRecording(path string) (rate int, pcm []int16, err error) {
-	f, err := os.Open(path)
+	f, size, err := openRecording(path)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer f.Close()
+	if size > maxWAVBytes {
+		return 0, nil, fmt.Errorf("%s is %d bytes: %w", path, size, ErrTooLong)
+	}
 	rate, pcm, err = readWAV(f)
 	if err != nil {
 		return 0, nil, err

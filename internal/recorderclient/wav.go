@@ -8,9 +8,10 @@ import (
 )
 
 // readWAV reads trunk-recorder's recording: a RIFF WAVE file of 16-bit
-// mono PCM. It returns the sample rate and the samples.
+// mono PCM. It returns the sample rate and the samples. It reads at most
+// maxWAVBytes (recordings.go), and fails with ErrTooLong past that.
 func readWAV(r io.Reader) (rate int, pcm []int16, err error) {
-	b, err := io.ReadAll(r)
+	b, err := readCapped(r)
 	if err != nil {
 		return 0, nil, err
 	}

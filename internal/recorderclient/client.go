@@ -42,10 +42,15 @@ type Config struct {
 	QueueDir string
 	// QueueMaxAge drops a queued recording older than this (default 24 h).
 	QueueMaxAge time.Duration
-	NewEncoder  NewEncoder
-	Log         *slog.Logger
-	Metrics     *Metrics     // optional
-	HTTPClient  *http.Client // optional
+	// RecordingsDirs are the folders the recorder writes its recordings in
+	// (its captureDir, or the plugin's handoffDir), as the client sees them:
+	// the client reads and deletes only regular files inside them
+	// (recordings.go). Required.
+	RecordingsDirs []string
+	NewEncoder     NewEncoder
+	Log            *slog.Logger
+	Metrics        *Metrics     // optional
+	HTTPClient     *http.Client // optional
 	// Version is the client version sent to the server (default
 	// version.Version). Tests set it.
 	Version string
@@ -99,6 +104,17 @@ func New(cfg Config) (*Client, error) {
 	ws := *base
 	ws.Scheme = map[string]string{"http": "ws", "https": "wss"}[base.Scheme]
 
+	dirs, err := newRecordingDirs(cfg.RecordingsDirs)
+	if err != nil {
+		return nil, err
+	}
+	if missing := dirs.missing(); len(missing) > 0 {
+		// Not fatal: a folder made later works. Until then its recordings
+		// are refused, so say so loudly.
+		cfg.Log.Error("a recordings folder (RECORDINGS_DIR) isn't a directory; recordings in it are refused until it is",
+			"missing", missing)
+	}
+
 	q, err := openQueue(cfg.QueueDir, cfg.Log, cfg.Metrics, cfg.Now)
 	if err != nil {
 		return nil, err
@@ -119,14 +135,15 @@ func New(cfg Config) (*Client, error) {
 		cfg.Log.Warn("can't set the UDP receive buffer", "error", err)
 	}
 	cfg.Log.Info("listening for the recorder plugin", "addr", conn.LocalAddr().String(),
-		"receive_buffer", receiveBuffer(conn), "asked", rcvBuf)
+		"receive_buffer", receiveBuffer(conn), "asked", rcvBuf, "recordings_dirs", []string(dirs))
 
 	c := &Client{cfg: cfg, conn: conn}
 	c.live = newLiveConn(ws.String()+cp.LivePath, cfg.ClientKey, cfg.Version, cfg.Log, cfg.Metrics)
 	c.up = newUploader(q, base.String()+cp.RecordingsPath, cfg.ClientKey, cfg.Version, cfg.HTTPClient, cfg.Log,
-		cfg.Metrics, cfg.NewEncoder, cfg.Now, cfg.QueueMaxAge)
+		cfg.Metrics, cfg.NewEncoder, cfg.Now, cfg.QueueMaxAge, dirs)
 	c.eng = newEngine(cfg.Log, cfg.Metrics, c.live, c.up, cfg.NewEncoder, cfg.Now)
 	c.eng.version = cfg.Version
+	c.eng.dirs, c.eng.remove = dirs, dirs.remove
 	return c, nil
 }
 

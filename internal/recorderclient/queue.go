@@ -34,7 +34,10 @@ import (
 //     refusal (426, 401) removes nothing: the entry waits for the fix,
 //     until QUEUE_MAX_AGE;
 //   - the entry, after its WAV in those cases, or when the entry leaves the
-//     queue any other way (an unexpected refusal, an unreadable WAV).
+//     queue any other way (an unexpected refusal, an unreadable WAV, or a
+//     WAV outside the recordings folders), except that an entry whose WAV
+//     was never read to the end in maxReads tries is moved aside as .bad,
+//     its WAV kept.
 //
 // Crash safety. An entry is written to a temporary name, synced, renamed
 // into place and the directory synced, so after a crash an entry is either
@@ -62,19 +65,30 @@ const (
 	queueDirMode = 0o750
 )
 
+// maxReads is how many times an entry's WAV may start to be read without
+// the read finishing (the client hung or stopped in it) before the entry is
+// set aside as bad. Each read is counted in the entry's file before it
+// starts, so the count survives a restart, and a WAV that crashes the
+// client at every start can't keep it from recording (security review,
+// 2026-12-14). A read that succeeds resets it; one that fails drops the entry.
+const maxReads = 3
+
 // entryFile is an entry's file.
 type entryFile struct {
 	Format int                  `json:"format"`
 	Queued time.Time            `json:"queued"`
 	WAV    string               `json:"wav"`
 	Meta   cp.RecordingMetadata `json:"meta"`
+	// Reads is how many reads of the WAV have started and not finished.
+	Reads int `json:"reads,omitempty"`
 }
 
 // entry is a queued recording. file is its name in the queue directory, or
 // "" when it couldn't be written and lives in memory only.
 type entry struct {
 	Recording
-	file string
+	file  string
+	reads int
 }
 
 // diskQueue is the queue's entries, oldest first, and their files.
@@ -152,7 +166,7 @@ func (q *diskQueue) load(name string) (*entry, error) {
 	if f.WAV == "" || f.Queued.IsZero() {
 		return nil, errors.New("no WAV or queued time")
 	}
-	return &entry{Recording: Recording{Meta: f.Meta, WAV: f.WAV, Queued: f.Queued}, file: name}, nil
+	return &entry{Recording: Recording{Meta: f.Meta, WAV: f.WAV, Queued: f.Queued}, file: name, reads: f.Reads}, nil
 }
 
 // add writes r's entry and appends it. If the entry can't be written, it's
@@ -165,7 +179,7 @@ func (q *diskQueue) add(r Recording) {
 	name := fmt.Sprintf("%019d-%06d-%d-%d-%d%s", r.Queued.UnixNano(), seq%1e6,
 		r.Meta.SysNum, r.Meta.CallNum, r.Meta.StartTime, queueExt)
 	e := &entry{Recording: r}
-	if err := q.write(name, r); err != nil {
+	if err := q.write(name, r, 0); err != nil {
 		q.m.Inc(MetricQueueErrors, "op", "write")
 		q.log.Error("can't write the recording's queue entry; it's queued in memory only, and lost if the client stops",
 			"wav", r.WAV, "error", err)
@@ -177,8 +191,8 @@ func (q *diskQueue) add(r Recording) {
 	q.mu.Unlock()
 }
 
-func (q *diskQueue) write(name string, r Recording) error {
-	b, err := json.Marshal(entryFile{Format: queueFormat, Queued: r.Queued, WAV: r.WAV, Meta: r.Meta})
+func (q *diskQueue) write(name string, r Recording, reads int) error {
+	b, err := json.Marshal(entryFile{Format: queueFormat, Queued: r.Queued, WAV: r.WAV, Meta: r.Meta, Reads: reads})
 	if err != nil {
 		return err
 	}
@@ -234,6 +248,55 @@ func (q *diskQueue) remove(e *entry) {
 			q.log.Error("can't delete a queue entry; it will be sent again after a restart", "file", e.file, "error", err)
 		}
 	}
+	q.drop(e)
+}
+
+// setAside moves e's file aside as bad, as a load failure is, and takes it
+// out of the queue.
+func (q *diskQueue) setAside(e *entry) {
+	if e.file != "" {
+		p := filepath.Join(q.dir, e.file)
+		if err := os.Rename(p, p+queueBadExt); err != nil && !errors.Is(err, os.ErrNotExist) {
+			q.m.Inc(MetricQueueErrors, "op", "remove")
+			q.log.Error("can't move a bad queue entry aside", "file", e.file, "error", err)
+		}
+	}
+	q.drop(e)
+}
+
+// startRead counts a read of e's WAV in its file before the read starts
+// (maxReads). It reports false, counting nothing, once maxReads reads have
+// started and not finished.
+func (q *diskQueue) startRead(e *entry) bool {
+	if e.reads >= maxReads {
+		return false
+	}
+	e.reads++
+	q.rewrite(e)
+	return true
+}
+
+// readDone resets e's count of unfinished reads.
+func (q *diskQueue) readDone(e *entry) {
+	if e.reads != 0 {
+		e.reads = 0
+		q.rewrite(e)
+	}
+}
+
+// rewrite writes e's file again, with its count of reads.
+func (q *diskQueue) rewrite(e *entry) {
+	if e.file == "" {
+		return
+	}
+	if err := q.write(e.file, e.Recording, e.reads); err != nil {
+		q.m.Inc(MetricQueueErrors, "op", "write")
+		q.log.Error("can't update a queue entry's count of reads", "file", e.file, "error", err)
+	}
+}
+
+// drop takes e out of the queue.
+func (q *diskQueue) drop(e *entry) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for i, x := range q.entries {

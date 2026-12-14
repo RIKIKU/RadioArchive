@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-26
 
+> **Amended 2026-12-14 after a security review.** The client no longer reads and deletes whatever path `call_end` names: only a regular file inside its `RECORDINGS_DIR` (ADR 0002, "The recordings folders"). With a hand-off directory, set `RECORDINGS_DIR` to `handoffDir` as the client sees it, or a folder above it. "The client: unchanged" below means the plugin's half of this ADR needs nothing from it.
+
 ADR 0002 has trunk-recorder run with `audioArchive: true`, because otherwise it deletes each recording as soon as every plugin's `call_end` returns, before the recorder client can read it. The client then deletes trunk-recorder's WAV once the server has it (issues #31 and #36). Both assume RadioArchive owns the recorder. A recorder that already feeds another site through another uploader plugin may not be changed: turning `audioArchive` on changes that site's behaviour and leaves its files to pile up, and the client deleting trunk-recorder's own file could take it from under the other uploader. This ADR adds an optional plugin setting so RadioArchive can share such a recorder without changing what it does.
 
 ## Summary

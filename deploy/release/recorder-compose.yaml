@@ -41,6 +41,8 @@ services:
       CLIENT_KEY: ${CLIENT_KEY:?set CLIENT_KEY in .env}
       UDP_ADDR: ${UDP_ADDR:-127.0.0.1:9850}
       QUEUE_MAX_AGE: ${QUEUE_MAX_AGE:-24h}
+      # The client reads and deletes only recordings inside this folder.
+      RECORDINGS_DIR: ${RECORDINGS_DIR:-/app/media}
       TZ: ${TZ:-UTC}
     volumes:
       - media:/app/media
