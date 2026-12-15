@@ -126,11 +126,11 @@ var (
 	ZipsOpen = &Desc{Name: "radioarchive_zips_open", Type: Gauge,
 		Help: "Zips being sent (R72)."}
 	StreamsOpen = &Desc{Name: "radioarchive_streams_open", Type: Gauge,
-		Help: "Speaker streams being played (R139). Admins let in over a cap aren't counted."}
+		Help: "Speaker streams being played (R141). Admins let in over a cap aren't counted."}
 	StreamsLimit = &Desc{Name: "radioarchive_streams_limit", Type: Gauge,
-		Help: "LIMIT_STREAMS_TOTAL: speaker streams open at once in all (R139)."}
+		Help: "LIMIT_STREAMS_TOTAL: speaker streams open at once in all (R141)."}
 	LimitHits = &Desc{Name: "radioarchive_limit_hits_total", Type: Counter, Labels: []string{"limit"},
-		Help: "Requests refused over a heavy-use limit (R70-R73, R139): requests, playback, live, zip or stream."}
+		Help: "Requests refused over a heavy-use limit (R70-R73, R141): requests, playback, live, zip or stream."}
 
 	// The recordings volume and retention (R88).
 	DiskBytes = &Desc{Name: "radioarchive_recordings_volume_bytes", Type: Gauge,

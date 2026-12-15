@@ -65,7 +65,7 @@ const (
 	LimitLive
 	// LimitZip is zips at once per client and in total, and their speed (R72).
 	LimitZip
-	// LimitStream is speaker streams per client and in total (R139).
+	// LimitStream is speaker streams per client and in total (R141).
 	LimitStream
 )
 

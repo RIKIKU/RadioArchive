@@ -114,7 +114,7 @@ func (l *Limits) LiveCheck(c Client) (Refusal, bool) {
 // radio-full alert (R91). An admin let in over a cap isn't counted.
 func (l *Limits) LiveOpen() int { return l.live.open() }
 
-// streamRefusal is a speaker's stream refused (R139, R78), as a live
+// streamRefusal is a speaker's stream refused (R141, R78), as a live
 // socket is.
 func (l *Limits) streamRefusal(clientFull bool) Refusal {
 	if clientFull {
@@ -126,7 +126,7 @@ func (l *Limits) streamRefusal(clientFull bool) Refusal {
 		Message: "The radio is playing to as many speakers as it can. Try again in " + Wait(LiveRetry) + ".", RetryAfter: LiveRetry}
 }
 
-// Stream opens a speaker's stream for c (R139), as Live opens a socket:
+// Stream opens a speaker's stream for c (R141), as Live opens a socket:
 // its own counts, with the same rules.
 func (l *Limits) Stream(c Client) (release func(), f Refusal, ok bool) {
 	release, clientFull, allFull := l.streams.take(c)

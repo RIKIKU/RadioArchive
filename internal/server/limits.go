@@ -83,7 +83,7 @@ func (a *API) limited(k limits.Kind, h http.Handler) http.Handler {
 				return
 			}
 		case limits.Stream:
-			// A speaker's stream counts until it closes (R139). Many players
+			// A speaker's stream counts until it closes (R141). Many players
 			// ask with a HEAD first, which opens and counts nothing.
 			if r.Method == http.MethodHead {
 				if f, ok := l.StreamCheck(l.Client(r)); !ok && !a.byAdmin(w, r) {

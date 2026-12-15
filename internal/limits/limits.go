@@ -27,8 +27,8 @@ const (
 	DefaultLiveTotal        = 50     // listener WebSockets at once in all (R71)
 	DefaultZipsPerClient    = 2      // zips at once per client (R72)
 	DefaultZipsTotal        = 6      // zips at once in all (R72)
-	DefaultStreamsPerClient = 4      // speaker streams at once per client (R139)
-	DefaultStreamsTotal     = 16     // speaker streams at once in all (R139)
+	DefaultStreamsPerClient = 4      // speaker streams at once per client (R141)
+	DefaultStreamsTotal     = 16     // speaker streams at once in all (R141)
 	DefaultZipSpeed         = 2 * MB // bytes a second, each zip (R72)
 	DefaultZipSpeedTotal    = 8 * MB // bytes a second, all zips together (R72)
 )
@@ -298,7 +298,7 @@ const (
 	Live
 	// Zip is a zip download (R72).
 	Zip
-	// Stream is a speaker's stream (R139).
+	// Stream is a speaker's stream (R141).
 	Stream
 )
 
