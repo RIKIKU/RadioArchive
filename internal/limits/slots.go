@@ -113,3 +113,40 @@ func (l *Limits) LiveCheck(c Client) (Refusal, bool) {
 // LiveOpen is how many listener sockets are open, for M6's metrics and the
 // radio-full alert (R91). An admin let in over a cap isn't counted.
 func (l *Limits) LiveOpen() int { return l.live.open() }
+
+// streamRefusal is a speaker's stream refused (R141, R78), as a live
+// socket is.
+func (l *Limits) streamRefusal(clientFull bool) Refusal {
+	if clientFull {
+		return Refusal{Status: http.StatusTooManyRequests, Code: "too_many_streams",
+			Message: fmt.Sprintf("Too many speakers playing from here: at most %d at once. Try again in %s.",
+				l.cfg.StreamsPerClient, Wait(LiveRetry)), RetryAfter: LiveRetry}
+	}
+	return Refusal{Status: http.StatusServiceUnavailable, Code: "streams_full",
+		Message: "The radio is playing to as many speakers as it can. Try again in " + Wait(LiveRetry) + ".", RetryAfter: LiveRetry}
+}
+
+// Stream opens a speaker's stream for c (R141), as Live opens a socket:
+// its own counts, with the same rules.
+func (l *Limits) Stream(c Client) (release func(), f Refusal, ok bool) {
+	release, clientFull, allFull := l.streams.take(c)
+	if clientFull || allFull {
+		l.Hit(Stream)
+		return nil, l.streamRefusal(clientFull), false
+	}
+	return release, Refusal{}, true
+}
+
+// StreamCheck is what Stream would answer for c now, opening nothing and
+// counting nothing: for a HEAD, which many speakers send first.
+func (l *Limits) StreamCheck(c Client) (Refusal, bool) {
+	clientFull, allFull := l.streams.peek(c)
+	if clientFull || allFull {
+		return l.streamRefusal(clientFull), false
+	}
+	return Refusal{}, true
+}
+
+// StreamsOpen is how many speaker streams are open. An admin let in over a
+// cap isn't counted.
+func (l *Limits) StreamsOpen() int { return l.streams.open() }

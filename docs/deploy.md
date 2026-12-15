@@ -87,6 +87,7 @@ Authentik tells only clients still holding an unexpired access token from the se
 Your proxy terminates TLS and forwards each subdomain to its port. The release's archive has a working nginx example, `deploy/nginx/radioarchive.conf`. It:
 
 - **turns buffering off and sets long read timeouts** for the listener's live WebSocket (`/api/v1/live`, open for hours) and for zips, which are built while they stream;
+- does the same for **the speaker stream** (`/api/v1/stream.mp3`), a sound that never ends, sends it without chunks for older players, and **leaves it out of the access log**, since its address holds the listening set;
 - **overwrites `X-Forwarded-For`** with the address that connected to nginx: `proxy_set_header X-Forwarded-For $remote_addr;`;
 - **denies `/metrics`**, which only the monitoring stack reads, from inside;
 - has an optional `limit_req`, commented out, in front of the API's own limits.
@@ -489,6 +490,14 @@ ANDROID_APP_LINKS=io.github.rikiku.radioarchive:15:75:26:74:5E:C7:11:23:68:1E:1D
 More fingerprints follow after a comma or a semicolon, such as Play App Signing's beside the upload key's; a later `package:fingerprint` names another app. The file is served as `application/json`, cacheable for an hour. Unset, the path answers 404. A value that isn't one stops the API at start, naming the setting.
 
 **The path must be reachable without any sign-in gate.** Android fetches it anonymously, at install and now and then after, and treats a redirect or a sign-in page as a failure: it then opens the links in the browser. If the radio is behind a gate ([Behind a sign-in gate](#behind-a-sign-in-gate)), exempt exactly `/.well-known/assetlinks.json`, and nothing else under `/.well-known/`. Check it from outside the network with `curl -i https://radio.example.org/.well-known/assetlinks.json`: it must answer `200` with the JSON, not a `302`.
+
+## Network speakers
+
+**Play on a speaker** on the Listen page gives a link that a network speaker plays by itself ([ADR 0081](adr/0081-a-listening-set-as-one-stream-for-speakers.md)). For that:
+
+- **The speaker must reach the radio at that address**, with a certificate it trusts. A name only your own devices resolve may not work: many Cast devices ask a public DNS server, whatever your network says. A speaker can't sign in, so behind a [sign-in gate](#behind-a-sign-in-gate) it gets the sign-in page, unless you exempt exactly `/api/v1/stream.mp3`, which makes that path public.
+- **Streams have their own limits**, beside live listening's: `LIMIT_STREAMS_PER_CLIENT` (4) and `LIMIT_STREAMS_TOTAL` (16). Each takes about 64 kbit/s of your upload. Every speaker in one home counts as one client.
+- **A proxy of your own** must not buffer the path. nginx doesn't, whatever its settings, as the API asks it not to; the example also keeps it out of the access log.
 
 ## What's left to you
 
