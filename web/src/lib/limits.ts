@@ -11,14 +11,16 @@ export interface Limited {
 	retry_after: number;
 }
 
-/** The refusals' codes (ADRs 0036, 0037, 0038). */
+/** The refusals' codes (ADRs 0036, 0037, 0038, 0081). */
 export const LIMIT_CODES: readonly string[] = [
 	'too_many_requests',
 	'too_many_plays',
 	'too_many_live',
 	'radio_full',
 	'too_many_downloads',
-	'downloads_busy'
+	'downloads_busy',
+	'too_many_streams',
+	'streams_full'
 ];
 
 /** The refusal r is, if it's a limit's: undefined for any other answer. It reads r's body. */

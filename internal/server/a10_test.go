@@ -132,6 +132,15 @@ var a10Probes = map[string][]a10Probe{
 		{"whole", func(f *a10World, _ string) *http.Request { return f.req("GET", public.CataloguePath, "") }},
 		{"HEAD", func(f *a10World, _ string) *http.Request { return f.req("HEAD", public.CataloguePath, "") }},
 	},
+	// The speaker stream (R138; ADR 0081), by the headers it would start
+	// with: a set naming the talkgroup, whatever it is, answers the same.
+	// What it plays is TestIntegrationA10Stream's.
+	"GET " + public.StreamPath: {
+		{"names 1003", func(f *a10World, _ string) *http.Request { return f.req("HEAD", public.StreamPath+"?set=1003", "") }},
+		{"names everything", func(f *a10World, _ string) *http.Request {
+			return f.req("HEAD", public.StreamPath+"?set=1000-1010", "")
+		}},
+	},
 	"GET " + public.SearchPath: {
 		{"empty query", searchProbe("")},
 		{"no query", func(f *a10World, _ string) *http.Request { return f.req("GET", public.SearchPath, "") }},

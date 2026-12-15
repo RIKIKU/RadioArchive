@@ -173,6 +173,7 @@ func TestLimitsOnRoutes(t *testing.T) {
 		"GET " + public.ZipPath:       limits.Zip,
 		"QUERY " + public.ZipListPath: limits.Zip,
 		"POST " + public.ZipListPath:  limits.Zip,
+		"GET " + public.StreamPath:    limits.Stream,
 	}
 	n := 0
 	for _, r := range e.api.Routes() {

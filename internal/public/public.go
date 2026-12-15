@@ -12,6 +12,7 @@
 package public
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/RIKIKU/RadioArchive/internal/filename"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
+	"github.com/RIKIKU/RadioArchive/internal/speaker"
 )
 
 // Paths of the public API.
@@ -63,6 +65,8 @@ const (
 	LimitLive
 	// LimitZip is zips at once per client and in total, and their speed (R72).
 	LimitZip
+	// LimitStream is speaker streams per client and in total (R139).
+	LimitStream
 )
 
 // API is the public API.
@@ -79,6 +83,13 @@ type API struct {
 	pagerURL, pagerName string
 	// livePing is how often each listener's socket is pinged (ADR 0074).
 	livePing time.Duration
+	// speakers are the live calls being played to speakers (ADR 0081), and
+	// closing ends their streams, which nothing else would, as the server
+	// stops.
+	speakers *speaker.Tracks
+	closing  context.Context
+	// streamStall ends a stream whose speaker takes nothing for this long.
+	streamStall time.Duration
 }
 
 // Option configures the public API.
@@ -113,9 +124,26 @@ func WithLivePing(d time.Duration) Option {
 	}
 }
 
+// WithStreamStall sets how long a speaker may take nothing before its
+// stream ends (default 10 s). Tests shorten it.
+func WithStreamStall(d time.Duration) Option {
+	return func(a *API) { a.streamStall = d }
+}
+
+// WithClosing ends every speaker stream when ctx does: the server's
+// shutdown waits for its requests, and a stream never ends by itself.
+func WithClosing(ctx context.Context) Option {
+	return func(a *API) {
+		if ctx != nil {
+			a.closing = ctx
+		}
+	}
+}
+
 // New returns the public API, reading through g.
 func New(g *gate.Gate, log *slog.Logger, opts ...Option) *API {
-	a := &API{g: g, log: log, loc: time.Local, livePing: DefaultLivePing}
+	a := &API{g: g, log: log, loc: time.Local, livePing: DefaultLivePing,
+		speakers: speaker.New(log), closing: context.Background(), streamStall: streamWriteTimeout}
 	for _, o := range opts {
 		o(a)
 	}
@@ -135,6 +163,7 @@ func New(g *gate.Gate, log *slog.Logger, opts ...Option) *API {
 	a.handle("GET "+UnitPath, LimitRequests, a.unit)
 	a.handle("GET "+ArtworkPath, LimitRequests, a.artwork)
 	a.handle("GET "+LivePath, LimitLive, a.live)
+	a.handle("GET "+StreamPath, LimitStream, a.stream)
 	a.handle("GET "+RecentCallsPath, LimitRequests, a.recentCalls)
 	a.handle("QUERY "+RecentCallsPath, LimitRequests, a.recentCallsBody)
 	a.handle("POST "+RecentCallsPath, LimitRequests, a.recentCallsBody)

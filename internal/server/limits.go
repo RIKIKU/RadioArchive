@@ -39,6 +39,8 @@ func kindOf(pattern string, l public.Limit) limits.Kind {
 		return limits.Live
 	case public.LimitZip:
 		return limits.Zip
+	case public.LimitStream:
+		return limits.Stream
 	}
 	panic(fmt.Sprintf("public route %q has no limit", pattern))
 }
@@ -75,6 +77,24 @@ func (a *API) limited(k limits.Kind, h http.Handler) http.Handler {
 			case ok:
 				// The socket counts until the handler returns, when it
 				// has closed.
+				defer release()
+			case !a.byAdmin(w, r):
+				f.Write(w)
+				return
+			}
+		case limits.Stream:
+			// A speaker's stream counts until it closes (R139). Many players
+			// ask with a HEAD first, which opens and counts nothing.
+			if r.Method == http.MethodHead {
+				if f, ok := l.StreamCheck(l.Client(r)); !ok && !a.byAdmin(w, r) {
+					f.Write(w)
+					return
+				}
+				break
+			}
+			release, f, ok := l.Stream(l.Client(r))
+			switch {
+			case ok:
 				defer release()
 			case !a.byAdmin(w, r):
 				f.Write(w)
