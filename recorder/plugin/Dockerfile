@@ -6,12 +6,12 @@
 #
 # The second gives out/libradioarchive.so for a native install.
 #
-# The pin is trunk-recorder v5.2.1, twice: the official image by digest, and
+# The pin is trunk-recorder v5.2.2, twice: the official image by digest, and
 # the release's source by tag and commit. The build fails unless the
 # headers installed in the image are byte for byte the tag's, so the plugin
 # can't be built against anything but the release it says. Upgrading
 # trunk-recorder means changing all three and passing CI.
-ARG TR_IMAGE=robotastic/trunk-recorder:5.2.1@sha256:c3e425858bfca16c609d8612808a83f06b0f376d950d11733d7c25b2a28f8866
+ARG TR_IMAGE=robotastic/trunk-recorder:5.2.2@sha256:c10a2e9a8d710d9db804702779388f87e13b9d834dacbec3caa9a01c31757d48
 ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 FROM ${TR_IMAGE} AS trunk-recorder
@@ -26,8 +26,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS source
-ARG TR_TAG=v5.2.1
-ARG TR_COMMIT=f0ace2cb6e4c6c69009aa9b8c9c3bc5c2824cffa
+ARG TR_TAG=v5.2.2
+ARG TR_COMMIT=c26a1041472fcc57fa67b47e67aaa4e51dea1a28
 RUN git clone --quiet --depth 1 --branch "${TR_TAG}" https://github.com/TrunkRecorder/trunk-recorder.git /tr \
  && test "$(git -C /tr rev-parse HEAD)" = "${TR_COMMIT}" \
  || { echo "trunk-recorder ${TR_TAG} isn't commit ${TR_COMMIT}" >&2; exit 1; }
@@ -71,5 +71,5 @@ COPY --from=build /build/libradioarchive.so /usr/local/lib/trunk-recorder/librad
 # The plugin's .so loads against this image's own libraries.
 RUN ldd /usr/local/lib/trunk-recorder/libradioarchive.so | tee /dev/stderr | (! grep -q 'not found')
 LABEL org.opencontainers.image.source="https://github.com/RIKIKU/RadioArchive" \
-      org.opencontainers.image.description="trunk-recorder v5.2.1 with RadioArchive's recorder plugin" \
+      org.opencontainers.image.description="trunk-recorder v5.2.2 with RadioArchive's recorder plugin" \
       org.opencontainers.image.licenses="GPL-3.0-or-later AND MIT"

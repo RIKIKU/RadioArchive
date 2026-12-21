@@ -1,4 +1,4 @@
-// Tests conclusion.h: how the plugin predicts trunk-recorder v5.2.1's
+// Tests conclusion.h: how the plugin predicts trunk-recorder v5.2.2's
 // conclusion of a call (ADR 0053). The plugin CI test covers the case the
 // synthetic fixture can make, a call with no transmissions; these cover the
 // rest. recorder/plugin/Dockerfile builds and runs it before the plugin, so
@@ -57,6 +57,20 @@ int main() {
          Conclusion::kTooShort);
   expect("a transmission that ends before it starts counts as 0 ms", conclude(false, false, {{2000, 1000}}, 0.1, 0),
          Conclusion::kNoTransmissions);
+
+  // An encrypted transmission is removed before minTransmissionDuration is
+  // applied. A call left with none is an encrypted call, even if short clear
+  // ones were removed too; one with clear voice left is recorded without it.
+  expect("only encrypted transmissions", conclude(false, false, {{1000, 3900, true}}, 0, 0), Conclusion::kEncrypted);
+  expect("an encrypted transmission under minTransmissionDuration", conclude(false, false, {{1000, 1200, true}}, 0.5, 0),
+         Conclusion::kEncrypted);
+  expect("encrypted, and a clear one too short to keep", conclude(false, false, {{0, 200}, {1000, 3900, true}}, 0.5, 0),
+         Conclusion::kEncrypted);
+  expect("clear and encrypted", conclude(false, false, {{0, 2000}, {3000, 6000, true}}, 0, 0), Conclusion::kCallEnd);
+  expect("minDuration leaves out encrypted transmissions", conclude(false, false, {{0, 2000}, {3000, 6000, true}}, 0, 3),
+         Conclusion::kTooShort);
+  expect("superseded, with only encrypted transmissions", conclude(true, false, {{1000, 3900, true}}, 0, 0),
+         Conclusion::kSuperseded);
 
   // Checked before the transmissions, in trunk-recorder's order.
   expect("superseded", conclude(true, false, two, 0, 0), Conclusion::kSuperseded);

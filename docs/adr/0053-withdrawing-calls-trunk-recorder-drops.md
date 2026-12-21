@@ -6,6 +6,8 @@ status: proposed
 
 Date: 2026-11-28
 
+> **Amended 2026-12-21 for trunk-recorder v5.2.2.** v5.2.2 marks a transmission encrypted when its voice was encrypted with no key to decrypt it, whatever the grant said, and removes it when it concludes the call, before applying `minTransmissionDuration` (`trunk-recorder/call_concluder/call_concluder.cc:1145-1177`). A call left with none is an encrypted call, dropped with no recording and no `call_end` (`:1226-1229`, `:1250-1290`); v5.2.1 kept a recording of it. `conclusion.h` follows it: such a call is withdrawn as `encrypted`. The fixture has a fourth call, granted as clear and encrypted on its voice channel, so the plugin CI test covers this reason too. References below are still to v5.2.1.
+
 trunk-recorder sometimes starts a recorder for a call that then decodes no voice. When it concludes the call it logs `No Transmissions were recorded!` and writes no WAV. By then the recorder client may have started the call on the server from the call's first audio or transmission, so the server holds a call whose recording never comes. It shows in the history, and 10 minutes after it ends `radioarchive_recordings_missing` counts it (R19, R91). Production saw 22 in 24 hours, every one 0-6 s long, and the alert fired with nothing wrong ([issue #185](https://github.com/RIKIKU/RadioArchive/issues/185)). Such a call should be **withdrawn**, as R31 withdraws a call from listeners, and only a recording that genuinely failed to arrive should count as missing.
 
 trunk-recorder references are to the pinned release, v5.2.1, as in ADR 0002.

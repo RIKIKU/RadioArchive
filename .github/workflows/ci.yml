@@ -426,7 +426,7 @@ jobs:
           retention-days: 14
 
   # The recorder plugin (issue #33, SPEC.md R1): trunk-recorder's official
-  # v5.2.1 image with the plugin, built natively on amd64 and on arm64.
+  # v5.2.2 image with the plugin, built natively on amd64 and on arm64.
   # Each arch then runs the real trunk-recorder with the plugin against the
   # synthetic P25 fixture, and a Go test decodes everything the plugin sends
   # (recorder/plugin/plugintest). The .so is kept as an artifact for native

@@ -57,14 +57,16 @@ type wantCall struct {
 	txs       []wantTx
 }
 
-// The calls trunk-recorder records. The fixture's third call, after them, is
-// granted but silent, and is withdrawn (checkWithdrawn).
+// The calls trunk-recorder records. After them come the fixture's third call,
+// granted but silent (checkWithdrawn), and its fourth, granted as clear but
+// encrypted (checkEncrypted); both are withdrawn.
 var wantCalls = []wantCall{
 	{talkgroup: 1001, patched: []int32{}, txs: []wantTx{{5001, 2.9}, {5123, 2.2}}},
 	{talkgroup: 1002, patched: []int32{1001}, txs: []wantTx{{5101, 2.2}}},
 }
 
 const silentTalkgroup, silentUnit = 1003, 5201
+const encryptedTalkgroup, encryptedUnit = 1004, 5301
 
 // call collects one call's messages, in the order they arrived.
 type call struct {
@@ -96,6 +98,7 @@ func TestPluginAgainstP25Fixture(t *testing.T) {
 		compareCallJSON(t, fmt.Sprintf("call %d", e.CallNum), strings.TrimSuffix(wav, ".wav")+".json", e)
 	}
 	checkWithdrawn(t, dir, calls[len(wantCalls)])
+	checkEncrypted(t, dir, calls[len(wantCalls)+1])
 }
 
 // A recorder shared with another uploader (ADR 0045): audioArchive off, so
@@ -149,6 +152,7 @@ func TestPluginHandoffWithAudioArchiveOff(t *testing.T) {
 		t.Errorf("trunk-recorder left its own WAVs with audioArchive off: %v", left)
 	}
 	checkWithdrawn(t, dir, calls[len(wantCalls)])
+	checkEncrypted(t, dir, calls[len(wantCalls)+1])
 	links, _ := os.ReadDir(filepath.Join(dir, "media", "handoff"))
 	if len(links) != len(wantCalls) {
 		t.Errorf("handoffDir holds %d files, want %d", len(links), len(wantCalls))
@@ -167,9 +171,10 @@ func TestPluginHandoffWithAudioArchiveOff(t *testing.T) {
 // (monitorEncrypted is off by default), and gives the silent third one a
 // priority of 3, more than the two recorders free, so it's missed for its
 // priority. The plugin sends nothing of either call, and its heartbeats
-// count one encrypted and one missed; the first call is recorded as ever.
+// count one encrypted and one missed; the first call is recorded as ever, and
+// the fourth, granted as clear, withdrawn as ever.
 func TestPluginCountsMissedAndEncryptedCalls(t *testing.T) {
-	_, msgs := runFixture(t, func(dir string, c map[string]any) {
+	dir, msgs := runFixture(t, func(dir string, c map[string]any) {
 		csv := "Decimal,Mode,Description,Priority\n1002,E,Encrypted test talkgroup,1\n1003,D,Priority test talkgroup,3\n"
 		if err := os.WriteFile(filepath.Join(dir, "fixture", "talkgroups.csv"), []byte(csv), 0o644); err != nil {
 			t.Fatal(err)
@@ -181,10 +186,11 @@ func TestPluginCountsMissedAndEncryptedCalls(t *testing.T) {
 	checkHeartbeats(t, heartbeats)
 	checkCallsMissed(t, heartbeats,
 		map[string]int64{recorderproto.MissedNoRecorder: 0, recorderproto.MissedPriority: 1, recorderproto.MissedNoSource: 0}, 1)
-	if len(calls) != 1 {
-		t.Fatalf("got %d calls, want only talkgroup %d's: %+v", len(calls), wantCalls[0].talkgroup, calls)
+	if len(calls) != 2 {
+		t.Fatalf("got %d calls, want only talkgroups %d's and %d's: %+v", len(calls), wantCalls[0].talkgroup, encryptedTalkgroup, calls)
 	}
 	checkCall(t, calls[0], wantCalls[0])
+	checkEncrypted(t, dir, calls[1])
 }
 
 // runFixture runs trunk-recorder with the plugin against the fixture and
@@ -305,10 +311,10 @@ func checkRun(t *testing.T, msgs []recorderproto.Message) []*call {
 	checkEnvelope(t, msgs)
 	calls, heartbeats := group(t, msgs)
 	checkHeartbeats(t, heartbeats)
-	// Two recorders for calls one at a time, and no talkgroup encrypted.
+	// Two recorders for calls one at a time, and no call granted as encrypted.
 	checkCallsMissed(t, heartbeats, noneMissed, 0)
-	if len(calls) != len(wantCalls)+1 {
-		t.Fatalf("got %d calls, want %d: %+v", len(calls), len(wantCalls)+1, calls)
+	if len(calls) != len(wantCalls)+2 {
+		t.Fatalf("got %d calls, want %d: %+v", len(calls), len(wantCalls)+2, calls)
 	}
 	return calls
 }
@@ -347,9 +353,45 @@ func checkWithdrawn(t *testing.T, dir string, c *call) {
 	}
 }
 
+// checkEncrypted checks the fixture's encrypted call: granted as clear, so
+// trunk-recorder records it, but its voice says it's encrypted and there's no
+// key. trunk-recorder mutes it and drops the call when it concludes it,
+// without a recording or call_end, and the plugin withdraws it as encrypted.
+func checkEncrypted(t *testing.T, dir string, c *call) {
+	t.Helper()
+	label := fmt.Sprintf("call %d (talkgroup %d, encrypted)", c.id.CallNum, encryptedTalkgroup)
+	if c.end != nil {
+		t.Errorf("%s: call_end %+v for an encrypted call", label, c.end)
+	}
+	// Live audio comes before the call is concluded, so the client has started
+	// the call on the server, and only a withdrawal takes it back.
+	if len(c.audio) == 0 {
+		t.Errorf("%s: no audio packets", label)
+	}
+	if len(c.transmissions) == 0 || c.transmissions[0].Unit != encryptedUnit {
+		t.Errorf("%s: transmissions %+v, want unit %d's", label, c.transmissions, encryptedUnit)
+	}
+	if len(c.order) == 0 || c.order[len(c.order)-1] != "withdraw" {
+		t.Errorf("%s: messages in the order %v, want withdraw last", label, c.order)
+	}
+	if w := c.withdraw; w == nil {
+		t.Errorf("%s: no call_withdraw", label)
+	} else if w.Talkgroup != encryptedTalkgroup || w.Reason != recorderproto.WithdrawEncrypted {
+		t.Errorf("%s: call_withdraw %+v", label, w)
+	}
+	log, _ := os.ReadFile(filepath.Join(dir, "trunk-recorder.log"))
+	if !strings.Contains(string(log), fmt.Sprintf("Removing encrypted transmission src: %d", encryptedUnit)) {
+		t.Errorf("%s: trunk-recorder's log doesn't show the encrypted transmission removed", label)
+	}
+	wavs, _ := filepath.Glob(filepath.Join(dir, "media", shortName, "*", "*", "*", fmt.Sprintf("*-call_%d.wav", c.id.CallNum)))
+	if len(wavs) != 0 {
+		t.Errorf("%s: trunk-recorder left a recording: %v", label, wavs)
+	}
+}
+
 // checkRecording checks that the WAV call_end names exists, under the test's
 // directory, and returns its path there. The recorder client reads it as it
-// would for an upload: trunk-recorder v5.2.1 renders every call's WAV at
+// would for an upload: trunk-recorder v5.2.2 renders every call's WAV at
 // 16 kHz with ffmpeg, while the live audio of a P25 call is 8 kHz (ADR
 // 0046), and both must hold the same length of audio, so that neither
 // plays at the wrong speed.
@@ -391,8 +433,9 @@ const heldDown = -24.0
 // checkLoudness checks that the call's live audio, levelled as the recorder
 // client levels it, plays about as loud as its recording. trunk-recorder v5
 // renders the recording with ffmpeg's loudnorm (to -16 LUFS by default) but
-// streams the decoder's own level to the plugin, which for the fixture's
-// first call is 6 LU quieter (ADR 0047).
+// streams the decoder's own level to the plugin, which can be quite different:
+// v5.2.1's was 6 LU quieter for the fixture's first call, v5.2.2's is about the
+// same (ADR 0047).
 //
 // loudnorm also keeps a call's true peak under -0.1 dBTP. When one click
 // stands far over a quiet call, as at the start of the fixture's second
