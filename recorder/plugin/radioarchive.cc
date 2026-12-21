@@ -23,7 +23,7 @@
 // system the recorder heard granted but couldn't record (missed), and how
 // many were encrypted, since the plugin started.
 //
-// Built against trunk-recorder v5.2.1 (recorder/plugin/Dockerfile pins it).
+// Built against trunk-recorder v5.2.2 (recorder/plugin/Dockerfile pins it).
 // trunk-recorder references below are to that release.
 
 #include <plugin_manager/plugin_api.h>
@@ -232,7 +232,7 @@ class RadioArchivePlugin : public Plugin_Api {
   }
 
   // Runs on trunk-recorder's main thread, again for the same Call when the
-  // unit talking changes (monitor_systems.cc:479-485), and also for calls it
+  // unit talking changes (monitor_systems.cc:485-491), and also for calls it
   // isn't recording (:502-556), so only a RECORDING call counts.
   int call_start(Call *call) override {
     const SystemInfo *sys = system_of(call->get_sys_num());
@@ -315,7 +315,7 @@ class RadioArchivePlugin : public Plugin_Api {
   }
 
   // Runs in a call concluder worker once trunk-recorder has written the WAV
-  // (call_concluder.cc:900-959). A non-zero return makes trunk-recorder retry,
+  // (call_concluder.cc:929-1002). A non-zero return makes trunk-recorder retry,
   // so this always returns 0. Other plugins' call_end run in the same thread,
   // so it never blocks: the hand-off is one link(2).
   int call_end(Call_Data_t info) override {
@@ -324,7 +324,7 @@ class RadioArchivePlugin : public Plugin_Api {
 
     // The identity's start_time is Call::get_start_time(), as in every audio
     // packet. Call_Data_t.start_time is the first transmission's start
-    // instead (call_concluder.cc:1180-1183), so it's used only for a call the
+    // instead (call_concluder.cc:1231-1234), so it's used only for a call the
     // plugin never saw start.
     int64_t start_time = info.start_time;
     bool known = false;
@@ -381,10 +381,10 @@ class RadioArchivePlugin : public Plugin_Api {
 
   // Runs on trunk-recorder's main thread with every call it still holds,
   // whenever that list changes: after manage_calls concludes and deletes
-  // calls (monitor_systems.cc:316-343) and after a grant
-  // (monitor_systems.cc:554-555). So a call the plugin saw RECORDING that's
-  // gone, or listed but superseded, has been concluded (call_impl.cc:133-195,
-  // call_concluder.cc:1199-1239). trunk-recorder runs call_end only for a
+  // calls (monitor_systems.cc:317-345) and after a grant
+  // (monitor_systems.cc:560-561). So a call the plugin saw RECORDING that's
+  // gone, or listed but superseded, has been concluded (call_impl.cc:133-188,
+  // call_concluder.cc:1250-1290). trunk-recorder runs call_end only for a
   // call it hands to a worker; the others, a call with no transmissions
   // among them, end with no recording and no plugin callback. The plugin
   // works out which way each went from what conclude_call read (its
@@ -444,7 +444,7 @@ class RadioArchivePlugin : public Plugin_Api {
         } else {
           std::vector<radioarchive::Span> spans;
           for (const Transmission &t : st.recorder->get_transmission_list()) {
-            spans.push_back({int64_t(t.start_time_ms), int64_t(t.stop_time_ms)});
+            spans.push_back({int64_t(t.start_time_ms), int64_t(t.stop_time_ms), t.encrypted});
           }
           how = radioarchive::conclude(false, st.encrypted, spans, sys->min_tx_s, sys->min_duration_s);
         }
@@ -476,7 +476,7 @@ class RadioArchivePlugin : public Plugin_Api {
   }
 
   // About every 3 s from the main loop, before trunk-recorder resets the
-  // systems' message counts (monitor_systems.cc:770-777, 949-952).
+  // systems' message counts (monitor_systems.cc:795-802, 986-989).
   int system_rates(std::vector<System *> systems, float timeDiff) override {
     json list = json::array();
     for (System *s : systems) {

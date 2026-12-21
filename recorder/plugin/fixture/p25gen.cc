@@ -7,7 +7,7 @@
 //   p25gen <dir>
 //
 // writes <dir>/fixture.sigmf-data and <dir>/fixture.sigmf-meta. (The
-// "iqfile" source would be simpler, but in v5.2.1 config.cc passes its
+// "iqfile" source would be simpler, but before v5.2.2 config.cc passes its
 // center, rate and repeat to the Source constructor in the wrong order, so
 // it runs at a sample rate of 0.)
 //
@@ -28,13 +28,17 @@
 //   15.0  patch: supergroup 1002 with 1001, refreshed to the end. It starts
 //         after call 1 is concluded because trunk-recorder looks patches
 //         up when it concludes a call, not when it was made
-//         (call_concluder.cc:1079)
+//         (call_concluder.cc:1114)
 //   16.0  call 2, talkgroup 1002 (patched with 1001): unit 5101, 16.2-18.4
 //   22.0  call 3, talkgroup 1003: granted to unit 5201 until 23.5, but the
 //         voice channel stays silent, so trunk-recorder records no
 //         transmissions and drops the call when it concludes it (~26.5)
 //         without a call_end: the plugin withdraws it (ADR 0053)
-//   28.0  end; trunk-recorder exits about 10 s later, when it notices the
+//   29.0  call 4, talkgroup 1004: granted to unit 5301 as clear, but its voice,
+//         29.2-31.4, says it's encrypted. trunk-recorder mutes it, and drops
+//         the call as encrypted when it concludes it (~34.5), without a
+//         call_end: the plugin withdraws it
+//   36.0  end; trunk-recorder exits about 10 s later, when it notices the
 //         source has stopped
 //
 // recorder/plugin/plugintest checks what the plugin sends for it.
@@ -73,7 +77,7 @@ constexpr int kVoiceChannel = 8;  // 850.950 + 8 x 12.5 kHz = 851.050 MHz
 constexpr double kVoiceFreq = kBandBase + kVoiceChannel * kBandStep;
 constexpr uint32_t kSysID = 0x1A1;
 constexpr uint32_t kWACN = 0xBEE01;
-constexpr double kDuration = 28.0;
+constexpr double kDuration = 36.0;
 
 constexpr double kSymbolRate = 4800.0;
 constexpr int kSps = int(kSampleRate / kSymbolRate);  // 50 samples per symbol
@@ -82,6 +86,7 @@ struct Tx {
   uint32_t unit;
   double start, end;  // seconds; voice frames are sent from start until end
   bool voice = true;  // false: granted, but nothing on the voice channel
+  uint8_t algid = 0x80;  // the voice's encryption algorithm: 0x80 is clear, 0x84 AES-256
 };
 
 struct CallPlan {
@@ -94,6 +99,7 @@ const std::vector<CallPlan> kCalls = {
     {1001, 3.0, {{5001, 3.3, 6.2}, {5123, 6.9, 9.1}}},
     {1002, 16.0, {{5101, 16.2, 18.4}}},
     {1003, 22.0, {{5201, 22.3, 23.5, false}}},
+    {1004, 29.0, {{5301, 29.2, 31.4, true, 0x84}}},
 };
 constexpr double kPatchFrom = 15.0;
 constexpr uint16_t kPatchSG = 1002, kPatchMember = 1001;
@@ -342,8 +348,10 @@ struct Voice {
 };
 
 // An LDU: nine IMBE codewords, then LDU1's link control (group voice
-// channel user: talkgroup and unit) or LDU2's ESS (clear: algorithm 0x80).
-bits ldu(bool first, uint16_t tg, uint32_t unit, Voice &voice) {
+// channel user: talkgroup and unit) or LDU2's ESS (the encryption algorithm;
+// 0x80 is clear). The voice itself is never encrypted, only said to be: the
+// decoder has no key, so it mutes it by the algorithm alone.
+bits ldu(bool first, uint16_t tg, uint32_t unit, uint8_t algid, Voice &voice) {
   bits frame(P25_VOICE_FRAME_SIZE, false);
   for (uint32_t i = 0; i < nof_voice_codewords; i++) {
     int16_t u[8];
@@ -357,8 +365,8 @@ bits ldu(bool first, uint16_t tg, uint32_t unit, Voice &voice) {
                            uint8_t(unit >> 16), uint8_t(unit >> 8), uint8_t(unit)};
     put_hexbits(frame, to_hexbits(lc, 9), 12);
   } else {
-    uint8_t ess[12] = {0};  // MI 0 (9 bytes), algid 0x80, key 0
-    ess[9] = 0x80;
+    uint8_t ess[12] = {0};  // MI 0 (9 bytes), algid, key 0
+    ess[9] = algid;
     put_hexbits(frame, to_hexbits(ess, 12), 8);
   }
   p25_setup_frame_header(frame, nid(kNAC, first ? 0x5 : 0xa));
@@ -468,10 +476,10 @@ int main(int argc, char **argv) {
       size_t at = size_t(tx.start * kSymbolRate);
       bool first = true;
       while (at < size_t(tx.end * kSymbolRate)) {
-        at = vc.place(at, ldu(first, call.talkgroup, tx.unit, voice));
+        at = vc.place(at, ldu(first, call.talkgroup, tx.unit, tx.algid, voice));
         first = !first;
       }
-      if (!first) at = vc.place(at, ldu(false, call.talkgroup, tx.unit, voice));  // end on an LDU2
+      if (!first) at = vc.place(at, ldu(false, call.talkgroup, tx.unit, tx.algid, voice));  // end on an LDU2
       vc.place(at, tdu());
     }
   }

@@ -84,7 +84,7 @@ Decided in [What can trunk-recorder send while a call is still in progress?](htt
 
 v1 supports P25 systems only; analog systems are ignored (owner, 2026-11-24).
 
-- **R1. Recorder plugin.** A thin C++ trunk-recorder plugin in this repo (`recorder/plugin/`), built in CI against a **pinned trunk-recorder release** (v5.2.1 at the time of writing). For each call it sends, to UDP on localhost only:
+- **R1. Recorder plugin.** A thin C++ trunk-recorder plugin in this repo (`recorder/plugin/`), built in CI against a **pinned trunk-recorder release** (v5.2.2 at the time of writing). For each call it sends, to UDP on localhost only:
   - the PCM audio as trunk-recorder decodes it, tagged with `sys_num`, `call_num`, `start_time`, the system's `shortName`, talkgroup, patched talkgroups and the transmitting unit;
   - a transmission boundary whenever the unit talking changes;
   - `call_end` with the same identity and the recording's file name, once trunk-recorder has written it;
