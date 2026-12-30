@@ -152,6 +152,10 @@ _Avoid_: Selection, favourites, scan list
 A talkgroup in a listener's listening set whose calls go ahead of others waiting to be heard, without cutting off the call already playing.
 _Avoid_: Favourite, preempt, emergency talkgroup
 
+**Speaker stream**:
+A listening set as one sound that never ends, calls back to back with silence between them, which a network speaker plays from its URL; a signed-out listener like any other.
+_Avoid_: Radio station, broadcast, feed (that's the live feed), cast link
+
 **Hold**:
 A listener's temporary narrowing to only the talkgroup of the call playing now, lasting until they release it; it leaves the listening set unchanged.
 _Avoid_: Lock, pin, solo

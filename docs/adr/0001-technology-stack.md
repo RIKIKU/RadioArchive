@@ -57,7 +57,7 @@ Modelled on PagerArchive's receiving client (its R13–R15 and R59):
 
 ### Server
 
-The server receives Opus and stores Opus, so it **never transcodes** and stays a pure-Go static binary. It:
+The server receives Opus and stores Opus, so it **never transcodes** and stays a pure-Go static binary. (Amended 2026-12-15 by [ADR 0081](0081-a-listening-set-as-one-stream-for-speakers.md): the speaker stream is made MP3 as it's sent, in pure Go.) It:
 
 - filters live calls per listener connection by listening set, and keeps hidden talkgroups out of every feed
 - stores recordings as files on a volume, with call, talkgroup, unit, times and path in PostgreSQL, and serves them with `http.ServeContent` so players can seek

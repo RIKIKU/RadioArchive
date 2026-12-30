@@ -23,6 +23,7 @@
 	//   (ADR 0057): every one available is added at once, in one notice
 	//   naming them, which counts those that aren't without naming them.
 	//   The link leaves the address once it's read.
+	// - Play on a speaker (R142): the set as one stream, above the tiles.
 	// - Start listening (R44) is in the dock, with the player (the layout's),
 	//   on every page.
 	import { onMount } from 'svelte';
@@ -30,6 +31,7 @@
 	import { replaceState } from '$app/navigation';
 	import OnList from '#lib/listening/OnList.svelte';
 	import Picker from '#lib/listening/Picker.svelte';
+	import PlayOnSpeaker from '#lib/speaker/PlayOnSpeaker.svelte';
 	import Tiles from '#lib/listening/Tiles.svelte';
 	import SetDifferences from '#lib/listening/SetDifferences.svelte';
 	import { listeningState } from '#lib/listening/state.svelte.ts';
@@ -51,6 +53,7 @@
 		type Index,
 		type Talkgroup
 	} from '#lib/listening/set.ts';
+	import { streamLink } from '#lib/speaker/speaker.ts';
 	import { FIREGROUND_PARAM, firegroundsURL, linkNumbers } from '#lib/listening/fireground.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
@@ -82,7 +85,8 @@
 	let copied: '' | 'copied' | 'failed' = $state('');
 
 	const set = $derived(ix ? resolve(ix, listening.saved) : []);
-	const shareLink = $derived(set.length ? `${page.url.origin}/?${SHARE_PARAM}=${encodeSet(set.map((r) => ({ system: r.talkgroup.system, id: r.talkgroup.id, priority: r.priority })))}` : '');
+	const entries = $derived(set.map((r) => ({ system: r.talkgroup.system, id: r.talkgroup.id, priority: r.priority })));
+	const shareLink = $derived(set.length ? `${page.url.origin}/?${SHARE_PARAM}=${encodeSet(entries)}` : '');
 	const offered = $derived(ix && offer ? resolve(ix, offer) : []);
 
 	// The live feed hears the set, and hears again whenever it changes (R36).
@@ -322,6 +326,7 @@
 {:else if ix}
 	<section aria-labelledby="set-heading">
 		<h2 id="set-heading">Your listening set</h2>
+		<PlayOnSpeaker link={streamLink(entries, page.url.origin)} />
 		<!-- The one search: finds, switches on and off and marks priority. -->
 		<Tiles {ix} {listening}><Picker {ix} {listening} bind:query /></Tiles>
 	</section>

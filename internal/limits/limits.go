@@ -21,14 +21,16 @@ import (
 
 // Defaults are SPEC.md section 6.11's numbers.
 const (
-	DefaultRequests      = 120    // public API requests a minute per client (R73)
-	DefaultPlayback      = 600    // recording playback requests a minute per client (R73)
-	DefaultLivePerClient = 4      // listener WebSockets at once per client (R71)
-	DefaultLiveTotal     = 50     // listener WebSockets at once in all (R71)
-	DefaultZipsPerClient = 2      // zips at once per client (R72)
-	DefaultZipsTotal     = 6      // zips at once in all (R72)
-	DefaultZipSpeed      = 2 * MB // bytes a second, each zip (R72)
-	DefaultZipSpeedTotal = 8 * MB // bytes a second, all zips together (R72)
+	DefaultRequests         = 120    // public API requests a minute per client (R73)
+	DefaultPlayback         = 600    // recording playback requests a minute per client (R73)
+	DefaultLivePerClient    = 4      // listener WebSockets at once per client (R71)
+	DefaultLiveTotal        = 50     // listener WebSockets at once in all (R71)
+	DefaultZipsPerClient    = 2      // zips at once per client (R72)
+	DefaultZipsTotal        = 6      // zips at once in all (R72)
+	DefaultStreamsPerClient = 4      // speaker streams at once per client (R141)
+	DefaultStreamsTotal     = 16     // speaker streams at once in all (R141)
+	DefaultZipSpeed         = 2 * MB // bytes a second, each zip (R72)
+	DefaultZipSpeedTotal    = 8 * MB // bytes a second, all zips together (R72)
 )
 
 // Config is the limits a deployment sets (section 6.11: every number is an
@@ -48,6 +50,9 @@ type Config struct {
 	// ZipsPerClient is the zips one client may be sent at once, and
 	// ZipsTotal how many may be sent in all.
 	ZipsPerClient, ZipsTotal int
+	// StreamsPerClient is the speaker streams one client may have open at
+	// once, and StreamsTotal how many may be open in all.
+	StreamsPerClient, StreamsTotal int
 	// ZipSpeed is the most bytes a second each zip is sent at, and
 	// ZipSpeedTotal the most for all zips together.
 	ZipSpeed, ZipSpeedTotal int64
@@ -58,12 +63,14 @@ func Defaults() Config {
 	return Config{Requests: DefaultRequests, Playback: DefaultPlayback,
 		LivePerClient: DefaultLivePerClient, LiveTotal: DefaultLiveTotal,
 		ZipsPerClient: DefaultZipsPerClient, ZipsTotal: DefaultZipsTotal,
+		StreamsPerClient: DefaultStreamsPerClient, StreamsTotal: DefaultStreamsTotal,
 		ZipSpeed: DefaultZipSpeed, ZipSpeedTotal: DefaultZipSpeedTotal}
 }
 
 // FromEnv reads the limits from the environment: TRUSTED_PROXY,
 // LIMIT_REQUESTS, LIMIT_PLAYBACK, LIMIT_LIVE_PER_CLIENT, LIMIT_LIVE_TOTAL,
-// LIMIT_ZIPS_PER_CLIENT and LIMIT_ZIPS_TOTAL (whole numbers), and
+// LIMIT_ZIPS_PER_CLIENT, LIMIT_ZIPS_TOTAL,
+// LIMIT_STREAMS_PER_CLIENT and LIMIT_STREAMS_TOTAL (whole numbers), and
 // LIMIT_ZIP_SPEED and LIMIT_ZIP_SPEED_TOTAL (MB/s, a million bytes a
 // second, decimals allowed). Unset or empty is the default; a value that
 // isn't one is refused, naming the variable.
@@ -81,7 +88,8 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		to   *int
 	}{{"LIMIT_REQUESTS", &c.Requests}, {"LIMIT_PLAYBACK", &c.Playback},
 		{"LIMIT_LIVE_PER_CLIENT", &c.LivePerClient}, {"LIMIT_LIVE_TOTAL", &c.LiveTotal},
-		{"LIMIT_ZIPS_PER_CLIENT", &c.ZipsPerClient}, {"LIMIT_ZIPS_TOTAL", &c.ZipsTotal}} {
+		{"LIMIT_ZIPS_PER_CLIENT", &c.ZipsPerClient}, {"LIMIT_ZIPS_TOTAL", &c.ZipsTotal},
+		{"LIMIT_STREAMS_PER_CLIENT", &c.StreamsPerClient}, {"LIMIT_STREAMS_TOTAL", &c.StreamsTotal}} {
 		v := strings.TrimSpace(getenv(n.name))
 		if v == "" {
 			continue
@@ -123,7 +131,7 @@ func ParseTrustedProxy(s string) (netip.Addr, error) {
 }
 
 // Client is who a limit counts: one IPv4 address, or one IPv6 /64 (R70),
-// in text form. The live sockets and zips are also counted by the client's
+// in text form. The live sockets, zips and speaker streams are also counted by the client's
 // Block. It's a key in memory only; it's never logged or stored.
 type Client string
 
@@ -164,7 +172,7 @@ func clientOf(a netip.Addr) Client {
 // Block is the address block a client is in: its IPv4 /24, or its IPv6
 // /48, in text form (R70, amended 2026-12-14). One home, office or tunnel
 // is usually one block however many clients it has, so a block's share of
-// the radio's live sockets and zips is capped (blockFull). Like a Client,
+// the radio's live sockets, zips and speaker streams is capped (blockFull). Like a Client,
 // it's a key in memory only.
 type Block string
 
@@ -290,6 +298,8 @@ const (
 	Live
 	// Zip is a zip download (R72).
 	Zip
+	// Stream is a speaker's stream (R141).
+	Stream
 )
 
 func (k Kind) String() string {
@@ -302,6 +312,8 @@ func (k Kind) String() string {
 		return "live"
 	case Zip:
 		return "zip"
+	case Stream:
+		return "stream"
 	}
 	return "none"
 }
@@ -312,6 +324,7 @@ type Limits struct {
 	requests *window
 	playback *window
 	live     *slots
+	streams  *slots
 	zips     zips
 	zipPace  *pace // all zips together
 	// zipMinSpeed and zipGrace are a counted zip's allowance for waiting
@@ -320,7 +333,7 @@ type Limits struct {
 	zipGrace    time.Duration
 	now         func() time.Time
 	// hits counts refusals per kind, for M6's metrics (R90).
-	hits [Zip + 1]atomic.Int64
+	hits [Stream + 1]atomic.Int64
 }
 
 // Option changes how Limits works, for tests.
@@ -343,13 +356,14 @@ func WithZipAllowance(bytesPerSec int64, grace time.Duration) Option {
 // New returns the limits cfg sets, with every count at nothing.
 func New(cfg Config, opts ...Option) (*Limits, error) {
 	if cfg.Requests < 1 || cfg.Playback < 1 || cfg.LivePerClient < 1 || cfg.LiveTotal < 1 ||
-		cfg.ZipsPerClient < 1 || cfg.ZipsTotal < 1 || cfg.ZipSpeed < 1 || cfg.ZipSpeedTotal < 1 {
+		cfg.ZipsPerClient < 1 || cfg.ZipsTotal < 1 || cfg.StreamsPerClient < 1 || cfg.StreamsTotal < 1 || cfg.ZipSpeed < 1 || cfg.ZipSpeedTotal < 1 {
 		return nil, errors.New("limits: every limit must be above 0")
 	}
 	l := &Limits{cfg: cfg,
 		requests:    newWindow(cfg.Requests, time.Minute),
 		playback:    newWindow(cfg.Playback, time.Minute),
 		live:        newSlots(cfg.LivePerClient, cfg.LiveTotal),
+		streams:     newSlots(cfg.StreamsPerClient, cfg.StreamsTotal),
 		zips:        zips{by: map[Client][]*Download{}, byBlock: map[Block]int{}},
 		zipPace:     newPace(cfg.ZipSpeedTotal),
 		zipMinSpeed: ZipMinSpeed, zipGrace: ZipGrace,
@@ -369,7 +383,7 @@ func (l *Limits) Client(r *http.Request) Client { return ClientOf(r, l.cfg.Trust
 // Hits is how many requests have been refused under a kind of limit since
 // the start.
 func (l *Limits) Hits(k Kind) int64 {
-	if k < Requests || k > Zip {
+	if k < Requests || k > Stream {
 		return 0
 	}
 	return l.hits[k].Load()
@@ -403,7 +417,7 @@ func (l *Limits) Take(k Kind, c Client) (Refusal, bool) {
 // Hit counts a refusal of kind k made elsewhere (the live socket's, a
 // zip's), for the metrics.
 func (l *Limits) Hit(k Kind) {
-	if k >= Requests && k <= Zip {
+	if k >= Requests && k <= Stream {
 		l.hits[k].Add(1)
 	}
 }

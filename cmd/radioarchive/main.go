@@ -41,6 +41,8 @@
 //	                either, a new one is refused; open ones are never dropped
 //	LIMIT_ZIPS_PER_CLIENT  zips sent at once per client (default 2)
 //	LIMIT_ZIPS_TOTAL       zips sent at once in all (default 6)
+//	LIMIT_STREAMS_PER_CLIENT  speaker streams open at once per client (default 4)
+//	LIMIT_STREAMS_TOTAL       speaker streams open at once in all (default 16)
 //	LIMIT_ZIP_SPEED        each zip's speed, in MB/s (default 2)
 //	LIMIT_ZIP_SPEED_TOTAL  all zips' speed together, in MB/s (default 8)
 //
@@ -284,6 +286,7 @@ func serve(log *slog.Logger) error {
 		log.Warn("LISTENER_SIGNUP=true is ignored beside PagerArchive (PAGERARCHIVE_URL is set): " +
 			"a radio account comes only from a PagerArchive invitation, so nobody can sign up here (ADR 0066)")
 	}
+	ops.closing = ctx
 	handler, acc, admin, err := apiHandler(st, log, rs, g, job, sc, lc, ops)
 	if err != nil {
 		return err
@@ -304,6 +307,7 @@ func serve(log *slog.Logger) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		ConnContext:       public.ConnContext,
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
@@ -372,7 +376,7 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		admin.WithGrafana(ops.grafana)
 	}
 	return server.New(st, log, server.WithRecorders(rs), server.WithPublic(public.New(g, log, public.WithLocation(deploymentZone()),
-		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName), public.WithLivePing(ops.livePing))),
+		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName), public.WithLivePing(ops.livePing), public.WithClosing(ops.closing))),
 		server.WithAccount(acc), server.WithAdmin(admin), server.WithApp(web.New().Combined(ops.combined).AppLinks(ops.appLinks)),
 		// Admins are exempt, by the same check as the admin API's (R70).
 		server.WithLimits(lim, acc), server.WithMetrics(reg, ops.metricsToken)), acc, admin, nil
@@ -395,6 +399,9 @@ type operations struct {
 	grafana   server.Grafana
 	// livePing is how often listeners' sockets are pinged (ADR 0074).
 	livePing time.Duration
+	// closing ends the speakers' streams as the server stops (ADR 0081);
+	// nil never does.
+	closing context.Context
 }
 
 // livePingFromEnv is LIVE_PING (ADR 0074): public.DefaultLivePing when

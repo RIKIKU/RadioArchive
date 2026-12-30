@@ -3,6 +3,7 @@ package oggopus
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"testing"
 )
 
@@ -119,5 +120,47 @@ func TestWriter(t *testing.T) {
 	}
 	if err := (&Writer{granule: 10}).Close(100); err == nil {
 		t.Error("Close accepted a total past the packets")
+	}
+}
+
+// The reader gives back the packets the writer wrote, whatever their
+// lengths, and an error, never a panic, for a file cut short or not Ogg.
+func TestReader(t *testing.T) {
+	var b bytes.Buffer
+	w, err := NewWriter(&b, 7, 312, 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want [][]byte
+	for i := range 120 {
+		p := bytes.Repeat([]byte{byte(i)}, []int{1, 30, 254, 255, 256, 510, 700}[i%7])
+		want = append(want, p)
+		if err := w.WritePacket(p, 960); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(120 * 960); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(bytes.NewReader(b.Bytes()))
+	for i, p := range want {
+		got, err := r.Packet()
+		if err != nil || !bytes.Equal(got, p) {
+			t.Fatalf("packet %d: %d bytes, %v; want %d", i, len(got), err, len(p))
+		}
+	}
+	if _, err := r.Packet(); err != io.EOF {
+		t.Errorf("after the last: %v, want EOF", err)
+	}
+	for n := range b.Len() {
+		r := NewReader(bytes.NewReader(b.Bytes()[:n]))
+		for {
+			if _, err := r.Packet(); err != nil {
+				break
+			}
+		}
+	}
+	if _, err := NewReader(bytes.NewReader(make([]byte, 100))).Packet(); err != ErrFormat {
+		t.Errorf("not Ogg: %v", err)
 	}
 }

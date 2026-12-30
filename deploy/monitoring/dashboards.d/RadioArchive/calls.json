@@ -63,13 +63,14 @@
     },
     {
       "id": 7, "type": "timeseries", "title": "Listeners' sockets",
-      "description": "Listener WebSockets open, and LIMIT_LIVE_TOTAL (R71). At the limit, new listeners see \"The radio is full\"; for 10 minutes, it alerts. Zips being sent (R72) on the right.",
+      "description": "Listener WebSockets open, and LIMIT_LIVE_TOTAL (R71). At the limit, new listeners see \"The radio is full\"; for 10 minutes, it alerts. Zips being sent (R72) on the right, and speaker streams (R141).",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
         {"refId": "A", "expr": "max(radioarchive_live_sockets{job=\"radioarchive\"})", "legendFormat": "open"},
         {"refId": "B", "expr": "max(radioarchive_live_sockets_limit{job=\"radioarchive\"})", "legendFormat": "limit"},
-        {"refId": "C", "expr": "max(radioarchive_zips_open{job=\"radioarchive\"})", "legendFormat": "zips"}
+        {"refId": "C", "expr": "max(radioarchive_zips_open{job=\"radioarchive\"})", "legendFormat": "zips"},
+        {"refId": "D", "expr": "max(radioarchive_streams_open{job=\"radioarchive\"})", "legendFormat": "speaker streams"}
       ],
       "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": [{"matcher": {"id": "byFrameRefID", "options": "C"}, "properties": [{"id": "custom.axisPlacement", "value": "right"}]}]}
     },
