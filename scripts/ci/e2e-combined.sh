@@ -78,6 +78,18 @@ wait_for() {
 	done
 }
 
+# no_backlog: Authentik's worker has had nothing due, or running, for 3 s.
+no_backlog() {
+	idle=0 end=$(($(date +%s) + 600))
+	while [ $idle -lt 3 ]; do
+		due=$(pa exec -T db psql -U postgres -d authentik -Atc \
+			"SELECT count(*) FROM authentik_tasks_task WHERE state IN ('queued', 'consumed', 'running') AND (eta IS NULL OR eta <= now())" 2>/dev/null) || due=""
+		if [ "$due" = 0 ]; then idle=$((idle + 1)); else idle=0; fi
+		[ "$(date +%s)" -lt "$end" ] || fail "Authentik's worker still had ${due:-some} tasks after 600 s"
+		sleep 1
+	done
+}
+
 cleanup() {
 	rc=$?
 	mkdir -p "$work/logs"
@@ -250,13 +262,26 @@ networks:
     name: $network
     external: true
 EOF
-# The guide's step 3: the radio's blueprint, and only that one.
 mkdir -p deploy/authentik/blueprints.d
+pa up -d --wait --wait-timeout 600
+# PagerArchive's own blueprint is applied before the radio's is there, as on
+# a host where PagerArchive already runs. With both there from Authentik's
+# first start, the radio's can go in before PagerArchive's does (whose first
+# try can fail, and is made again a minute later): its providers then get no
+# sign-in flow, and keep none, as Authentik applies a file again only when
+# it changes (ADR 0078, #266).
+wait_for 300 "PagerArchive's sign-in flow" through "http://auth.example.test/api/v3/flows/executor/pagerarchive-authentication/?query=" -o /dev/null
+no_backlog
+say "PagerArchive is up, with its sign-in flow"
+# The guide's step 3: the radio's blueprint, and only that one, then both of
+# Authentik's containers recreated. The worker is stopped first, so it doesn't
+# start applying the file as it's copied, and get cut off.
+pa stop authentik-worker
 tar -xzf "$work/release/radioarchive-config.tar.gz" -C "$work/release" deploy/authentik/blueprints/radioarchive.yaml
 cp "$work/release/deploy/authentik/blueprints/radioarchive.yaml" deploy/authentik/blueprints.d/
 chmod -R a+rX deploy/authentik/blueprints.d
-pa up -d --wait --wait-timeout 600
-say "PagerArchive is up"
+pa up -d --force-recreate --wait --wait-timeout 600 authentik-server authentik-worker
+say "Authentik is up again, with the radio's blueprint"
 
 # ── The radio, beside it ───────────────────────────────────────────────────
 cd "$work/radio"
@@ -314,14 +339,7 @@ for flow in pagerarchive-authentication pagerarchive-enrolment; do
 	through "http://auth.example.test/if/flow/$flow/" -o /dev/null || true
 done
 wait_for 300 "Authentik's RadioArchive provider" through http://auth.example.test/application/o/radioarchive/.well-known/openid-configuration -o /dev/null
-idle=0 end=$(($(date +%s) + 300))
-while [ $idle -lt 3 ]; do
-	due=$(pa exec -T db psql -U postgres -d authentik -Atc \
-		"SELECT count(*) FROM authentik_tasks_task WHERE state IN ('queued', 'consumed') AND (eta IS NULL OR eta <= now())" 2>/dev/null) || due=""
-	if [ "$due" = 0 ]; then idle=$((idle + 1)); else idle=0; fi
-	[ "$(date +%s)" -lt "$end" ] || fail "Authentik's worker still had ${due:-some} tasks after 300 s"
-	sleep 1
-done
+no_backlog
 say "Authentik has PagerArchive's flows and the radio's provider, and no backlog"
 
 # ── The harness's checks ───────────────────────────────────────────────────
