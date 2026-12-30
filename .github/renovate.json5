@@ -48,6 +48,16 @@
       // release (scripts/ci/release-assets.sh).
       matchPackageNames: ["!ghcr.io/rikiku/radioarchive", "!ghcr.io/rikiku/radioarchive-client", "!ghcr.io/rikiku/radioarchive-recorder"],
     },
+    // A new PostgreSQL major can't open the old one's data files without a
+    // planned conversion, and a standalone install keeps Authentik's database
+    // on the same server: Authentik 2026.11 supports PostgreSQL 14 to 18. So
+    // Renovate doesn't propose one; moving to it is planned work, by hand, as
+    // in PagerArchive (owner, 2026-12-31). Patches still come through.
+    {
+      matchPackageNames: ["postgres"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
     // ArchiveUx, the shared design system, pinned by its tag in web/package.json:
     // a new release can change the look, so the app moves to one by hand, after
     // reading its changelog; never in a maintenance pull request.
