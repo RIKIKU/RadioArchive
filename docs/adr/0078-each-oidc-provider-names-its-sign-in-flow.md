@@ -38,6 +38,8 @@ This ADR amends R103 and [ADR 0066](0066-the-combined-deployments-sign-in-sign-o
   - The cost: each apply of the radio's file applies the sign-in blueprint again too. Blueprints are idempotent, so this repeats PagerArchive's own work and changes nothing.
   - The standalone and combined test stacks (`scripts/ci/e2e-signin.sh`, `scripts/ci/e2e-combined.sh`) check the flow on a fresh Authentik.
 
+- **What the entry doesn't cover (added 2026-12-31, [#266](https://github.com/RIKIKU/RadioArchive/issues/266)).** It helps only if the other blueprint can be applied at that moment. If Authentik hasn't listed it yet, or it isn't valid yet, the entry does nothing and reports no error; the providers are made with no flow and keep none until the radio's file changes. On an Authentik's very first start, with both files there, this happened now and then in the combined test stack: PagerArchive's blueprint failed at its first try, the radio's was applied, and PagerArchive's went in a minute later. The stack now does what the guide says: PagerArchive runs first, then the radio's blueprint is copied in and Authentik recreated. A fresh standalone install starts with both files, so it could still happen there, though it hasn't been seen; its providers would then use the brand's flow, which is the same one. `required: true` isn't the answer: it covers only a blueprint that isn't listed, and an Authentik without the named one would never get the radio's providers.
+
 
 ## Back-channel logout under 2026.11
 
