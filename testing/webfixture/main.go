@@ -106,6 +106,11 @@ ON CONFLICT DO NOTHING;
 -- (R124: only a channel heard is available).
 INSERT INTO talkgroup_last_heard (system_id, talkgroup_id, last_heard_at, public_heard_at)
 VALUES (1, 1002, now() - interval '1 day', now() - interval '1 day') ON CONFLICT DO NOTHING;
+-- Play on a speaker is being tried out (ADR 0082). The speaker's own tests
+-- are a listener's who's signed out, so here it's for everyone; the
+-- Features page's tests (features.spec.ts) change it and put it back.
+INSERT INTO feature_access (feature, access) VALUES ('speaker', 'everyone')
+ON CONFLICT (feature) DO UPDATE SET access = 'everyone';
 `
 
 // history is the Audit log page's made-up past (issue #112; ADR 0029,

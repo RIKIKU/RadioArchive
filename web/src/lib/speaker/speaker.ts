@@ -15,9 +15,36 @@ export const STREAM_PATH = '/api/v1/stream.mp3';
  */
 export const MAX_LINK = 7500;
 
-/** A set's stream link: the set as a share link has it. '' for an empty set. */
-export const streamLink = (set: Entry[], origin: string = location.origin): string =>
-	set.length ? `${origin}${STREAM_PATH}?${SHARE_PARAM}=${encodeSet(set)}` : '';
+/** The token's name in a stream link (internal/features: LinkParam). */
+export const TOKEN_PARAM = 'token';
+
+/**
+ * A set's stream link: the set as a share link has it, and the token that
+ * says a listener Play on a speaker is open to made it, while it's being
+ * tried out (ADR 0082). '' for an empty set.
+ */
+export const streamLink = (set: Entry[], origin: string = location.origin, token = ''): string =>
+	set.length ? `${origin}${STREAM_PATH}?${SHARE_PARAM}=${encodeSet(set)}${token ? `&${TOKEN_PARAM}=${encodeURIComponent(token)}` : ''}` : '';
+
+/** The account's route that gives a speaker's link its token (internal/account). */
+export const SPEAKER_LINK_PATH = '/api/v1/account/speaker-link';
+
+/**
+ * The token for this listener's stream links: '' while the stream is for
+ * everyone and a link needs none, with when it expires otherwise; undefined
+ * when the server says Play on a speaker isn't open to them (or can't be
+ * reached), so the page shows nothing of it.
+ */
+export async function speakerToken(): Promise<{ token: string; expires?: Date } | undefined> {
+	try {
+		const r = await fetch(SPEAKER_LINK_PATH, { headers: { Accept: 'application/json' } });
+		if (!r.ok) return undefined;
+		const b = (await r.json()) as { token: string | null; expires_at?: string };
+		return b.token ? { token: b.token, expires: b.expires_at ? new Date(b.expires_at) : undefined } : { token: '' };
+	} catch {
+		return undefined;
+	}
+}
 
 /** How this browser sends an element to a speaker by itself, if it does. */
 export type Sender = 'airplay' | 'cast' | undefined;

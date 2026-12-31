@@ -61,6 +61,7 @@ export const kinds: { value: string; label: string }[] = [
 	{ value: 'recorder', label: 'Recorder' },
 	{ value: 'retention', label: 'Retention' },
 	{ value: 'account', label: 'Account' },
+	{ value: 'feature', label: 'Feature' },
 	{ value: 'audit', label: 'Audit log' }
 ];
 
@@ -158,6 +159,7 @@ const fieldNames: Record<string, string> = {
 	system_label: 'System label',
 	short_name: 'Short name',
 	quiet_after_minutes: 'Quiet after (minutes)',
+	access: 'Who can see it',
 	id: 'ID',
 	from: 'From unit',
 	to: 'To unit'
@@ -177,6 +179,9 @@ export type Part = { text: string } | { code: string };
 
 /** Fields whose values are a choice from a few words, not text an admin typed. */
 const chosen = new Set(['state', 'role', 'status', 'action']);
+
+/** Who can see a feature, in the Features page's words. */
+const accessWords: Record<string, string> = { off: 'Off', admins: 'Admins', testers: 'Chosen testers', everyone: 'Everyone' };
 
 /** A value in words. */
 export function valueOf(field: string, v: unknown): Part {
@@ -232,6 +237,13 @@ export function linesOf(e: AuditEntry, timeZone: string): Line[] {
 		if (e.action === 'created') return [[...pair, { text: 'attached to ' }, valueOf('system_label', sys?.after)]];
 		if (e.action === 'deleted') return [[...pair, { text: 'detached from ' }, valueOf('system_label', sys?.before)]];
 		if (sys) return [[...pair, { text: 'moved from ' }, valueOf('system_label', sys.before), { text: ' to ' }, valueOf('system_label', sys.after)]];
+	}
+	if (e.kind === 'feature') {
+		// A tester chosen or taken off, named as their account is now (ADR 0080).
+		const t = field(e, 'tester');
+		if (t && e.changes.length === 1) return [t.after !== null ? [{ text: 'Chosen tester added: ' }, valueOf('tester', t.after)] : [{ text: 'Chosen tester removed: ' }, valueOf('tester', t.before)]];
+		const a = field(e, 'access');
+		if (a) return [[{ text: 'Who can see it ' }, { text: accessWords[String(a.before)] ?? String(a.before) }, { text: ' → ' }, { text: accessWords[String(a.after)] ?? String(a.after) }]];
 	}
 	if (e.kind === 'account') {
 		const s = field(e, 'sessions');

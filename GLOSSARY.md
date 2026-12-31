@@ -153,8 +153,16 @@ A talkgroup in a listener's listening set whose calls go ahead of others waiting
 _Avoid_: Favourite, preempt, emergency talkgroup
 
 **Speaker stream**:
-A listening set as one sound that never ends, calls back to back with silence between them, which a network speaker plays from its URL; a signed-out listener like any other.
+A listening set as one sound that never ends, calls back to back with silence between them, which a network speaker plays from its URL; a signed-out listener like any other. While Play on a speaker is being tried out, its link carries a token proving a listener it's open to made it.
 _Avoid_: Radio station, broadcast, feed (that's the live feed), cast link
+
+**Feature being tried out**:
+A feature in production but hidden until it's ready, with one setting for who can see it: Off, Admins, Chosen testers or Everyone. Declared in the code; gone from the Features page once it's open for good.
+_Avoid_: Feature flag, toggle, beta
+
+**Chosen tester**:
+An account an admin picked to see a feature being tried out while it's at Chosen testers; admins always count as testers.
+_Avoid_: Beta tester, early-access user
 
 **Hold**:
 A listener's temporary narrowing to only the talkgroup of the call playing now, lasting until they release it; it leaves the listening set unchanged.
