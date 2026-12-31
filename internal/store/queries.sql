@@ -1365,3 +1365,56 @@ LEFT JOIN accounts a ON a.issuer = c.requester_issuer AND a.subject = c.requeste
 WHERE c.system_id = sqlc.arg(system_id) AND c.unit = sqlc.arg(unit)
 ORDER BY c.id DESC
 LIMIT 200;
+
+-- Features being tried out (R143; ADR 0082): who can see each, and the
+-- accounts chosen to try it. The features are declared in the code.
+
+-- name: FeatureAccess :one
+-- Who can see a feature, as an admin chose. No row: its declared start.
+SELECT access FROM feature_access WHERE feature = sqlc.arg(feature);
+
+-- name: FeatureAccesses :many
+SELECT feature, access FROM feature_access ORDER BY feature;
+
+-- name: EnsureFeatureAccess :exec
+-- A feature's row, at its declared start, before a change, so a change
+-- always has a row to lock.
+INSERT INTO feature_access (feature, access) VALUES (sqlc.arg(feature), sqlc.arg(start))
+ON CONFLICT (feature) DO NOTHING;
+
+-- name: LockFeatureAccess :one
+-- Who could see a feature before a change, locked, so two changes at once
+-- each record what the other left.
+SELECT access FROM feature_access WHERE feature = sqlc.arg(feature) FOR UPDATE;
+
+-- name: SetFeatureAccess :exec
+UPDATE feature_access SET access = sqlc.arg(access), changed_at = now() WHERE feature = sqlc.arg(feature);
+
+-- name: FeatureTesters :many
+-- Every feature's testers, with their names now, for the Features page.
+SELECT t.feature, t.subject, a.name, a.email
+FROM feature_testers t JOIN accounts a ON a.issuer = t.issuer AND a.subject = t.subject
+WHERE t.issuer = sqlc.arg(issuer)
+ORDER BY t.feature, lower(coalesce(nullif(a.name, ''), a.email)), t.subject;
+
+-- name: IsFeatureTester :one
+SELECT EXISTS (SELECT 1 FROM feature_testers
+               WHERE feature = sqlc.arg(feature) AND issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject)) AS tester;
+
+-- name: AddFeatureTester :execrows
+-- Chooses an active account to try a feature; nothing for any other, or
+-- one chosen already.
+INSERT INTO feature_testers (feature, issuer, subject)
+SELECT sqlc.arg(feature), a.issuer, a.subject FROM accounts a
+WHERE a.issuer = sqlc.arg(issuer) AND a.subject = sqlc.arg(subject) AND a.status = 'active'
+ON CONFLICT DO NOTHING;
+
+-- name: RemoveFeatureTester :execrows
+DELETE FROM feature_testers WHERE feature = sqlc.arg(feature) AND issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject);
+
+-- name: PruneFeatureAccess :execrows
+-- What's left of features no longer declared.
+DELETE FROM feature_access WHERE NOT (feature = ANY (sqlc.arg(keys)::text[]));
+
+-- name: PruneFeatureTesters :execrows
+DELETE FROM feature_testers WHERE NOT (feature = ANY (sqlc.arg(keys)::text[]));

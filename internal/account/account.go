@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RIKIKU/RadioArchive/internal/features"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/oidcclient"
 	"github.com/RIKIKU/RadioArchive/internal/store"
@@ -205,6 +206,9 @@ type Config struct {
 	// one is never given an account row. Off (standalone), the claim isn't
 	// read.
 	PagerArchiveOnly bool
+	// Features says which features being tried out are open to a listener
+	// (R143; ADR 0082), and gives a speaker's links. nil: none is.
+	Features *features.Gate
 	// Passkeys are the shared sign-in's pages for adding and removing a
 	// passkey (R137; ADR 0079), shown to a signed-in account. Set only
 	// with PAGERARCHIVE_URL, whose sign-in flow has passkeys; nil
@@ -274,6 +278,7 @@ func (s *Service) Routes() []Route {
 		{Pattern: "GET " + endSessionPath, Handler: http.HandlerFunc(s.endSession)},
 		{Pattern: "POST " + BackchannelLogoutPath, Handler: http.HandlerFunc(s.backchannelLogout), Limited: true},
 		{Pattern: "GET " + AccountPath, Handler: http.HandlerFunc(s.account)},
+		{Pattern: "GET " + SpeakerLinkPath, Handler: http.HandlerFunc(s.speakerLink)},
 		{Pattern: "PUT " + ProfilePath, Handler: http.HandlerFunc(s.saveProfile)},
 		{Pattern: "DELETE " + ProfilePath, Handler: http.HandlerFunc(s.clearProfile)},
 		{Pattern: "GET " + modulePath, Handler: http.HandlerFunc(s.moduleSettings)},
@@ -746,6 +751,10 @@ type State struct {
 	// Passkeys is set for a signed-in account in the combined deployment
 	// (R137; ADR 0079); absent otherwise.
 	Passkeys *Passkeys `json:"passkeys,omitempty"`
+	// Features are the keys of the features being tried out that are open
+	// to this listener now, signed in or not (R143b; ADR 0082), and only
+	// those: the web app shows nothing of any other.
+	Features []string `json:"features"`
 }
 
 // Passkeys are the pages for a signed-in account's passkeys (R137; ADR
@@ -858,9 +867,11 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 		if _, err := r.Cookie(sessionCookie); err == nil {
 			s.clear(w, sessionCookie, "/")
 		}
+		st.Features = s.cfg.Features.OpenTo(r.Context(), features.Who{})
 		writeJSON(w, http.StatusOK, st)
 		return
 	}
+	st.Features = s.cfg.Features.OpenTo(r.Context(), se.who())
 	who := &Who{ID: se.Subject, Name: se.Name, Email: se.Email, Admin: se.Admin}
 	p, err := s.profile(r.Context(), se)
 	if err != nil {

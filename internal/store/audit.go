@@ -61,6 +61,10 @@ const (
 	// AuditAudit is the audit log itself: the nightly prune's entry
 	// (ADR 0032).
 	AuditAudit = "audit"
+	// AuditFeature is a feature being tried out (ADR 0082), by its key:
+	// who can see it ("access"), and each tester chosen or taken off
+	// ("tester", the account's subject, named when read).
+	AuditFeature = "feature"
 )
 
 // DeletedUser is the label of an account entry whose account has been
@@ -70,7 +74,7 @@ const DeletedUser = "deleted user"
 
 // AuditKinds are the kinds, in the order the Audit log page lists them.
 var AuditKinds = []string{AuditSystem, AuditTalkgroup, AuditUnit, AuditAliasRequest, AuditGroup, AuditTag, AuditRegions, AuditAttachment,
-	AuditRecorder, AuditRetention, AuditAccount, AuditAudit}
+	AuditRecorder, AuditRetention, AuditAccount, AuditFeature, AuditAudit}
 
 // AuditRetentionThing is the audit log's own retention setting's thing,
 // beside the recordings' (""), both of kind retention.
@@ -439,6 +443,9 @@ func (s *Store) AuditEntries(ctx context.Context, f AuditFilter) ([]AuditEntry, 
 		if err := json.Unmarshal(r.Changes, &e.Changes); err != nil {
 			return nil, fmt.Errorf("read the audit log: entry %d: %T", r.ID, err)
 		}
+		if r.Kind == AuditFeature {
+			nameTesters(e.Changes, r.Issuer, names)
+		}
 		out = append(out, e)
 	}
 	return out, nil
@@ -457,6 +464,11 @@ func (s *Store) accountNames(ctx context.Context, rows []db.AuditLog) (map[accou
 		if r.Kind == AuditAccount {
 			p.Issuers, p.Subjects = append(p.Issuers, r.Issuer), append(p.Subjects, r.Thing)
 		}
+		if r.Kind == AuditFeature {
+			for _, s := range testerSubjects(r.Changes) {
+				p.Issuers, p.Subjects = append(p.Issuers, r.Issuer), append(p.Subjects, s)
+			}
+		}
 	}
 	if len(p.Subjects) == 0 {
 		return nil, nil
@@ -474,6 +486,53 @@ func (s *Store) accountNames(ctx context.Context, rows []db.AuditLog) (map[accou
 		out[accountKey{a.Issuer, a.Subject}] = n
 	}
 	return out, nil
+}
+
+// TesterField is a feature entry's field for a tester chosen (after) or
+// taken off (before): the account's subject, which is all the entry holds
+// of them; AuditEntries names it as it is when read (ADR 0080, ADR 0082).
+const TesterField = "tester"
+
+// testerSubjects are the accounts a feature entry's tester field names.
+func testerSubjects(raw []byte) []string {
+	var cs []FieldChange
+	if json.Unmarshal(raw, &cs) != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range cs {
+		if c.Field != TesterField {
+			continue
+		}
+		for _, v := range []json.RawMessage{c.Before, c.After} {
+			var s string
+			if json.Unmarshal(v, &s) == nil && s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// nameTesters puts each tester's name now in place of their subject, or
+// DeletedUser once the account is gone.
+func nameTesters(cs []FieldChange, issuer string, names map[accountKey]string) {
+	for i, c := range cs {
+		if c.Field != TesterField {
+			continue
+		}
+		for _, v := range []*json.RawMessage{&cs[i].Before, &cs[i].After} {
+			var s string
+			if json.Unmarshal(*v, &s) != nil || s == "" {
+				continue
+			}
+			n, ok := names[accountKey{issuer, s}]
+			if !ok {
+				n = DeletedUser
+			}
+			*v, _ = json.Marshal(n)
+		}
+	}
 }
 
 // AuditAdmin is someone with an entry: their account's subject, with the

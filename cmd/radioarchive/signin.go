@@ -12,6 +12,7 @@ import (
 
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	"github.com/RIKIKU/RadioArchive/internal/authentik"
+	"github.com/RIKIKU/RadioArchive/internal/features"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/oidcclient"
 	"github.com/RIKIKU/RadioArchive/internal/store"
@@ -154,9 +155,9 @@ func secret(getenv func(string) string, name string) (string, error) {
 // service is the account the settings describe, keeping signed-in
 // listeners' sessions, profiles and accounts in the store (ADR 0022, ADR
 // 0021, ADR 0025).
-func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (*account.Service, error) {
+func (c signInConfig) service(g *gate.Gate, st *store.Store, feats *features.Gate, log *slog.Logger) (*account.Service, error) {
 	if !c.on() {
-		return account.New(account.Config{Log: log})
+		return account.New(account.Config{Log: log, Features: feats})
 	}
 	hc := &http.Client{Transport: authentik.Transport(c.authentikURL, c.internalURL, nil), Timeout: 30 * time.Second}
 	// Disabling, enabling and deleting reach Authentik with the accounts
@@ -198,6 +199,7 @@ func (c signInConfig) service(g *gate.Gate, st *store.Store, log *slog.Logger) (
 			ClientID: c.appClientID,
 			HTTP:     hc,
 		},
+		Features:     feats,
 		InitialAdmin: c.initialAdmin,
 		Secret:       []byte(c.clientSecret),
 		Log:          log,
@@ -221,4 +223,23 @@ func (c signInConfig) passkeyPages() *account.Passkeys {
 		return nil
 	}
 	return account.PasskeyURLs(c.authentikURL, c.appURL)
+}
+
+// features is who can see each feature being tried out (R143; ADR 0082),
+// from the radio's own database. With sign-in on, the deployment's
+// accounts can be chosen as testers, and a speaker's links are signed with
+// a key derived from the OIDC client secret; with it off, nobody signs in,
+// so a feature is open only once it's for everyone.
+func (c signInConfig) features(st *store.Store, log *slog.Logger) (*features.Gate, error) {
+	g := &features.Gate{Store: st, Log: log}
+	if !c.on() {
+		return g, nil
+	}
+	links, err := features.NewLinks([]byte(c.clientSecret), nil)
+	if err != nil {
+		return nil, err
+	}
+	g.Issuer = c.authentikURL.JoinPath("application", "o", c.clientID).String() + "/"
+	g.Links = links
+	return g, nil
 }

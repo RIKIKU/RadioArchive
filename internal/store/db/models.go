@@ -204,6 +204,19 @@ type CatalogueGeneration struct {
 	N   int64
 }
 
+type FeatureAccess struct {
+	Feature   string
+	Access    string
+	ChangedAt pgtype.Timestamptz
+}
+
+type FeatureTester struct {
+	Feature string
+	Issuer  string
+	Subject string
+	AddedAt pgtype.Timestamptz
+}
+
 type Group struct {
 	ID        int64
 	Name      string

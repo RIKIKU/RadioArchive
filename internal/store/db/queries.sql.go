@@ -11,6 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addFeatureTester = `-- name: AddFeatureTester :execrows
+INSERT INTO feature_testers (feature, issuer, subject)
+SELECT $1, a.issuer, a.subject FROM accounts a
+WHERE a.issuer = $2 AND a.subject = $3 AND a.status = 'active'
+ON CONFLICT DO NOTHING
+`
+
+type AddFeatureTesterParams struct {
+	Feature string
+	Issuer  string
+	Subject string
+}
+
+// Chooses an active account to try a feature; nothing for any other, or
+// one chosen already.
+func (q *Queries) AddFeatureTester(ctx context.Context, arg AddFeatureTesterParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addFeatureTester, arg.Feature, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addLiveFrames = `-- name: AddLiveFrames :exec
 UPDATE calls SET live_frames = live_frames + $1 WHERE id = $2
 `
@@ -1135,6 +1158,23 @@ func (q *Queries) EndLiveCall(ctx context.Context, arg EndLiveCallParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const ensureFeatureAccess = `-- name: EnsureFeatureAccess :exec
+INSERT INTO feature_access (feature, access) VALUES ($1, $2)
+ON CONFLICT (feature) DO NOTHING
+`
+
+type EnsureFeatureAccessParams struct {
+	Feature string
+	Start   string
+}
+
+// A feature's row, at its declared start, before a change, so a change
+// always has a row to lock.
+func (q *Queries) EnsureFeatureAccess(ctx context.Context, arg EnsureFeatureAccessParams) error {
+	_, err := q.db.Exec(ctx, ensureFeatureAccess, arg.Feature, arg.Start)
+	return err
+}
+
 const ensureGroup = `-- name: EnsureGroup :one
 
 INSERT INTO groups (name) VALUES ($1)
@@ -1367,6 +1407,90 @@ type ExtendReceivingParams struct {
 func (q *Queries) ExtendReceiving(ctx context.Context, arg ExtendReceivingParams) error {
 	_, err := q.db.Exec(ctx, extendReceiving, arg.SystemID, arg.At, arg.Gap)
 	return err
+}
+
+const featureAccess = `-- name: FeatureAccess :one
+
+SELECT access FROM feature_access WHERE feature = $1
+`
+
+// Features being tried out (R143; ADR 0082): who can see each, and the
+// accounts chosen to try it. The features are declared in the code.
+// Who can see a feature, as an admin chose. No row: its declared start.
+func (q *Queries) FeatureAccess(ctx context.Context, feature string) (string, error) {
+	row := q.db.QueryRow(ctx, featureAccess, feature)
+	var access string
+	err := row.Scan(&access)
+	return access, err
+}
+
+const featureAccesses = `-- name: FeatureAccesses :many
+SELECT feature, access FROM feature_access ORDER BY feature
+`
+
+type FeatureAccessesRow struct {
+	Feature string
+	Access  string
+}
+
+func (q *Queries) FeatureAccesses(ctx context.Context) ([]FeatureAccessesRow, error) {
+	rows, err := q.db.Query(ctx, featureAccesses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeatureAccessesRow
+	for rows.Next() {
+		var i FeatureAccessesRow
+		if err := rows.Scan(&i.Feature, &i.Access); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const featureTesters = `-- name: FeatureTesters :many
+SELECT t.feature, t.subject, a.name, a.email
+FROM feature_testers t JOIN accounts a ON a.issuer = t.issuer AND a.subject = t.subject
+WHERE t.issuer = $1
+ORDER BY t.feature, lower(coalesce(nullif(a.name, ''), a.email)), t.subject
+`
+
+type FeatureTestersRow struct {
+	Feature string
+	Subject string
+	Name    string
+	Email   string
+}
+
+// Every feature's testers, with their names now, for the Features page.
+func (q *Queries) FeatureTesters(ctx context.Context, issuer string) ([]FeatureTestersRow, error) {
+	rows, err := q.db.Query(ctx, featureTesters, issuer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeatureTestersRow
+	for rows.Next() {
+		var i FeatureTestersRow
+		if err := rows.Scan(
+			&i.Feature,
+			&i.Subject,
+			&i.Name,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const firegroundHolder = `-- name: FiregroundHolder :one
@@ -2785,6 +2909,24 @@ func (q *Queries) InsertListenerSession(ctx context.Context, arg InsertListenerS
 	return err
 }
 
+const isFeatureTester = `-- name: IsFeatureTester :one
+SELECT EXISTS (SELECT 1 FROM feature_testers
+               WHERE feature = $1 AND issuer = $2 AND subject = $3) AS tester
+`
+
+type IsFeatureTesterParams struct {
+	Feature string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) IsFeatureTester(ctx context.Context, arg IsFeatureTesterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isFeatureTester, arg.Feature, arg.Issuer, arg.Subject)
+	var tester bool
+	err := row.Scan(&tester)
+	return tester, err
+}
+
 const latestAliasChange = `-- name: LatestAliasChange :one
 SELECT COALESCE(max(id), 0)::bigint FROM alias_changes WHERE system_id = $1 AND unit = $2
 `
@@ -3768,6 +3910,19 @@ func (q *Queries) LockCallForRecording(ctx context.Context, arg LockCallForRecor
 	return i, err
 }
 
+const lockFeatureAccess = `-- name: LockFeatureAccess :one
+SELECT access FROM feature_access WHERE feature = $1 FOR UPDATE
+`
+
+// Who could see a feature before a change, locked, so two changes at once
+// each record what the other left.
+func (q *Queries) LockFeatureAccess(ctx context.Context, feature string) (string, error) {
+	row := q.db.QueryRow(ctx, lockFeatureAccess, feature)
+	var access string
+	err := row.Scan(&access)
+	return access, err
+}
+
 const lockFirstAdmin = `-- name: LockFirstAdmin :exec
 
 SELECT pg_advisory_xact_lock(7300073)
@@ -3930,6 +4085,31 @@ func (q *Queries) PruneAuditLog(ctx context.Context) (PruneAuditLogRow, error) {
 	var i PruneAuditLogRow
 	err := row.Scan(&i.Deleted, &i.Cutoff, &i.Days)
 	return i, err
+}
+
+const pruneFeatureAccess = `-- name: PruneFeatureAccess :execrows
+DELETE FROM feature_access WHERE NOT (feature = ANY ($1::text[]))
+`
+
+// What's left of features no longer declared.
+func (q *Queries) PruneFeatureAccess(ctx context.Context, keys []string) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneFeatureAccess, keys)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pruneFeatureTesters = `-- name: PruneFeatureTesters :execrows
+DELETE FROM feature_testers WHERE NOT (feature = ANY ($1::text[]))
+`
+
+func (q *Queries) PruneFeatureTesters(ctx context.Context, keys []string) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneFeatureTesters, keys)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pruneReceiving = `-- name: PruneReceiving :execrows
@@ -4390,6 +4570,24 @@ func (q *Queries) RejectionFor(ctx context.Context, arg RejectionForParams) (Rej
 	return reason, err
 }
 
+const removeFeatureTester = `-- name: RemoveFeatureTester :execrows
+DELETE FROM feature_testers WHERE feature = $1 AND issuer = $2 AND subject = $3
+`
+
+type RemoveFeatureTesterParams struct {
+	Feature string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) RemoveFeatureTester(ctx context.Context, arg RemoveFeatureTesterParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeFeatureTester, arg.Feature, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const retireRecorder = `-- name: RetireRecorder :one
 UPDATE recorders
 SET key_hash = NULL, retired_at = now()
@@ -4503,6 +4701,20 @@ func (q *Queries) SetCallRecording(ctx context.Context, arg SetCallRecordingPara
 		arg.RecordingSha256,
 		arg.ID,
 	)
+	return err
+}
+
+const setFeatureAccess = `-- name: SetFeatureAccess :exec
+UPDATE feature_access SET access = $1, changed_at = now() WHERE feature = $2
+`
+
+type SetFeatureAccessParams struct {
+	Access  string
+	Feature string
+}
+
+func (q *Queries) SetFeatureAccess(ctx context.Context, arg SetFeatureAccessParams) error {
+	_, err := q.db.Exec(ctx, setFeatureAccess, arg.Access, arg.Feature)
 	return err
 }
 

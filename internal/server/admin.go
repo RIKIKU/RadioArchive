@@ -22,6 +22,7 @@ import (
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	"github.com/RIKIKU/RadioArchive/internal/artwork"
 	"github.com/RIKIKU/RadioArchive/internal/backup"
+	"github.com/RIKIKU/RadioArchive/internal/features"
 	"github.com/RIKIKU/RadioArchive/internal/gate"
 	"github.com/RIKIKU/RadioArchive/internal/led"
 	"github.com/RIKIKU/RadioArchive/internal/recordings"
@@ -141,6 +142,8 @@ type Admin struct {
 	// grafana is where calls' reception records are looked at (ADR 0073);
 	// its URL is empty when there's none.
 	grafana Grafana
+	// features is the Features page's (ADR 0082); nil serves none.
+	features *features.Gate
 }
 
 // WithClock gives the admin API its clock, for the talkgroup table's 30
@@ -296,6 +299,9 @@ func WithAdmin(a *Admin) Option {
 		}
 		if a.upgrade != nil {
 			api.handle(AdminRoute, "GET "+AdminPath+"/upgrade", a.serve(a.getUpgrade))
+		}
+		if a.features != nil {
+			a.featuresRoutes(api)
 		}
 		if a.accs != nil {
 			api.handle(AdminRoute, "GET "+AdminPath+"/accounts", a.serve(a.listAccounts))
