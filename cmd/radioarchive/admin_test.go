@@ -78,7 +78,7 @@ func adminPath(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
 	return method, strings.NewReplacer("{system}", "1", "{talkgroup}", "1001", "{unit}", "5001", "{recorder}", "Bench",
 		"{short_name}", "ex", "{group}", "1", "{tag}", "1", "{call}", "00000000-0000-4000-8000-000000000000",
-		"{subject}", "999").Replace(path)
+		"{subject}", "999", "{key}", "speaker").Replace(path)
 }
 
 // TestIntegrationAdminRoutes (SPEC.md R51, R55, R111; ADR 0025): every

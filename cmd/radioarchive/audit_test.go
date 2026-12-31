@@ -291,6 +291,20 @@ var auditProbes = []auditProbe{
 		change:  func(w *auditWorld) (int, string) { return w.do("PUT", "/quiet", `{"window_days":14}`) },
 		want:    auditWant{"retention", "quiet", "changed", "window_days", `7`, `14`},
 		refused: func(w *auditWorld) (int, string) { return w.do("PUT", "/quiet", `{"window_days":91}`) }}, // too long
+	// Features being tried out (ADR 0082): who can see one, and its testers,
+	// each named by their account when the log is read (ADR 0080).
+	{pattern: "PUT /api/v1/admin/features/{key}",
+		change:  func(w *auditWorld) (int, string) { return w.do("PUT", "/features/speaker", `{"access":"everyone"}`) },
+		want:    auditWant{"feature", "speaker", "changed", "access", `"testers"`, `"everyone"`},
+		refused: func(w *auditWorld) (int, string) { return w.do("PUT", "/features/speaker", `{"access":"everyone"}`) }}, // already so
+	{pattern: "PUT /api/v1/admin/features/{key}/testers/{subject}",
+		change:  func(w *auditWorld) (int, string) { return w.do("PUT", "/features/speaker/testers/2", "") },
+		want:    auditWant{"feature", "speaker", "changed", "tester", `null`, `"Made Up 2"`},
+		refused: func(w *auditWorld) (int, string) { return w.do("PUT", "/features/speaker/testers/2", "") }}, // already one
+	{pattern: "DELETE /api/v1/admin/features/{key}/testers/{subject}",
+		change:  func(w *auditWorld) (int, string) { return w.do("DELETE", "/features/speaker/testers/2", "") },
+		want:    auditWant{"feature", "speaker", "changed", "tester", `"Made Up 2"`, `null`},
+		refused: func(w *auditWorld) (int, string) { return w.do("DELETE", "/features/speaker/testers/2", "") }}, // not one
 	{pattern: "PATCH /api/v1/admin/accounts/{subject}",
 		change:  func(w *auditWorld) (int, string) { return w.do("PATCH", "/accounts/2", `{"role":"admin"}`) },
 		want:    auditWant{"account", "2", "changed", "role", `"listener"`, `"admin"`},
