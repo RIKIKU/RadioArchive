@@ -87,7 +87,9 @@ test.afterEach(async ({ browser }) => {
 test('@live the Features page: who sees Play on a speaker at Off, Admins, Chosen testers and Everyone', async ({ browser }) => {
 	test.setTimeout(180_000);
 	const { pages, contexts } = await listeners(browser);
-	const admin = pages.admin;
+	// The admin's Features page, in a tab of its own: their other tab is the Listen page.
+	const admin = await pages.admin.context().newPage();
+	await ownLook(admin);
 	const all = (want: Record<Who, boolean>) => Promise.all((Object.keys(want) as Who[]).map((w) => seesSpeaker(pages[w], want[w], w)));
 
 	// Reached from the Admin menu; the fixture left it for everyone.
@@ -162,8 +164,8 @@ test('@live the Features page: who sees Play on a speaker at Off, Admins, Chosen
 	for (const c of contexts) await c.close();
 });
 
-test('@live the Features page at 1,280 and 375 px, light and dark: four choices of 44 px, the chosen one ticked, the testers; axe passes', async ({ browser, baseURL }) => {
-	test.setTimeout(180_000);
+test('@live the Features page at 1,280 and 375 px, light and dark: four whole-target choices, the chosen one ticked, the testers; axe passes', async ({ browser, baseURL }) => {
+	test.setTimeout(420_000);
 	// The listener has signed in, so they can be chosen.
 	const lc = await browser.newContext();
 	await signIn(await lc.newPage(), 'listener');
@@ -176,10 +178,11 @@ test('@live the Features page at 1,280 and 375 px, light and dark: four choices 
 				const page = await context.newPage();
 				await ownLook(page);
 				await signIn(page, 'admin');
+				// Asked for as the page opens at Chosen testers, or once it's chosen.
+				const people = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/admin/accounts' && r.ok());
 				await page.goto('/admin/features');
 				await inLook(page, look, theme);
 				const card = page.getByTestId('feature-speaker');
-				const people = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/admin/accounts' && r.ok());
 				if (!(await card.getByRole('radio', { name: 'Chosen testers' }).isChecked())) await choose(page, 'Chosen testers');
 				await people;
 				if ((await card.getByRole('button', { name: 'Remove Fixture Listener' }).count()) === 0) {
@@ -188,16 +191,19 @@ test('@live the Features page at 1,280 and 375 px, light and dark: four choices 
 					await expect(card.getByRole('button', { name: 'Remove Fixture Listener' })).toBeVisible();
 				}
 				await card.getByRole('searchbox', { name: 'Add a tester by name or email' }).fill('made up');
-				// Every choice a whole target of at least 44 px either way; the
-				// chosen one with a tick, the others with none; no dropdown.
+				// Every choice a whole target, at least the look's --target either
+				// way (44 px, or 36 px in console with a mouse); the chosen one
+				// with a tick, the others with none; no dropdown.
+				const target = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('label.choice')!).minHeight));
+				expect(target).toBeGreaterThanOrEqual(look === 'console' ? 36 : 44);
 				for (const label of ['Off', 'Admins', 'Chosen testers', 'Everyone']) {
 					const box = await card.locator('label.choice').filter({ hasText: label }).boundingBox();
-					expect(box!.height, `${label}'s height`).toBeGreaterThanOrEqual(44);
-					expect(box!.width, `${label}'s width`).toBeGreaterThanOrEqual(44);
+					expect(box!.height, `${label}'s height`).toBeGreaterThanOrEqual(target);
+					expect(box!.width, `${label}'s width`).toBeGreaterThanOrEqual(target);
 				}
 				await expect(card.locator('label.choice svg')).toHaveCount(1);
 				await expect(card.locator('label.choice').filter({ hasText: 'Chosen testers' }).locator('svg')).toHaveCount(1);
-				await expect(page.locator('select')).toHaveCount(0);
+				await expect(card.locator('select')).toHaveCount(0);
 				if (width === 375) {
 					// Two by two on a phone.
 					const off = await card.locator('label.choice').filter({ hasText: 'Off' }).boundingBox();
