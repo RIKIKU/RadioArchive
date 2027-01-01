@@ -238,7 +238,7 @@ services:
   # sign-up codes), shown at http://127.0.0.1:8025 and read by the browser
   # tests through its API.
   mailpit:
-    image: axllent/mailpit:v1.31.5
+    image: axllent/mailpit:v1.31.6
     restart: unless-stopped
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
