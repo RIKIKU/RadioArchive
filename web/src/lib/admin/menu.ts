@@ -6,7 +6,8 @@
 //
 // Each admin page adds its own entry here, in R84's order (Talkgroups,
 // Units, Alias requests, Systems, Artwork, Recorders, Accounts, Audit log,
-// Settings), when it's built. A page that isn't built yet has no entry, so
+// Settings, then Features, R143), when it's built. A page that isn't built
+// yet has no entry, so
 // the menu never offers a page that isn't there. The group's heading links to the first.
 import { adminIcons } from './icons.ts';
 
@@ -33,7 +34,8 @@ export const adminPages: AdminEntry[] = [
 	{ href: '/admin/recorders', label: 'Recorders', svg: adminIcons.recorders, text: 'Recorders, their signals and overlapping calls' },
 	{ href: '/admin/accounts', label: 'Accounts', svg: adminIcons.accounts, text: 'Who has signed in: roles, disabling and deleting' },
 	{ href: '/admin/audit', label: 'Audit log', svg: adminIcons.audit, text: 'Every admin change: who, how, when and what' },
-	{ href: '/admin/settings', label: 'Settings', svg: adminIcons.settings, text: 'Retention, the recordings volume and the setup export' }
+	{ href: '/admin/settings', label: 'Settings', svg: adminIcons.settings, text: 'Retention, the recordings volume and the setup export' },
+	{ href: '/admin/features', label: 'Features', svg: adminIcons.features, text: 'Features being tried out, and who can see each' }
 ];
 
 /** The Admin group, for ArchiveUx's Menu and BottomBar. */

@@ -23,7 +23,9 @@
 	//   (ADR 0057): every one available is added at once, in one notice
 	//   naming them, which counts those that aren't without naming them.
 	//   The link leaves the address once it's read.
-	// - Play on a speaker (R142): the set as one stream, above the tiles.
+	// - Play on a speaker (R142): the set as one stream, above the tiles,
+	//   while it's being tried out only for those the server says it's open
+	//   to (R143; ADR 0082), with the token their links carry.
 	// - Start listening (R44) is in the dock, with the player (the layout's),
 	//   on every page.
 	import { onMount } from 'svelte';
@@ -53,7 +55,9 @@
 		type Index,
 		type Talkgroup
 	} from '#lib/listening/set.ts';
-	import { streamLink } from '#lib/speaker/speaker.ts';
+	import { speakerToken, streamLink } from '#lib/speaker/speaker.ts';
+	import { useAccount } from '#lib/account/context.ts';
+	import { featureOpen } from '#lib/features.ts';
 	import { FIREGROUND_PARAM, firegroundsURL, linkNumbers } from '#lib/listening/fireground.ts';
 	import { limitText, refusedBy } from '#lib/limits.ts';
 	import { sendListeningSet } from '#lib/live/listening-set.ts';
@@ -61,6 +65,31 @@
 	import { usePlayer } from '#lib/audio/context.ts';
 
 	const player = usePlayer();
+	const acct = useAccount();
+
+	// Play on a speaker, while the account says it's open to this listener
+	// (R143b), with the token for its links, asked for again a day before it
+	// expires. The server decides: no token, no button.
+	let speaker: { token: string; expires?: Date } | undefined = $state();
+	$effect(() => {
+		if (!featureOpen(acct?.features, 'speaker')) {
+			speaker = undefined;
+			return;
+		}
+		let gone = false;
+		let again: ReturnType<typeof setTimeout> | undefined;
+		const ask = async () => {
+			const s = await speakerToken();
+			if (gone) return;
+			speaker = s;
+			if (s?.expires) again = setTimeout(ask, Math.max(60_000, s.expires.getTime() - Date.now() - 86_400_000));
+		};
+		void ask();
+		return () => {
+			gone = true;
+			clearTimeout(again);
+		};
+	});
 
 	// Shared with the account, which saves the set to it when signed in.
 	const listening = listeningState();
@@ -326,7 +355,7 @@
 {:else if ix}
 	<section aria-labelledby="set-heading">
 		<h2 id="set-heading">Your listening set</h2>
-		<PlayOnSpeaker link={streamLink(entries, page.url.origin)} />
+		{#if speaker}<PlayOnSpeaker link={streamLink(entries, page.url.origin, speaker.token)} />{/if}
 		<!-- The one search: finds, switches on and off and marks priority. -->
 		<Tiles {ix} {listening}><Picker {ix} {listening} bind:query /></Tiles>
 	</section>

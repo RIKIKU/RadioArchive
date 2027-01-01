@@ -4,6 +4,8 @@ status: proposed
 
 # 81. A listening set as one stream for speakers
 
+> **Amended by [ADR 0082](0082-features-being-tried-out-and-the-speakers-links.md) (2026-12-31).** Play on a speaker is a feature being tried out. While it isn't for everyone, the stream opens only for a link carrying a token the server gave someone it's open to, checked once as it opens; anything else is answered as a route that doesn't exist. The text below is as it was decided.
+
 Date: 2026-12-16
 
 [Issue #267](https://github.com/RIKIKU/RadioArchive/issues/267), stage 1: network speakers people already own play a listening set. The owner decided that calls play back to back with silence between them and no announcements, that the stream carries the listening set of whoever starts it, that it's a public listener, and that the targets are Google Cast's default media receiver, AirPlay from Safari's own controls, and DLNA players opening a plain URL. The speaker fetches the URL by itself, with no cookie or header. The rest is decided here. `SPEC.md` R138-R142, A70-A74.

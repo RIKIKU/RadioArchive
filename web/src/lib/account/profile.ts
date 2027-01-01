@@ -38,6 +38,11 @@ export interface AccountState {
 	 * PagerArchive's, has passkeys.
 	 */
 	passkeys?: Passkeys;
+	/**
+	 * The features being tried out that are open to this listener now,
+	 * signed in or not (R143b; ADR 0082), and only those.
+	 */
+	features?: string[];
 }
 
 /** The pages for adding a passkey and for listing and removing them. */

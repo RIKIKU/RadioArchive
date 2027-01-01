@@ -345,7 +345,21 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 	sc.pagerArchiveOnly = ops.combined.PagerArchiveURL != ""
 	sc.passkeys = ops.combined.PagerArchiveURL != ""
 	sc.deleteAuthentikUsers = ops.combined.PagerArchiveURL == ""
-	acc, err := sc.service(g, st, log)
+	// Features being tried out (ADR 0082): what's left of one no longer
+	// declared goes as the API starts.
+	feats, err := sc.features(st, log)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if st != nil {
+		pctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := feats.Prune(pctx)
+		cancel()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	acc, err := sc.service(g, st, feats, log)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -358,7 +372,7 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		return nil, nil, nil, err
 	}
 	// The deployment's clock: the talkgroup table's 30 days (ADR 0026).
-	admin.WithClock(time.Now).WithRetention(job).WithRecorders(rs).WithListenerSessions(acc).WithAccounts(acc).WithQuiet(g)
+	admin.WithClock(time.Now).WithRetention(job).WithRecorders(rs).WithListenerSessions(acc).WithAccounts(acc).WithQuiet(g).WithFeatures(feats)
 	reg := telemetry.NewRegistry(telemetry.All)
 	reg.Add(telemetry.Process(version.Version, time.Now()), rs, g.Live(), lim, job)
 	if ops.backup != nil {
@@ -379,6 +393,9 @@ func apiHandler(st *store.Store, log *slog.Logger, rs *server.Recorders, g *gate
 		public.WithPagerArchive(ops.combined.PagerArchiveURL, ops.combined.PagerArchiveName), public.WithLivePing(ops.livePing), public.WithClosing(ops.closing))),
 		server.WithAccount(acc), server.WithAdmin(admin), server.WithApp(web.New().Combined(ops.combined).AppLinks(ops.appLinks)),
 		// Admins are exempt, by the same check as the admin API's (R70).
+		// Play on a speaker is being tried out: its stream opens only for
+		// those it's open to (ADR 0082).
+		server.WithStreamGate(feats),
 		server.WithLimits(lim, acc), server.WithMetrics(reg, ops.metricsToken)), acc, admin, nil
 }
 

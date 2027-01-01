@@ -72,6 +72,8 @@ export class Account {
 	who: AccountState['account'] = $state(null);
 	/** The passkey pages, signed in beside PagerArchive (R137); else none. */
 	passkeys: AccountState['passkeys'] = $state();
+	/** The features being tried out open to this listener (R143b): what the page may show of them. */
+	features: string[] = $state([]);
 	/** The account's set, while the prompt asks about it. */
 	offer: Profile | null = $state(null);
 	/** A save that didn't go through, for the account menu to say. */
@@ -111,6 +113,7 @@ export class Account {
 			return;
 		}
 		this.signin = st.signin;
+		this.features = st.features ?? [];
 		this.who = st.account;
 		this.passkeys = st.account ? st.passkeys : undefined;
 		if (!st.account) {

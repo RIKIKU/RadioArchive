@@ -11,6 +11,7 @@ import (
 
 	"github.com/RIKIKU/RadioArchive/internal/account"
 	cp "github.com/RIKIKU/RadioArchive/internal/clientproto"
+	"github.com/RIKIKU/RadioArchive/internal/features"
 	"github.com/RIKIKU/RadioArchive/internal/limits"
 	"github.com/RIKIKU/RadioArchive/internal/public"
 	"github.com/RIKIKU/RadioArchive/web"
@@ -89,6 +90,9 @@ type API struct {
 	// they let through.
 	limits    *limits.Limits
 	limitAuth AdminAuthenticator
+	// stream decides whether a speaker stream may open (WithStreamGate);
+	// nil, every one may.
+	stream StreamGate
 }
 
 // Option adds to the API's handler.
@@ -180,7 +184,11 @@ func WithPublic(p *public.API) Option {
 	return func(a *API) {
 		for _, r := range p.Routes() {
 			k := kindOf(r.Pattern, r.Limit)
-			a.handle(PublicRoute, r.Pattern, a.limited(k, anonymous(r.Handler)))
+			h := a.limited(k, anonymous(r.Handler))
+			if r.Pattern == "GET "+public.StreamPath {
+				h = a.streamGated(h)
+			}
+			a.handle(PublicRoute, r.Pattern, h)
 			a.routes[len(a.routes)-1].Limit = k
 		}
 		// A page reads through the gate as a request does: it's under the
@@ -283,4 +291,35 @@ func New(db Pinger, log *slog.Logger, opts ...Option) *API {
 		o(a)
 	}
 	return a
+}
+
+// StreamGate says whether a speaker stream may open (R143g; ADR 0082):
+// features.Gate. Play on a speaker is a feature being tried out, and a
+// speaker fetches the stream's URL by itself, with no cookie or sign-in,
+// so while it isn't for everyone the link carries a token that someone it's
+// open to was given. The gate reads that token alone, never the request's
+// cookies or credentials (P3). It never fails: unreadable, it's no.
+type StreamGate interface {
+	StreamAllowed(ctx context.Context, token string) bool
+}
+
+// WithStreamGate puts the speaker stream behind g. Without it every stream
+// may open, as in tests of the stream itself.
+func WithStreamGate(g StreamGate) Option {
+	return func(a *API) { a.stream = g }
+}
+
+// streamGated answers a stream that may not open exactly as a route that
+// doesn't exist (R143b): the same status, headers and body, before any
+// limit counts it, as nothing would count a route that isn't there. It's
+// checked once, as the stream opens, so a speaker playing is never cut
+// off. The token is in the URL, which nothing here logs.
+func (a *API) streamGated(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.stream != nil && !a.stream.StreamAllowed(r.Context(), r.URL.Query().Get(features.LinkParam)) {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
