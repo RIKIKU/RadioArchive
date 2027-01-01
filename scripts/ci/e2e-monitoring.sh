@@ -22,7 +22,7 @@ set -eu
 image=${1:?usage: e2e-monitoring.sh <client image>}
 # The release of PagerArchive whose monitoring stack is checked: the first
 # with include folders (its #108). Renovate moves it.
-PA_RELEASE=${PA_RELEASE:-v1.23.0}
+PA_RELEASE=${PA_RELEASE:-v1.23.1}
 api_port=${API_PORT:-8080}
 grafana=127.0.0.1:${GRAFANA_PORT:-13000}
 udp_port=${E2E_UDP_PORT:-19852}
