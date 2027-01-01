@@ -60,7 +60,7 @@ test('the Audit log page: in the Admin menu, each change in words with who, how 
 	await expect(renamed).toContainText('second-admin@example.test');
 	await expect(renamed).toContainText('Talkgroup EX 1002 FG 41');
 	await expect(renamed.getByRole('listitem')).toHaveText('Name Fireground → Fireground 41');
-	await expect(renamed.locator('time')).toHaveText(/^[A-Z][a-z]{2},? \d+ [A-Z][a-z]{2},? \d\d:\d\d$/);
+	await expect(renamed.locator('time')).toHaveText(/^[A-Z][a-z]{2},? \d+ [A-Z][a-z]{2}(?: \d{4})?,? \d\d:\d\d$/);
 	await expect(page.getByRole('status').filter({ hasText: 'shown' })).toHaveText('3 changes shown, newest first.');
 
 	// Kind: Anyone's attachments.
