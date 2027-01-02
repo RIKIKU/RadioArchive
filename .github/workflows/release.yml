@@ -65,7 +65,7 @@ jobs:
   plan:
     name: What to release
     if: github.event_name != 'schedule' || vars.RELEASES_SCHEDULED == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -185,7 +185,7 @@ jobs:
     name: Server image
     needs: plan
     if: needs.plan.outputs.release == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -225,7 +225,7 @@ jobs:
   files:
     name: The release's files
     needs: [plan, recorder]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       VERSION: ${{ needs.plan.outputs.version }}
@@ -255,7 +255,7 @@ jobs:
     name: Publish
     needs: [plan, checks, recorder, server, files]
     if: needs.plan.outputs.dry_run != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: write
@@ -354,7 +354,7 @@ jobs:
     if: >-
       !cancelled() && needs.plan.outputs.release == 'true' &&
       (needs.publish.result == 'success' || needs.plan.outputs.dry_run == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       VERSION: ${{ needs.plan.outputs.version }}

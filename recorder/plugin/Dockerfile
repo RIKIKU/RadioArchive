@@ -12,7 +12,7 @@
 # can't be built against anything but the release it says. Upgrading
 # trunk-recorder means changing all three and passing CI.
 ARG TR_IMAGE=robotastic/trunk-recorder:5.2.2@sha256:c10a2e9a8d710d9db804702779388f87e13b9d834dacbec3caa9a01c31757d48
-ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 FROM ${TR_IMAGE} AS trunk-recorder
 
